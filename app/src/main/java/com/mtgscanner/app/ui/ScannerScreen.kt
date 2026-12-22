@@ -30,13 +30,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.FlashOff
 import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -72,9 +77,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mtgscanner.app.AddTarget
 import com.mtgscanner.app.BoxesViewModel
 import com.mtgscanner.app.ScannerViewModel
 import com.mtgscanner.app.UiState
+import com.mtgscanner.app.data.db.DeckSummary
 import com.mtgscanner.app.data.eurValue
 import com.mtgscanner.app.scan.CardGuide
 import com.mtgscanner.app.scan.toCardBitmap
@@ -86,9 +93,10 @@ import java.util.concurrent.atomic.AtomicReference
 fun ScannerScreen(
     vm: ScannerViewModel,
     onOpenCard: (String) -> Unit,
+    onOpenSettings: () -> Unit,
     /** Pack to file cards in, or null for ordinary scanning. */
     packId: Long? = null,
-    /** Shown at the top in pack mode, in place of the Quick add switch. */
+    /** Shown at the top in pack mode, in place of the “Add to” menu. */
     packHeader: @Composable () -> Unit = {},
 ) {
     // Must come before the camera starts, so no card is filed in the wrong place.
@@ -98,7 +106,8 @@ fun ScannerScreen(
     }
 
     val state by vm.state.collectAsStateWithLifecycle()
-    val quickAdd by vm.quickAdd.collectAsStateWithLifecycle()
+    val addTarget by vm.addTarget.collectAsStateWithLifecycle()
+    val decks by vm.decks.collectAsStateWithLifecycle(initialValue = emptyList())
     val autoScan by vm.autoScan.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
@@ -158,7 +167,7 @@ fun ScannerScreen(
     var searchText by remember { mutableStateOf<String?>(null) } // null = dialog hidden
     val busy = state is UiState.Working
 
-    // A finished lookup opens the card page; a quick-add banner fades after a moment.
+    // A finished lookup opens the card page; an “Added” banner fades after a moment.
     LaunchedEffect(state) {
         when (val s = state) {
             is UiState.Result -> {
@@ -224,17 +233,16 @@ fun ScannerScreen(
                 else "Fit the card in the frame and tap the button",
                 color = Color.White,
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Auto scan", color = Color.White, style = MaterialTheme.typography.labelLarge)
-                Spacer(Modifier.width(8.dp))
-                Switch(checked = autoScan, onCheckedChange = vm::setAutoScan)
-                if (packId == null) {
-                    Spacer(Modifier.width(20.dp))
-                    Text("Quick add", color = Color.White, style = MaterialTheme.typography.labelLarge)
-                    Spacer(Modifier.width(8.dp))
-                    Switch(checked = quickAdd, onCheckedChange = vm::setQuickAdd)
-                }
-            }
+            ScanControls(
+                autoScan = autoScan,
+                onAutoScan = vm::setAutoScan,
+                // A pack's cards always go in the pack.
+                target = addTarget.takeIf { packId == null },
+                decks = decks,
+                onPickTarget = vm::setAddTarget,
+                onNewDeck = vm::addToNewDeck,
+                onOpenSettings = onOpenSettings,
+            )
             (state as? UiState.Hint)?.let { hint ->
                 Surface(
                     shape = RoundedCornerShape(12.dp),
@@ -275,12 +283,12 @@ fun ScannerScreen(
                 ) {
                     Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            "Added ${added.card.name} (${added.card.setCode}) · ${added.owned} owned",
+                            addedText(added),
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
-                        TextButton(onClick = { vm.undoAdd(added.card) }) { Text("Undo") }
+                        TextButton(onClick = { vm.undoAdd(added) }) { Text("Undo") }
                         TextButton(onClick = {
                             vm.reset()
                             onOpenCard(added.card.id)
@@ -381,14 +389,20 @@ fun ScannerScreen(
 
 /** The scanner filling one pack folder, with a button to carry on with the next pack in the box. */
 @Composable
-fun PackScannerScreen(firstPackId: Long, scanner: ScannerViewModel, boxes: BoxesViewModel, onDone: () -> Unit) {
+fun PackScannerScreen(
+    firstPackId: Long,
+    scanner: ScannerViewModel,
+    boxes: BoxesViewModel,
+    onOpenSettings: () -> Unit,
+    onDone: () -> Unit,
+) {
     var packId by rememberSaveable { mutableStateOf(firstPackId) }
     val packFlow = remember(packId) { boxes.pack(packId) }
     val nextFlow = remember(packId) { boxes.nextPackId(packId) }
     val pack by packFlow.collectAsStateWithLifecycle(initialValue = null)
     val nextPackId by nextFlow.collectAsStateWithLifecycle(initialValue = null)
 
-    ScannerScreen(scanner, onOpenCard = {}, packId = packId) {
+    ScannerScreen(scanner, onOpenCard = {}, onOpenSettings = onOpenSettings, packId = packId) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(pack?.pack?.label() ?: "", color = Color.White, style = MaterialTheme.typography.titleLarge)
@@ -429,6 +443,86 @@ private fun CardGuideOverlay(modifier: Modifier) {
             start = Offset(g.left + 12.dp.toPx(), bandBottom),
             end = Offset(g.right - 12.dp.toPx(), bandBottom),
             strokeWidth = 1.dp.toPx(),
+        )
+    }
+}
+
+internal fun addedText(added: UiState.Added): String {
+    val name = "${added.card.name} (${added.card.setCode})"
+    return when (val target = added.target) {
+        is AddTarget.InDeck -> "Added $name to ${target.name} · ${added.count} in deck"
+        else -> "Added $name · ${added.count} owned"
+    }
+}
+
+/** [target] is null when there's nothing to choose. */
+@Composable
+internal fun ScanControls(
+    autoScan: Boolean,
+    onAutoScan: (Boolean) -> Unit,
+    target: AddTarget?,
+    decks: List<DeckSummary>,
+    onPickTarget: (AddTarget) -> Unit,
+    onNewDeck: (String) -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("Auto scan", color = Color.White, style = MaterialTheme.typography.labelLarge)
+        Spacer(Modifier.width(8.dp))
+        Switch(checked = autoScan, onCheckedChange = onAutoScan)
+        Box(Modifier.weight(1f).padding(start = 12.dp), contentAlignment = Alignment.CenterEnd) {
+            if (target != null) AddToMenu(target, decks, onPick = onPickTarget, onNewDeck = onNewDeck)
+        }
+        IconButton(onClick = onOpenSettings) {
+            Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = Color.White)
+        }
+    }
+}
+
+/** Chooses where scanned cards go. */
+@Composable
+private fun AddToMenu(
+    target: AddTarget,
+    decks: List<DeckSummary>,
+    onPick: (AddTarget) -> Unit,
+    onNewDeck: (String) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    var naming by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { open = true }) {
+            Text(
+                when (target) {
+                    AddTarget.None -> "Add to…"
+                    AddTarget.Collection -> "To: Collection"
+                    is AddTarget.InDeck -> "To: ${target.name}"
+                },
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            Icon(Icons.Filled.ArrowDropDown, contentDescription = null, tint = Color.White)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            @Composable
+            fun option(label: String, onClick: () -> Unit) =
+                DropdownMenuItem(text = { Text(label) }, onClick = { open = false; onClick() })
+
+            option("Nothing, just show the card") { onPick(AddTarget.None) }
+            option("Collection") { onPick(AddTarget.Collection) }
+            HorizontalDivider()
+            decks.forEach { deck -> option(deck.name) { onPick(AddTarget.InDeck(deck.id, deck.name)) } }
+            option("New deck…") { naming = true }
+        }
+    }
+    if (naming) {
+        NameDialog(
+            title = "New deck",
+            initial = "",
+            confirmLabel = "Create",
+            onConfirm = { naming = false; onNewDeck(it) },
+            onDismiss = { naming = false },
         )
     }
 }

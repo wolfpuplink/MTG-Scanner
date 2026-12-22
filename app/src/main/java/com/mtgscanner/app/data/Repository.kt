@@ -146,14 +146,16 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
     suspend fun renameDeck(id: Long, name: String) = dao.renameDeck(id, name.trim())
     suspend fun deleteDeck(id: Long) = dao.deleteDeck(id)
 
-    suspend fun changeDeck(deckId: Long, cardId: String, delta: Int) {
+    /** Returns the new quantity. */
+    suspend fun changeDeck(deckId: Long, cardId: String, delta: Int): Int = db.withTransaction {
         val current = dao.getDeckQuantity(deckId, cardId)
-        val quantity = (current ?: 0) + delta
+        val quantity = ((current ?: 0) + delta).coerceAtLeast(0)
         when {
-            quantity <= 0 -> dao.deleteDeckCard(deckId, cardId)
+            quantity == 0 -> dao.deleteDeckCard(deckId, cardId)
             current == null -> dao.upsertDeckCard(DeckCard(deckId, cardId, quantity))
             else -> dao.setDeckQuantity(deckId, cardId, quantity) // Keeps the commander mark.
         }
+        quantity
     }
 
     suspend fun setDeckFormat(id: Long, format: DeckFormat?) = db.withTransaction {

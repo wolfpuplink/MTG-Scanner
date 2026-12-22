@@ -14,8 +14,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
-import androidx.lifecycle.ViewModelProvider
-import com.google.mlkit.common.MlKit
 import com.mtgscanner.app.data.parseCard
 import com.mtgscanner.app.ui.AppNav
 import kotlinx.coroutines.flow.first
@@ -49,8 +47,8 @@ class BoxFlowTest {
 
     @Test fun `open a box and file a card in a pack`() {
         val app = compose.activity.application as MtgApp
-        MlKit.initialize(app) // Android does this itself on a phone
-        val models = ViewModelProvider(compose.activity)
+        startMlKit(app)
+        val models = viewModels(compose.activity)
         compose.setContent {
             MaterialTheme {
                 Surface {
@@ -58,6 +56,7 @@ class BoxFlowTest {
                         scanner = models[ScannerViewModel::class.java],
                         library = models[LibraryViewModel::class.java],
                         boxes = models[BoxesViewModel::class.java],
+                        valueAlert = app.valueAlert,
                         hasCamera = false,
                         cameraPermissionScreen = { Text("Camera needed") },
                     )

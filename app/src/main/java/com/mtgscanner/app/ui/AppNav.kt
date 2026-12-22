@@ -27,6 +27,7 @@ import androidx.navigation.navArgument
 import com.mtgscanner.app.BoxesViewModel
 import com.mtgscanner.app.LibraryViewModel
 import com.mtgscanner.app.ScannerViewModel
+import com.mtgscanner.app.ValueAlert
 
 private object Routes {
     const val SCAN = "scan"
@@ -41,6 +42,7 @@ private object Routes {
     const val CARD = "card/{id}"
     const val DECK = "deck/{id}"
     const val DECK_CHECK = "deck/{id}/check"
+    const val SETTINGS = "settings"
     fun box(id: Long) = "box/$id"
     fun pack(id: Long) = "pack/$id"
     fun scanPack(id: Long) = "pack/$id/scan"
@@ -64,6 +66,7 @@ fun AppNav(
     scanner: ScannerViewModel,
     library: LibraryViewModel,
     boxes: BoxesViewModel,
+    valueAlert: ValueAlert,
     hasCamera: Boolean,
     cameraPermissionScreen: @Composable () -> Unit,
 ) {
@@ -71,6 +74,7 @@ fun AppNav(
     val backStack by nav.currentBackStackEntryAsState()
     val route = backStack?.destination?.route
     val openCard: (String) -> Unit = { nav.navigate(Routes.card(it)) }
+    val openSettings: () -> Unit = { nav.navigate(Routes.SETTINGS) }
     val openDeck: (Long) -> Unit = { nav.navigate(Routes.deck(it)) }
 
     Scaffold(
@@ -99,7 +103,8 @@ fun AppNav(
     ) { padding ->
         NavHost(nav, startDestination = Routes.SCAN, modifier = Modifier.padding(padding)) {
             composable(Routes.SCAN) {
-                if (hasCamera) ScannerScreen(scanner, onOpenCard = openCard) else cameraPermissionScreen()
+                if (hasCamera) ScannerScreen(scanner, onOpenCard = openCard, onOpenSettings = openSettings)
+                else cameraPermissionScreen()
             }
             composable(Routes.BOXES) {
                 BoxesScreen(
@@ -139,11 +144,13 @@ fun AppNav(
                         firstPackId = entry.arguments?.getLong("id") ?: 0L,
                         scanner = scanner,
                         boxes = boxes,
+                        onOpenSettings = openSettings,
                         // Back to the box, since scanning may have moved on to a later pack.
                         onDone = { nav.popBackStack(Routes.BOX, inclusive = false) },
                     )
                 } else cameraPermissionScreen()
             }
+            composable(Routes.SETTINGS) { SettingsScreen(valueAlert, onBack = { nav.popBackStack() }) }
             composable(Routes.HISTORY) { HistoryScreen(library, onOpenCard = openCard) }
             composable(Routes.COLLECTION) { CollectionScreen(library, onOpenCard = openCard) }
             composable(Routes.DECKS) { DecksScreen(library, onOpenDeck = openDeck) }

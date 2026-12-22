@@ -167,7 +167,7 @@ fun CollectionScreen(library: LibraryViewModel, onOpenCard: (String) -> Unit) {
                 all == null -> Loading()
                 all.isEmpty() -> EmptyState(
                     "Your collection is empty",
-                    "Scan a card and tap “Add to collection”, or turn on Quick add on the scanner to add cards as you scan.",
+                    "Scan a card and tap “Add to collection”, or set “Add to” on the Scan tab to Collection to add cards as you scan.",
                 )
                 else -> {
                     if (showFilter) {
@@ -316,7 +316,7 @@ fun DeckDetailScreen(
                 list == null -> Loading()
                 list.isEmpty() -> EmptyState(
                     "This deck is empty",
-                    "Scan or search for a card, then use “Add to deck…” on its page.",
+                    "On the Scan tab, choose this deck under “Add to” and scan your cards. Or use “Add to deck…” on any card’s page.",
                 )
                 else -> {
                     val value = list.sumOf { (it.card.eurValue ?: 0.0) * it.quantity }

@@ -1,0 +1,127 @@
+package com.mtgscanner.app.ui
+
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.media.RingtoneManager
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.core.content.IntentCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mtgscanner.app.ValueAlert
+import com.mtgscanner.app.parseEur
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.util.Locale
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(alert: ValueAlert, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val settings by alert.settings.collectAsStateWithLifecycle()
+    var amount by rememberSaveable { mutableStateOf(String.format(Locale.UK, "%.2f", settings.minimumEur)) }
+    val soundName by produceState("", settings.sound) {
+        value = withContext(Dispatchers.IO) {
+            runCatching { RingtoneManager.getRingtone(context, settings.sound)?.getTitle(context) }.getOrNull()
+        }.orEmpty().ifBlank { "Chosen sound" }
+    }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val picked = result.data?.let {
+            IntentCompat.getParcelableExtra(it, RingtoneManager.EXTRA_RINGTONE_PICKED_URI, Uri::class.java)
+        }
+        if (result.resultCode == Activity.RESULT_OK && picked != null) alert.update(settings.copy(sound = picked))
+    }
+
+    Scaffold(
+        topBar = { TopAppBar(title = { Text("Settings") }, navigationIcon = { BackButton(onBack) }) },
+    ) { padding ->
+        Column(
+            Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end = 16.dp)) {
+                    Text("Valuable card sound", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Play a sound when you scan a card worth a set amount or more.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = settings.enabled, onCheckedChange = { alert.update(settings.copy(enabled = it)) })
+            }
+            if (settings.enabled) {
+                val invalid = parseEur(amount) == null
+                OutlinedTextField(
+                    value = amount,
+                    onValueChange = { text ->
+                        amount = text
+                        parseEur(text)?.let { alert.update(settings.copy(minimumEur = it)) }
+                    },
+                    label = { Text("Worth at least") },
+                    prefix = { Text("€") },
+                    isError = invalid,
+                    supportingText = if (invalid) {
+                        { Text("Enter an amount above zero. Still using ${formatEur(settings.minimumEur)}.") }
+                    } else null,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Column {
+                    Text("Sound", style = MaterialTheme.typography.labelLarge)
+                    Text(soundName)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedButton(onClick = {
+                        val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER)
+                            .putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_NOTIFICATION)
+                            .putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Valuable card sound")
+                            .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+                            .putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, settings.sound)
+                        try {
+                            picker.launch(intent)
+                        } catch (e: ActivityNotFoundException) {
+                            // A few phones have no sound picker. The default sound still works.
+                        }
+                    }) { Text("Choose sound") }
+                    OutlinedButton(onClick = alert::play) { Text("Test") }
+                }
+                Text(
+                    "Uses the Cardmarket trend price, and your phone's notification volume. " +
+                        "It stays quiet when the phone is on silent.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}

@@ -14,16 +14,28 @@ import com.mtgscanner.app.scan.normaliseName
 import com.mtgscanner.app.scan.similarity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+
+/** Where ordinary scanning puts each card. */
+sealed interface AddTarget {
+    /** Nowhere: open the card's page instead. */
+    data object None : AddTarget
+    data object Collection : AddTarget
+    data class InDeck(val id: Long, val name: String) : AddTarget
+}
 
 sealed interface UiState {
     data object Idle : UiState
     data object Working : UiState
     /** Card identified: open its page. */
     data class Result(val card: Card) : UiState
-    /** Quick-add mode: card identified and added to the collection. */
-    data class Added(val card: Card, val owned: Int) : UiState
+    /** Card identified and added to the chosen place, which now holds [count] copies. */
+    data class Added(val card: Card, val count: Int, val target: AddTarget) : UiState
     /** Pack mode: card identified and filed in the pack's folder. */
     data class AddedToPack(val card: Card, val packCardId: Long, val foil: Boolean) : UiState
     /** Manual scan found nothing: show a dialog. */
@@ -36,6 +48,7 @@ sealed interface UiState {
 class ScannerViewModel(app: Application) : AndroidViewModel(app) {
 
     private val repo = (app as MtgApp).repository
+    private val alert = (app as MtgApp).valueAlert
     private val scanner = CardScanner(repo.scryfall)
 
     private val _state = MutableStateFlow<UiState>(UiState.Idle)
@@ -45,16 +58,27 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
     private val _autoScan = MutableStateFlow(true)
     val autoScan = _autoScan.asStateFlow()
 
-    /** Each identified card goes straight into the collection and the camera stays open. */
-    private val _quickAdd = MutableStateFlow(false)
-    val quickAdd = _quickAdd.asStateFlow()
+    private val _addTarget = MutableStateFlow<AddTarget>(AddTarget.None)
+
+    /** Follows renames, and falls back to None if the deck is deleted. */
+    val addTarget: StateFlow<AddTarget> = combine(_addTarget, repo.decks) { target, decks ->
+        if (target !is AddTarget.InDeck) target
+        else decks.find { it.id == target.id }?.let { AddTarget.InDeck(it.id, it.name) } ?: AddTarget.None
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, AddTarget.None)
+
+    val decks = repo.decks
 
     fun setAutoScan(on: Boolean) {
         _autoScan.value = on
     }
 
-    fun setQuickAdd(on: Boolean) {
-        _quickAdd.value = on
+    fun setAddTarget(target: AddTarget) {
+        _addTarget.value = target
+    }
+
+    fun addToNewDeck(name: String) {
+        if (name.isBlank()) return
+        viewModelScope.launch { _addTarget.value = AddTarget.InDeck(repo.createDeck(name), name.trim()) }
     }
 
     // ---------- Pack mode ----------
@@ -68,6 +92,7 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setFoil(added: UiState.AddedToPack, foil: Boolean) {
         _state.compareAndSet(added, added.copy(foil = foil))
+        if (foil) alert.onMarkedFoil(added.card)
         viewModelScope.launch { repo.setFoil(added.packCardId, foil) }
     }
 
@@ -166,18 +191,26 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private suspend fun handleFound(found: Card, pack: PackTarget?): UiState {
+    internal suspend fun handleFound(found: Card, pack: PackTarget?): UiState {
         val card = repo.recordScan(found)
+        alert.onScanned(card)
+        val target = addTarget.value
         return when {
             pack != null -> UiState.AddedToPack(card, repo.addToPack(pack.packId, card), card.foilOnly)
-            _quickAdd.value -> UiState.Added(card, repo.changeCollection(card.id, 1))
+            target is AddTarget.Collection -> UiState.Added(card, repo.changeCollection(card.id, 1), target)
+            target is AddTarget.InDeck -> UiState.Added(card, repo.changeDeck(target.id, card.id, 1), target)
             else -> UiState.Result(card)
         }
     }
 
-    fun undoAdd(card: Card) {
-        viewModelScope.launch { repo.changeCollection(card.id, -1) }
-        reset()
+    fun undoAdd(added: UiState.Added) {
+        viewModelScope.launch {
+            when (val target = added.target) {
+                is AddTarget.InDeck -> repo.changeDeck(target.id, added.card.id, -1)
+                else -> repo.changeCollection(added.card.id, -1)
+            }
+        }
+        dismiss(added)
     }
 
     /** Clears a banner, unless something newer has replaced it. */
