@@ -14,7 +14,7 @@ Android app that photographs a Magic: The Gathering card, reads it on-device wit
 - **Decks** — create, rename and delete decks; add cards from any card page; export the decklist in the `4 Lightning Bolt (M10) 146` format that Moxfield, Archidekt and MTG Arena import.
 - **Card page** — image (tap to flip double-faced cards), rules text, set, rarity, Cardmarket and USD prices with a refresh button, and your copies in the collection and each deck.
 
-Everything is stored locally on the phone (Room database); the app only goes online to look cards up on Scryfall and to download Cardmarket's price guide.
+Everything is stored locally on the phone (Room database); the app only goes online to look cards up on Scryfall, download Cardmarket's price guide, and check GitHub for app updates.
 
 ## How it identifies a card
 
@@ -25,12 +25,9 @@ Everything is stored locally on the phone (Room database); the app only goes onl
 
 ## Getting the APK
 
-**Option A — GitHub (no Android tools needed)**
-1. Open the repository's **Actions** tab; the "Build APK" workflow runs on every push (about 5 minutes).
-2. Open the finished run and download the `mtg-scanner-apk` artifact. Unzip it to get `app-debug.apk`.
+**From GitHub:** on your phone, open the [latest release](https://github.com/wolfpuplink/MTG-Scanner/releases/latest), download `MTG-Scanner.apk` and open it. After that, the app offers new versions itself when it starts.
 
-**Option B — Android Studio**
-Open this folder in Android Studio, let it sync, then **Build ▸ Build App Bundle(s) / APK(s) ▸ Build APK(s)**. The APK lands in `app/build/outputs/apk/debug/`.
+**From source, with Android Studio:** Open this folder in Android Studio, let it sync, then **Build ▸ Build App Bundle(s) / APK(s) ▸ Build APK(s)**. The APK lands in `app/build/outputs/apk/debug/`.
 
 **Installing on the phone:** copy the APK to the phone, open it, and allow "Install unknown apps" for your file manager or browser when prompted.
 
@@ -41,6 +38,6 @@ Requires Android 8.0 (API 26)+.
 - Prices come from Cardmarket's public [daily price guide](https://www.cardmarket.com/en/Magic/Data/Price-Guide), matched by Cardmarket product id. The app refreshes it once a day on Wi-Fi, or whenever you tap refresh on the Boxes tab. Until the first download, or for a card the guide lacks, it shows the Cardmarket price that Scryfall republishes. Cardmarket prices are in euros.
 - The Collection tab doesn't record foils, so it values cards at the non-foil price; pack folders do.
 - Pack counts come from [MTGJSON's sealed product data](https://github.com/mtgjson/mtg-sealed-content) (MIT). When new sets come out, run `tools/build_box_catalog.py` to refresh the list.
-- `app/debug.keystore` is a throwaway key that lets each build update the last one in place. Don't use it for a Play Store release.
+- Every push to `main` publishes a release. Releases are signed with the `SIGNING_KEY` Actions secret, a base64 PKCS12 file. Keep a backup: phones refuse updates signed with any other key.
 - Name search is English-only; non-English cards still work when the set/number line is readable.
 - Scryfall's API is free and needs no key; the client sends a User-Agent and stays under their 10 requests/second guideline.

@@ -36,14 +36,17 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mtgscanner.app.ui.AppNav
+import com.mtgscanner.app.ui.UpdateDialog
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         (application as MtgApp).priceUpdater.updateIfStale()
+        (application as MtgApp).updater.check()
         setContent {
             AppTheme {
                 Surface(Modifier.fillMaxSize()) { App() }
@@ -72,6 +75,10 @@ private fun App(
     LaunchedEffect(Unit) {
         if (!hasCamera) permissionLauncher.launch(Manifest.permission.CAMERA)
     }
+
+    val updater = (context.applicationContext as MtgApp).updater
+    val update by updater.state.collectAsStateWithLifecycle()
+    update?.let { UpdateDialog(it, onUpdate = updater::downloadAndInstall, onLater = updater::dismiss) }
 
     AppNav(
         scanner = scanner,

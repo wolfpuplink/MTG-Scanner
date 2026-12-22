@@ -147,6 +147,18 @@ class DataTest {
         assertEquals(3.5, card.eurValue!!, 0.0)
     }
 
+    // ---------- App updates ----------
+
+    @Test fun `release is read from GitHub's answer`() {
+        val asset = """{"name":"MTG-Scanner.apk","browser_download_url":"https://github.com/a.apk"}"""
+        assertEquals(
+            Update(105, "2.1.105", "https://github.com/a.apk"),
+            parseRelease("""{"tag_name":"v2.1.105","assets":[$asset]}"""),
+        )
+        assertNull("no APK attached yet", parseRelease("""{"tag_name":"v2.1.106","assets":[]}"""))
+        assertNull(parseRelease("""{"tag_name":"nightly","assets":[$asset]}"""))
+    }
+
     // ---------- Upgrading ----------
 
     @Test fun `version 1 data survives the upgrade`() = runBlocking {

@@ -13,16 +13,17 @@ android {
         applicationId = "com.mtgscanner.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "2.0"
+        versionCode = System.getenv("VERSION_CODE")?.toInt() ?: 5
+        versionName = "2.1.$versionCode"
     }
 
+    // Releases are signed with a private key that only GitHub Actions has (the SIGNING_KEY secret).
+    val signingKeyFile = System.getenv("SIGNING_KEY_FILE")
     signingConfigs {
-        // A fixed key, so every build can update the installed app without losing its data.
-        getByName("debug") {
-            storeFile = file("debug.keystore")
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
+        if (signingKeyFile != null) create("release") {
+            storeFile = file(signingKeyFile)
+            storePassword = "android" // The secret is the key file itself.
+            keyAlias = "release"
             keyPassword = "android"
         }
     }
@@ -30,6 +31,7 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 
@@ -44,6 +46,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     testOptions {
