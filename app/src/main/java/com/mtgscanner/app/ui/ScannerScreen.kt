@@ -1,0 +1,434 @@
+package com.mtgscanner.app.ui
+
+import android.os.SystemClock
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
+import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.ImageProxy
+import androidx.camera.view.CameraController
+import androidx.camera.view.LifecycleCameraController
+import androidx.camera.view.PreviewView
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.FlashOff
+import androidx.compose.material.icons.filled.FlashOn
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mtgscanner.app.BoxesViewModel
+import com.mtgscanner.app.ScannerViewModel
+import com.mtgscanner.app.UiState
+import com.mtgscanner.app.data.eurValue
+import com.mtgscanner.app.scan.CardGuide
+import com.mtgscanner.app.scan.toCardBitmap
+import kotlinx.coroutines.delay
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicReference
+
+@Composable
+fun ScannerScreen(
+    vm: ScannerViewModel,
+    onOpenCard: (String) -> Unit,
+    /** Pack to file cards in, or null for ordinary scanning. */
+    packId: Long? = null,
+    /** Shown at the top in pack mode, in place of the Quick add switch. */
+    packHeader: @Composable () -> Unit = {},
+) {
+    // Must come before the camera starts, so no card is filed in the wrong place.
+    DisposableEffect(packId) {
+        vm.setPack(packId)
+        onDispose { }
+    }
+
+    val state by vm.state.collectAsStateWithLifecycle()
+    val quickAdd by vm.quickAdd.collectAsStateWithLifecycle()
+    val autoScan by vm.autoScan.collectAsStateWithLifecycle()
+
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
+    val controller = remember {
+        LifecycleCameraController(context).apply {
+            setEnabledUseCases(CameraController.IMAGE_CAPTURE or CameraController.IMAGE_ANALYSIS)
+            setImageCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+            // Higher-resolution frames than the default 640×480, so the name text is legible.
+            setImageAnalysisResolutionSelector(
+                ResolutionSelector.Builder()
+                    .setResolutionStrategy(
+                        ResolutionStrategy(
+                            android.util.Size(1920, 1080),
+                            ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
+                        )
+                    )
+                    .build()
+            )
+            setImageAnalysisOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
+            setImageAnalysisBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+        }
+    }
+
+    // The analyser runs on the camera thread, so it reads the preview size from here.
+    val viewSizeRef = remember { AtomicReference(IntSize.Zero) }
+
+    DisposableEffect(lifecycleOwner) {
+        controller.bindToLifecycle(lifecycleOwner)
+        onDispose { controller.unbind() }
+    }
+    DisposableEffect(controller) {
+        var lastFrameAt = 0L
+        controller.setImageAnalysisAnalyzer(cameraExecutor) { image ->
+            try {
+                val now = SystemClock.elapsedRealtime()
+                val size = viewSizeRef.get()
+                // Read roughly 2–3 frames a second while nothing else is happening.
+                if (vm.wantsFrames() && now - lastFrameAt >= 350 && size.width > 0) {
+                    lastFrameAt = now
+                    val bitmap = image.toCardBitmap(size.width, size.height)
+                    vm.onFrame(vm.readBlocking(bitmap))
+                }
+            } catch (e: Exception) {
+                // A bad frame is not worth reporting; the next one will be along shortly.
+            } finally {
+                image.close()
+            }
+        }
+        onDispose { controller.clearImageAnalysisAnalyzer() }
+    }
+    DisposableEffect(Unit) { onDispose { cameraExecutor.shutdown() } }
+
+    var viewSize by remember { mutableStateOf(IntSize.Zero) }
+    var torchOn by remember { mutableStateOf(false) }
+    var searchText by remember { mutableStateOf<String?>(null) } // null = dialog hidden
+    val busy = state is UiState.Working
+
+    // A finished lookup opens the card page; a quick-add banner fades after a moment.
+    LaunchedEffect(state) {
+        when (val s = state) {
+            is UiState.Result -> {
+                vm.reset()
+                onOpenCard(s.card.id)
+            }
+            is UiState.Added, is UiState.AddedToPack, is UiState.Hint -> {
+                delay(if (s is UiState.AddedToPack) 6_000 else 3_000)
+                vm.dismiss(s)
+            }
+            else -> Unit
+        }
+    }
+
+    fun capture() {
+        if (!vm.startCapture()) return
+        val size = viewSize
+        controller.takePicture(cameraExecutor, object : ImageCapture.OnImageCapturedCallback() {
+            override fun onCaptureSuccess(image: ImageProxy) {
+                val bitmap = try {
+                    image.toCardBitmap(size.width, size.height)
+                } catch (e: Exception) {
+                    vm.onCaptureFailed("Couldn't process the photo: ${e.message}")
+                    return
+                } finally {
+                    image.close()
+                }
+                vm.onCaptured(bitmap)
+            }
+
+            override fun onError(exception: ImageCaptureException) {
+                vm.onCaptureFailed(exception.message ?: "Camera error")
+            }
+        })
+    }
+
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        AndroidView(
+            factory = { ctx ->
+                PreviewView(ctx).apply {
+                    scaleType = PreviewView.ScaleType.FILL_CENTER
+                    this.controller = controller
+                }
+            },
+            modifier = Modifier.fillMaxSize().onSizeChanged {
+                viewSize = it
+                viewSizeRef.set(it)
+            },
+        )
+
+        CardGuideOverlay(Modifier.fillMaxSize())
+
+        Column(
+            Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 12.dp, start = 16.dp, end = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            packHeader()
+            Text(
+                if (autoScan) "Hold the card in the frame, name at the top"
+                else "Fit the card in the frame and tap the button",
+                color = Color.White,
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Auto scan", color = Color.White, style = MaterialTheme.typography.labelLarge)
+                Spacer(Modifier.width(8.dp))
+                Switch(checked = autoScan, onCheckedChange = vm::setAutoScan)
+                if (packId == null) {
+                    Spacer(Modifier.width(20.dp))
+                    Text("Quick add", color = Color.White, style = MaterialTheme.typography.labelLarge)
+                    Spacer(Modifier.width(8.dp))
+                    Switch(checked = quickAdd, onCheckedChange = vm::setQuickAdd)
+                }
+            }
+            (state as? UiState.Hint)?.let { hint ->
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                ) {
+                    Text(hint.message, modifier = Modifier.padding(12.dp))
+                }
+            }
+            (state as? UiState.AddedToPack)?.let { added ->
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                ) {
+                    Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val price = added.card.eurValue(added.foil)?.let(::formatEur) ?: "no price"
+                        Text(
+                            "${added.card.name} (${added.card.setCode}) · $price",
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        FilterChip(
+                            selected = added.foil,
+                            onClick = { vm.setFoil(added, !added.foil) },
+                            label = { Text("Foil") },
+                        )
+                        TextButton(onClick = { vm.undoAdd(added) }) { Text("Undo") }
+                    }
+                }
+            }
+            (state as? UiState.Added)?.let { added ->
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                ) {
+                    Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "Added ${added.card.name} (${added.card.setCode}) · ${added.owned} owned",
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = { vm.undoAdd(added.card) }) { Text("Undo") }
+                        TextButton(onClick = {
+                            vm.reset()
+                            onOpenCard(added.card.id)
+                        }) { Text("View") }
+                    }
+                }
+            }
+        }
+
+        Row(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(bottom = 24.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = {
+                torchOn = !torchOn
+                controller.enableTorch(torchOn)
+            }) {
+                Icon(
+                    if (torchOn) Icons.Filled.FlashOn else Icons.Filled.FlashOff,
+                    contentDescription = "Torch",
+                    tint = Color.White,
+                )
+            }
+
+            Box(
+                Modifier
+                    .size(76.dp)
+                    .border(4.dp, Color.White, CircleShape)
+                    .padding(8.dp)
+                    .background(if (busy) Color.Gray else Color.White, CircleShape)
+                    .clickable(enabled = !busy) { capture() },
+            )
+
+            IconButton(onClick = { searchText = "" }) {
+                Icon(Icons.Filled.Search, contentDescription = "Search by name", tint = Color.White)
+            }
+        }
+
+        if (busy) CircularProgressIndicator(Modifier.align(Alignment.Center))
+    }
+
+    when (val s = state) {
+        is UiState.NotFound -> AlertDialog(
+            onDismissRequest = vm::reset,
+            title = { Text("Card not recognised") },
+            text = {
+                Text(
+                    if (s.readText.isEmpty()) "No readable text found. Try better light, or hold the phone steadier."
+                    else "Read: ${s.readText.first()}\nNo match on Scryfall."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    searchText = s.readText.firstOrNull().orEmpty()
+                    vm.reset()
+                }) { Text("Search by name") }
+            },
+            dismissButton = { TextButton(onClick = vm::reset) { Text("Try again") } },
+        )
+
+        is UiState.Error -> AlertDialog(
+            onDismissRequest = vm::reset,
+            title = { Text("Something went wrong") },
+            text = { Text(s.message) },
+            confirmButton = { TextButton(onClick = vm::reset) { Text("OK") } },
+        )
+
+        else -> Unit
+    }
+
+    searchText?.let { current ->
+        AlertDialog(
+            onDismissRequest = { searchText = null },
+            title = { Text("Search Scryfall") },
+            text = {
+                OutlinedTextField(
+                    value = current,
+                    onValueChange = { searchText = it },
+                    singleLine = true,
+                    label = { Text("Card name") },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = {
+                        vm.search(current); searchText = null
+                    }),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { vm.search(current); searchText = null }) { Text("Search") }
+            },
+            dismissButton = { TextButton(onClick = { searchText = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+/** The scanner filling one pack folder, with a button to carry on with the next pack in the box. */
+@Composable
+fun PackScannerScreen(firstPackId: Long, scanner: ScannerViewModel, boxes: BoxesViewModel, onDone: () -> Unit) {
+    var packId by rememberSaveable { mutableStateOf(firstPackId) }
+    val packFlow = remember(packId) { boxes.pack(packId) }
+    val nextFlow = remember(packId) { boxes.nextPackId(packId) }
+    val pack by packFlow.collectAsStateWithLifecycle(initialValue = null)
+    val nextPackId by nextFlow.collectAsStateWithLifecycle(initialValue = null)
+
+    ScannerScreen(scanner, onOpenCard = {}, packId = packId) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(pack?.pack?.label() ?: "", color = Color.White, style = MaterialTheme.typography.titleLarge)
+                Text(
+                    pack?.let { "${it.cardCount} scanned · ${formatEur(it.value)}" } ?: "",
+                    color = Color.White,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            TextButton(onClick = onDone) { Text("Done", color = Color.White) }
+            nextPackId?.let { next -> Button(onClick = { packId = next }) { Text("Next pack") } }
+        }
+    }
+}
+
+@Composable
+private fun CardGuideOverlay(modifier: Modifier) {
+    Canvas(modifier) {
+        val g = CardGuide.rectInView(size.width, size.height)
+        val radius = CornerRadius(16.dp.toPx())
+        val scrim = Path().apply {
+            fillType = PathFillType.EvenOdd
+            addRect(androidx.compose.ui.geometry.Rect(Offset.Zero, size))
+            addRoundRect(RoundRect(g.left, g.top, g.right, g.bottom, radius))
+        }
+        drawPath(scrim, Color.Black.copy(alpha = 0.55f))
+        drawRoundRect(
+            color = Color.White,
+            topLeft = Offset(g.left, g.top),
+            size = Size(g.width(), g.height()),
+            cornerRadius = radius,
+            style = Stroke(width = 3.dp.toPx()),
+        )
+        // Faint line under where the card name should sit.
+        val bandBottom = g.top + g.height() * 0.12f
+        drawLine(
+            color = Color.White.copy(alpha = 0.5f),
+            start = Offset(g.left + 12.dp.toPx(), bandBottom),
+            end = Offset(g.right - 12.dp.toPx(), bandBottom),
+            strokeWidth = 1.dp.toPx(),
+        )
+    }
+}

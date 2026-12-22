@@ -1,0 +1,188 @@
+package com.mtgscanner.app.data
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import androidx.room.ColumnInfo
+import androidx.room.Entity
+import androidx.room.PrimaryKey
+
+/** A specific printing of a card. Also stored locally as the cache behind history, collection and decks. */
+@Entity(tableName = "cards")
+data class Card(
+    @PrimaryKey val id: String,
+    val name: String,
+    val manaCost: String?,
+    val typeLine: String?,
+    val oracleText: String?,
+    val flavorText: String?,
+    val power: String?,
+    val toughness: String?,
+    val loyalty: String?,
+    val setName: String,
+    val setCode: String,
+    val collectorNumber: String,
+    val rarity: String,
+    val artist: String?,
+    val imageUrls: List<String>,
+    val scryfallUrl: String,
+    val priceEur: String?,
+    val priceEurFoil: String?,
+    val priceUsd: String?,
+    val priceUsdFoil: String?,
+    /** Cardmarket product id, used to look the card up in Cardmarket's price guide. */
+    val cardmarketId: Int? = null,
+    /** True when this printing only exists in foil. */
+    @ColumnInfo(defaultValue = "0") val foilOnly: Boolean = false,
+)
+
+/** Smaller image for lists. Scryfall image URLs differ only by the size folder. */
+val Card.thumbUrl: String? get() = imageUrls.firstOrNull()?.replace("/normal/", "/small/")
+val Card.eurValue: Double? get() = eurValue(foil = foilOnly)
+
+/** Value of one copy. Falls back to the other finish when Cardmarket has no price for this one. */
+fun Card.eurValue(foil: Boolean): Double? =
+    (if (foil) priceEurFoil ?: priceEur else priceEur ?: priceEurFoil)?.toDoubleOrNull()
+
+/**
+ * Thin wrapper around the public Scryfall API (https://scryfall.com/docs/api).
+ * Scryfall asks clients to send a User-Agent and Accept header and to keep to
+ * roughly 10 requests per second, so every call goes through a small throttle.
+ */
+class ScryfallClient {
+
+    private val http = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .addInterceptor { chain ->
+            chain.proceed(
+                chain.request().newBuilder()
+                    .header("User-Agent", USER_AGENT)
+                    .header("Accept", "application/json")
+                    .build()
+            )
+        }
+        .build()
+
+    private val throttle = Mutex()
+    private var lastRequestAt = 0L
+
+    /** Fuzzy name lookup, optionally limited to one set. Returns null if nothing matches. */
+    suspend fun named(fuzzyName: String, setCode: String? = null): Card? {
+        val url = BASE.newBuilder()
+            .addPathSegment("cards")
+            .addPathSegment("named")
+            .addQueryParameter("fuzzy", fuzzyName)
+            .apply { if (setCode != null) addQueryParameter("set", setCode.lowercase()) }
+            .build()
+        return get(url)?.let(::parseCard)
+    }
+
+    /** Exact printing lookup by set code + collector number. */
+    suspend fun bySetAndNumber(setCode: String, collectorNumber: String): Card? {
+        val url = BASE.newBuilder()
+            .addPathSegment("cards")
+            .addPathSegment(setCode.lowercase())
+            .addPathSegment(collectorNumber)
+            .build()
+        return get(url)?.let(::parseCard)
+    }
+
+    /** Fresh copy of a card (e.g. to update prices). */
+    suspend fun byId(id: String): Card? {
+        val url = BASE.newBuilder().addPathSegment("cards").addPathSegment(id).build()
+        return get(url)?.let(::parseCard)
+    }
+
+    /** Fetches many cards at once. Cards Scryfall no longer knows are left out. */
+    suspend fun byIds(ids: List<String>): List<Card> = ids.chunked(MAX_BATCH).flatMap { batch ->
+        val identifiers = JSONArray(batch.map { JSONObject().put("id", it) })
+        val body = JSONObject().put("identifiers", identifiers).toString()
+            .toRequestBody("application/json".toMediaType())
+        val url = BASE.newBuilder().addPathSegments("cards/collection").build()
+        val data = fetch(Request.Builder().url(url).post(body).build())?.optJSONArray("data")
+        (0 until (data?.length() ?: 0)).map { parseCard(data!!.getJSONObject(it)) }
+    }
+
+    private suspend fun get(url: HttpUrl): JSONObject? = fetch(Request.Builder().url(url).build())
+
+    /** Returns parsed JSON, or null for any 4xx (not found / bad query). Throws on network or 5xx errors. */
+    private suspend fun fetch(request: Request): JSONObject? = withContext(Dispatchers.IO) {
+        throttle.withLock {
+            val wait = MIN_GAP_MS - (System.currentTimeMillis() - lastRequestAt)
+            if (wait > 0) delay(wait)
+            lastRequestAt = System.currentTimeMillis()
+        }
+        http.newCall(request).execute().use { resp ->
+            when {
+                resp.code in 400..499 -> null
+                !resp.isSuccessful -> throw IOException("Scryfall returned HTTP ${resp.code}")
+                else -> JSONObject(resp.body?.string() ?: throw IOException("Empty response"))
+            }
+        }
+    }
+
+    companion object {
+        const val USER_AGENT = "MtgScanner/2.0 (Android)"
+        private val BASE = "https://api.scryfall.com".toHttpUrl()
+        private const val MIN_GAP_MS = 100L
+        /** Scryfall accepts at most 75 cards per batch. */
+        private const val MAX_BATCH = 75
+    }
+}
+
+private fun JSONObject.str(key: String): String? =
+    if (has(key) && !isNull(key)) getString(key).takeIf { it.isNotBlank() } else null
+
+internal fun parseCard(o: JSONObject): Card {
+    val facesJson = o.optJSONArray("card_faces")
+    val faces = (0 until (facesJson?.length() ?: 0)).map { facesJson!!.getJSONObject(it) }
+
+    // Double-faced / split cards keep some fields on each face instead of the top level.
+    fun field(key: String, separator: String): String? =
+        o.str(key) ?: faces.mapNotNull { it.str(key) }.takeIf { it.isNotEmpty() }?.joinToString(separator)
+
+    val images = o.optJSONObject("image_uris")?.str("normal")?.let { listOf(it) }
+        ?: faces.mapNotNull { it.optJSONObject("image_uris")?.str("normal") }
+
+    val prices = o.optJSONObject("prices")
+    val finishes = o.optJSONArray("finishes")
+    val finishNames = (0 until (finishes?.length() ?: 0)).map { finishes!!.getString(it) }
+
+    return Card(
+        id = o.getString("id"),
+        name = o.getString("name"),
+        manaCost = field("mana_cost", " // "),
+        typeLine = field("type_line", " // "),
+        oracleText = field("oracle_text", "\n\n—\n\n"),
+        flavorText = field("flavor_text", "\n\n"),
+        power = field("power", " // "),
+        toughness = field("toughness", " // "),
+        loyalty = field("loyalty", " // "),
+        setName = o.optString("set_name"),
+        setCode = o.optString("set").uppercase(),
+        collectorNumber = o.optString("collector_number"),
+        rarity = o.optString("rarity").replaceFirstChar { it.uppercase() },
+        artist = o.str("artist"),
+        imageUrls = images,
+        scryfallUrl = o.optString("scryfall_uri"),
+        priceEur = prices?.str("eur"),
+        priceEurFoil = prices?.str("eur_foil"),
+        priceUsd = prices?.str("usd"),
+        priceUsdFoil = prices?.str("usd_foil"),
+        cardmarketId = o.optInt("cardmarket_id").takeIf { it > 0 },
+        foilOnly = finishNames.isNotEmpty() && "nonfoil" !in finishNames,
+    )
+}
