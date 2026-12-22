@@ -3,9 +3,12 @@ package com.mtgscanner.app
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.mtgscanner.app.data.DeckCheck
+import com.mtgscanner.app.data.DeckFormat
 import com.mtgscanner.app.data.db.CardWithQuantity
 import com.mtgscanner.app.data.db.DeckSummary
 import com.mtgscanner.app.data.db.HistoryItem
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
@@ -43,6 +46,16 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun renameDeck(id: Long, name: String) = launch { if (name.isNotBlank()) repo.renameDeck(id, name) }
+    fun setDeckFormat(id: Long, format: DeckFormat?) = launch { repo.setDeckFormat(id, format) }
+    fun toggleCommander(deckId: Long, cardId: String) = launch { repo.toggleCommander(deckId, cardId) }
+    suspend fun checkDeck(deckId: Long): Result<DeckCheck> = try {
+        Result.success(repo.checkDeck(deckId))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
     fun deleteDeck(id: Long) = launch { repo.deleteDeck(id) }
     fun clearHistory() = launch { repo.clearHistory() }
 

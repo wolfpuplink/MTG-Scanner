@@ -2,8 +2,10 @@ package com.mtgscanner.app.ui
 
 import android.widget.Toast
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,19 +16,26 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddCircleOutline
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -43,8 +52,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mtgscanner.app.LibraryViewModel
+import com.mtgscanner.app.data.DeckFormat
+import com.mtgscanner.app.data.canBeCommander
 import com.mtgscanner.app.data.collectionCsv
 import com.mtgscanner.app.data.deckListText
+import com.mtgscanner.app.data.eurValue
 import com.mtgscanner.app.data.totalCount
 import com.mtgscanner.app.data.totalEur
 import java.text.SimpleDateFormat
@@ -219,7 +231,8 @@ fun DecksScreen(library: LibraryViewModel, onOpenDeck: (Long) -> Unit) {
                         ) {
                             Text(d.name, style = MaterialTheme.typography.titleMedium)
                             Text(
-                                "${d.cardCount} cards · created ${dateFormat.format(Date(d.createdAt))}",
+                                (DeckFormat.of(d.format)?.let { "${it.label} · " } ?: "") +
+                                    "${d.cardCount} cards · created ${dateFormat.format(Date(d.createdAt))}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -252,6 +265,7 @@ fun DeckDetailScreen(
     library: LibraryViewModel,
     onBack: () -> Unit,
     onOpenCard: (String) -> Unit,
+    onCheck: () -> Unit,
 ) {
     val context = LocalContext.current
     val deckFlow = remember(deckId) { library.deck(deckId) }
@@ -288,6 +302,15 @@ fun DeckDetailScreen(
         },
     ) { padding ->
         Column(Modifier.padding(padding)) {
+            val format = DeckFormat.of(deck?.format)
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                FormatPicker(format, onPick = { library.setDeckFormat(deckId, it) })
+                if (format != null && !cards.isNullOrEmpty()) Button(onClick = onCheck) { Text("Check deck") }
+            }
             val list = cards
             when {
                 list == null -> Loading()
@@ -296,10 +319,28 @@ fun DeckDetailScreen(
                     "Scan or search for a card, then use “Add to deck…” on its page.",
                 )
                 else -> {
-                    SummaryLine("${totalCount(list)} cards · ≈ ${formatEur(totalEur(list))}")
+                    val value = list.sumOf { (it.card.eurValue ?: 0.0) * it.quantity }
+                    SummaryLine("${list.sumOf { it.quantity }} cards · ≈ ${formatEur(value)}")
+                    if (format?.hasCommander == true && list.none { it.commander }) {
+                        SummaryLine("Tap a star to choose your commander.")
+                    }
                     LazyColumn {
                         items(list, key = { it.card.id }) { item ->
-                            CardRow(item.card, item.card.setLine(), onClick = { onOpenCard(item.card.id) }) {
+                            CardRow(
+                                item.card,
+                                (if (item.commander) "Commander · " else "") + item.card.setLine(),
+                                onClick = { onOpenCard(item.card.id) },
+                            ) {
+                                if (item.commander || (format != null && item.card.canBeCommander(format))) {
+                                    IconButton(onClick = { library.toggleCommander(deckId, item.card.id) }) {
+                                        Icon(
+                                            if (item.commander) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                                            contentDescription = if (item.commander) "Remove ${item.card.name} as commander"
+                                            else "Make ${item.card.name} your commander",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                }
                                 QuantityStepper(item.quantity, onChange = { library.changeDeck(deckId, item.card.id, it) })
                             }
                         }
@@ -330,6 +371,25 @@ fun DeckDetailScreen(
             },
             onDismiss = { confirmDelete = false },
         )
+    }
+}
+
+@Composable
+private fun FormatPicker(format: DeckFormat?, onPick: (DeckFormat?) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        OutlinedButton(onClick = { open = true }) {
+            Text(format?.label ?: "Choose format")
+            Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            (DeckFormat.entries + null).forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(option?.label ?: "No format") },
+                    onClick = { onPick(option); open = false },
+                )
+            }
+        }
     }
 }
 

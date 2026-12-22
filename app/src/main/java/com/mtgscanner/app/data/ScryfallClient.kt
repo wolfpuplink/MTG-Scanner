@@ -46,11 +46,23 @@ data class Card(
     val cardmarketId: Int? = null,
     /** True when this printing only exists in foil. */
     @ColumnInfo(defaultValue = "0") val foilOnly: Boolean = false,
+    val manaValue: Double? = null,
+    /** Letters from WUBRG, e.g. "WU". Empty for colourless. */
+    val colorIdentity: String? = null,
+    /** "format:legality" pairs. Null on cards saved before the app tracked formats. */
+    val legalities: String? = null,
+    @ColumnInfo(defaultValue = "0") val gameChanger: Boolean = false,
 )
 
 /** Smaller image for lists. Scryfall image URLs differ only by the size folder. */
 val Card.thumbUrl: String? get() = imageUrls.firstOrNull()?.replace("/normal/", "/small/")
 val Card.eurValue: Double? get() = eurValue(foil = foilOnly)
+
+/** "legal", "not_legal", "banned" or "restricted"; null when not known yet. */
+fun Card.legalityIn(format: DeckFormat): String? =
+    legalities?.split(",")?.firstNotNullOfOrNull { pair ->
+        pair.substringAfter(":").takeIf { pair.substringBefore(":") == format.key }
+    }
 
 /** Value of one copy. Falls back to the other finish when Cardmarket has no price for this one. */
 fun Card.eurValue(foil: Boolean): Double? =
@@ -184,5 +196,9 @@ internal fun parseCard(o: JSONObject): Card {
         priceUsdFoil = prices?.str("usd_foil"),
         cardmarketId = o.optInt("cardmarket_id").takeIf { it > 0 },
         foilOnly = finishNames.isNotEmpty() && "nonfoil" !in finishNames,
+        manaValue = o.optDouble("cmc").takeIf { !it.isNaN() },
+        colorIdentity = o.optJSONArray("color_identity")?.let { a -> (0 until a.length()).joinToString("") { a.getString(it) } },
+        legalities = o.optJSONObject("legalities")?.let { l -> l.keys().asSequence().joinToString(",") { "$it:${l.getString(it)}" } },
+        gameChanger = o.optBoolean("game_changer"),
     )
 }

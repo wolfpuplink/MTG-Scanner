@@ -6,10 +6,12 @@ import com.mtgscanner.app.data.db.CardWithQuantity
 import com.mtgscanner.app.data.db.CollectionEntry
 import com.mtgscanner.app.data.db.Deck
 import com.mtgscanner.app.data.db.DeckCard
+import com.mtgscanner.app.data.db.DeckCardItem
 import com.mtgscanner.app.data.db.HistoryEntry
 import com.mtgscanner.app.data.db.MtgDatabase
 import com.mtgscanner.app.data.db.PackCard
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import okio.buffer
 import okio.source
@@ -19,6 +21,7 @@ import java.io.IOException
 class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
 
     private val dao = db.dao()
+    private val spellbook = SpellbookClient()
 
     // Cards & history
     fun observeCard(id: String) = dao.observeCard(id)
@@ -144,16 +147,63 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
     suspend fun deleteDeck(id: Long) = dao.deleteDeck(id)
 
     suspend fun changeDeck(deckId: Long, cardId: String, delta: Int) {
-        val quantity = (dao.getDeckQuantity(deckId, cardId) ?: 0) + delta
-        if (quantity <= 0) dao.deleteDeckCard(deckId, cardId)
-        else dao.upsertDeckCard(DeckCard(deckId, cardId, quantity))
+        val current = dao.getDeckQuantity(deckId, cardId)
+        val quantity = (current ?: 0) + delta
+        when {
+            quantity <= 0 -> dao.deleteDeckCard(deckId, cardId)
+            current == null -> dao.upsertDeckCard(DeckCard(deckId, cardId, quantity))
+            else -> dao.setDeckQuantity(deckId, cardId, quantity) // Keeps the commander mark.
+        }
+    }
+
+    suspend fun setDeckFormat(id: Long, format: DeckFormat?) = db.withTransaction {
+        dao.setDeckFormat(id, format?.key)
+        if (format?.hasCommander != true) dao.setCommanders(id, emptyList())
+    }
+
+    /** Marks or unmarks a commander. A second one joins the first if they can pair, and replaces it if not. */
+    suspend fun toggleCommander(deckId: Long, cardId: String) = db.withTransaction {
+        val cards = dao.observeDeckCards(deckId).first()
+        val chosen = cards.find { it.card.id == cardId } ?: return@withTransaction
+        val current = cards.filter { it.commander }.map { it.card }
+        val next = when {
+            chosen.commander -> current - chosen.card
+            current.size == 1 && canPair(current[0], chosen.card) -> current + chosen.card
+            else -> listOf(chosen.card)
+        }
+        dao.setCommanders(deckId, next.map { it.id })
+    }
+
+    suspend fun checkDeck(deckId: Long): DeckCheck {
+        val format = DeckFormat.of(dao.observeDeck(deckId).first()?.format) ?: DeckFormat.COMMANDER
+        val cards = refreshDeck(deckId)
+        val isCommander = format == DeckFormat.COMMANDER
+        val report = if (isCommander) runCatchingIo { spellbook.check(cards) } else null
+        return DeckCheck(
+            format = format,
+            cards = cards,
+            problems = deckProblems(format, cards),
+            stats = deckStats(cards),
+            bracket = if (isCommander) estimateBracket(cards, report) else null,
+            spellbook = report,
+        )
+    }
+
+    /** Fetches the deck's cards afresh, as bans and the Game Changers list change over time. */
+    private suspend fun refreshDeck(deckId: Long): List<DeckCardItem> {
+        val fresh = scryfall.byIds(dao.observeDeckCards(deckId).first().map { it.card.id })
+        db.withTransaction {
+            dao.upsertCards(fresh)
+            dao.applyPrices()
+        }
+        return dao.observeDeckCards(deckId).first()
     }
 }
 
 // ---------- Export formats ----------
 
 /** Decklist in the "4 Lightning Bolt (M10) 146" format that Moxfield, Archidekt and MTG Arena import. */
-fun deckListText(cards: List<CardWithQuantity>): String =
+fun deckListText(cards: List<DeckCardItem>): String =
     cards.joinToString("\n") { "${it.quantity} ${it.card.name} (${it.card.setCode}) ${it.card.collectorNumber}" }
 
 /** Collection as CSV with Moxfield-style column names. */

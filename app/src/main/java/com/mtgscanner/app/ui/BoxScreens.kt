@@ -72,7 +72,7 @@ private fun cards(count: Int) = if (count == 1) "1 card" else "$count cards"
 private fun packs(count: Int) = if (count == 1) "1 pack" else "$count packs"
 
 @Composable
-private fun BackButton(onBack: () -> Unit) {
+internal fun BackButton(onBack: () -> Unit) {
     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
 }
 

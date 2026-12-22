@@ -40,11 +40,13 @@ private object Routes {
     const val SCAN_PACK = "pack/{id}/scan"
     const val CARD = "card/{id}"
     const val DECK = "deck/{id}"
+    const val DECK_CHECK = "deck/{id}/check"
     fun box(id: Long) = "box/$id"
     fun pack(id: Long) = "pack/$id"
     fun scanPack(id: Long) = "pack/$id/scan"
     fun card(id: String) = "card/$id"
     fun deck(id: Long) = "deck/$id"
+    fun deckCheck(id: Long) = "deck/$id/check"
 }
 
 private data class Tab(val route: String, val label: String, val icon: ImageVector)
@@ -154,11 +156,20 @@ fun AppNav(
                 )
             }
             composable(Routes.DECK, arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
+                val deckId = entry.arguments?.getLong("id") ?: 0L
                 DeckDetailScreen(
-                    deckId = entry.arguments?.getLong("id") ?: 0L,
+                    deckId = deckId,
                     library = library,
                     onBack = { nav.popBackStack() },
                     onOpenCard = openCard,
+                    onCheck = { nav.navigate(Routes.deckCheck(deckId)) },
+                )
+            }
+            composable(Routes.DECK_CHECK, arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
+                DeckCheckScreen(
+                    deckId = entry.arguments?.getLong("id") ?: 0L,
+                    library = library,
+                    onBack = { nav.popBackStack() },
                 )
             }
         }

@@ -1,6 +1,7 @@
 package com.mtgscanner.app.data.db
 
 import android.content.Context
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Embedded
@@ -42,6 +43,8 @@ data class Deck(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
     val createdAt: Long,
+    /** A [com.mtgscanner.app.data.DeckFormat] key, or null when no format is set. */
+    val format: String? = null,
 )
 
 @Entity(tableName = "deck_cards", primaryKeys = ["deckId", "cardId"], indices = [Index("cardId")])
@@ -49,6 +52,7 @@ data class DeckCard(
     val deckId: Long,
     val cardId: String,
     val quantity: Int,
+    @ColumnInfo(defaultValue = "0") val commander: Boolean = false,
 )
 
 /** An opened booster box, or a run of loose boosters. Holds one folder per pack. */
@@ -119,10 +123,18 @@ data class CardWithQuantity(
     val quantity: Int,
 )
 
+/** A card in a deck. */
+data class DeckCardItem(
+    @Embedded val card: Card,
+    val quantity: Int,
+    val commander: Boolean,
+)
+
 data class DeckSummary(
     val id: Long,
     val name: String,
     val createdAt: Long,
+    val format: String?,
     val cardCount: Int,
 )
 
@@ -276,7 +288,7 @@ interface MtgDao {
 
     // Decks
     @Query(
-        """SELECT d.id, d.name, d.createdAt, COALESCE(SUM(dc.quantity), 0) AS cardCount
+        """SELECT d.id, d.name, d.createdAt, d.format, COALESCE(SUM(dc.quantity), 0) AS cardCount
            FROM decks d LEFT JOIN deck_cards dc ON dc.deckId = d.id
            GROUP BY d.id ORDER BY d.createdAt DESC"""
     )
@@ -296,10 +308,18 @@ interface MtgDao {
     }
 
     @Query(
-        """SELECT c.*, dc.quantity FROM deck_cards dc
-           JOIN cards c ON c.id = dc.cardId WHERE dc.deckId = :deckId ORDER BY c.name"""
+        """SELECT c.*, dc.quantity, dc.commander FROM deck_cards dc
+           JOIN cards c ON c.id = dc.cardId WHERE dc.deckId = :deckId ORDER BY dc.commander DESC, c.name"""
     )
-    fun observeDeckCards(deckId: Long): Flow<List<CardWithQuantity>>
+    fun observeDeckCards(deckId: Long): Flow<List<DeckCardItem>>
+
+    @Query("UPDATE decks SET format = :format WHERE id = :id") suspend fun setDeckFormat(id: Long, format: String?)
+
+    @Query("UPDATE deck_cards SET commander = cardId IN (:cardIds) WHERE deckId = :deckId")
+    suspend fun setCommanders(deckId: Long, cardIds: List<String>)
+
+    @Query("UPDATE deck_cards SET quantity = :quantity WHERE deckId = :deckId AND cardId = :cardId")
+    suspend fun setDeckQuantity(deckId: Long, cardId: String, quantity: Int)
 
     @Query(
         """SELECT d.id AS deckId, d.name, dc.quantity FROM deck_cards dc
@@ -328,7 +348,7 @@ class Converters {
         Card::class, HistoryEntry::class, CollectionEntry::class, Deck::class, DeckCard::class,
         BoosterBox::class, Pack::class, PackCard::class, CardmarketPrice::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 @TypeConverters(Converters::class)
@@ -338,10 +358,24 @@ abstract class MtgDatabase : RoomDatabase() {
     companion object {
         fun create(context: Context): MtgDatabase =
             Room.databaseBuilder(context, MtgDatabase::class.java, NAME)
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
 
         const val NAME = "mtg.db"
+
+        /** Version 3 adds deck formats, commanders and the card facts needed to check a deck. */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                listOf(
+                    "ALTER TABLE decks ADD COLUMN format TEXT",
+                    "ALTER TABLE deck_cards ADD COLUMN commander INTEGER NOT NULL DEFAULT 0",
+                    "ALTER TABLE cards ADD COLUMN manaValue REAL",
+                    "ALTER TABLE cards ADD COLUMN colorIdentity TEXT",
+                    "ALTER TABLE cards ADD COLUMN legalities TEXT",
+                    "ALTER TABLE cards ADD COLUMN gameChanger INTEGER NOT NULL DEFAULT 0",
+                ).forEach(db::execSQL)
+            }
+        }
 
         /** Version 2 adds booster boxes and Cardmarket's price guide. */
         val MIGRATION_1_2 = object : Migration(1, 2) {
