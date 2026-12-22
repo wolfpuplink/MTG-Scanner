@@ -8,7 +8,8 @@ Android app that photographs a Magic: The Gathering card, reads it on-device wit
 - **Pack scanning** — open a folder, tap *Scan cards* and show each card to the camera. Cards are filed as they are recognised, with a running value, a Foil switch, Undo and *Next pack*. They join your collection too.
 - **Cardmarket prices** — trend, lowest and 30-day average, normal and foil.
 - **Scan** — hold the card in the frame and it is recognised automatically (Auto scan), or turn Auto scan off and tap the shutter. Torch toggle and manual name search included.
-- **Quick add** — switch on to drop every scan straight into your collection while the camera stays open (with Undo), for working through a pile.
+- **Add to** — choose your collection or a deck on the Scan screen and every scan goes straight there while the camera stays open, with Undo.
+- **Valuable card sound** — in Settings (the gear on the Scan screen), pick an amount and any notification sound on your phone. It plays when a scanned card is worth that much or more.
 - **History** — every scan or search, newest first; one tap adds a card to your collection.
 - **Collection** — quantities, total card count and approximate value (Cardmarket), name filter, export as CSV.
 - **Decks** — create, rename and delete decks; add cards from any card page; export the decklist in the `4 Lightning Bolt (M10) 146` format that Moxfield, Archidekt and MTG Arena import.

@@ -11,6 +11,7 @@ import okhttp3.OkHttpClient
 class MtgApp : Application(), ImageLoaderFactory {
     val scryfall by lazy { ScryfallClient() }
     val repository by lazy { Repository(MtgDatabase.create(this), scryfall) }
+    val valueAlert by lazy { ValueAlert(this) }
     val updater by lazy { Updater(this) }
     val priceUpdater by lazy { PriceUpdater(this, repository) }
 

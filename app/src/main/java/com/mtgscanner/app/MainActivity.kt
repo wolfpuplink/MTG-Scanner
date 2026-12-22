@@ -84,6 +84,7 @@ private fun App(
         scanner = scanner,
         library = library,
         boxes = boxes,
+        valueAlert = (context.applicationContext as MtgApp).valueAlert,
         hasCamera = hasCamera,
         cameraPermissionScreen = {
             PermissionScreen { permissionLauncher.launch(Manifest.permission.CAMERA) }
