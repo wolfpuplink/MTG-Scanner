@@ -1,0 +1,166 @@
+package com.mtgscanner.app.ui
+
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AllInbox
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.Style
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.mtgscanner.app.BoxesViewModel
+import com.mtgscanner.app.LibraryViewModel
+import com.mtgscanner.app.ScannerViewModel
+
+private object Routes {
+    const val SCAN = "scan"
+    const val HISTORY = "history"
+    const val COLLECTION = "collection"
+    const val DECKS = "decks"
+    const val BOXES = "boxes"
+    const val NEW_BOX = "boxes/new"
+    const val BOX = "box/{id}"
+    const val PACK = "pack/{id}"
+    const val SCAN_PACK = "pack/{id}/scan"
+    const val CARD = "card/{id}"
+    const val DECK = "deck/{id}"
+    fun box(id: Long) = "box/$id"
+    fun pack(id: Long) = "pack/$id"
+    fun scanPack(id: Long) = "pack/$id/scan"
+    fun card(id: String) = "card/$id"
+    fun deck(id: Long) = "deck/$id"
+}
+
+private data class Tab(val route: String, val label: String, val icon: ImageVector)
+
+private val tabs = listOf(
+    Tab(Routes.SCAN, "Scan", Icons.Filled.CameraAlt),
+    Tab(Routes.BOXES, "Boxes", Icons.Filled.AllInbox),
+    Tab(Routes.COLLECTION, "Collection", Icons.Filled.Inventory2),
+    Tab(Routes.DECKS, "Decks", Icons.Filled.Style),
+    Tab(Routes.HISTORY, "History", Icons.Filled.History),
+)
+
+@Composable
+fun AppNav(
+    scanner: ScannerViewModel,
+    library: LibraryViewModel,
+    boxes: BoxesViewModel,
+    hasCamera: Boolean,
+    cameraPermissionScreen: @Composable () -> Unit,
+) {
+    val nav = rememberNavController()
+    val backStack by nav.currentBackStackEntryAsState()
+    val route = backStack?.destination?.route
+    val openCard: (String) -> Unit = { nav.navigate(Routes.card(it)) }
+    val openDeck: (Long) -> Unit = { nav.navigate(Routes.deck(it)) }
+
+    Scaffold(
+        // Each screen handles the status bar itself; the bottom bar handles the navigation bar.
+        contentWindowInsets = WindowInsets(0),
+        bottomBar = {
+            if (tabs.any { it.route == route }) {
+                NavigationBar {
+                    tabs.forEach { tab ->
+                        NavigationBarItem(
+                            selected = route == tab.route,
+                            onClick = {
+                                nav.navigate(tab.route) {
+                                    popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            },
+                            icon = { Icon(tab.icon, contentDescription = null) },
+                            label = { Text(tab.label) },
+                        )
+                    }
+                }
+            }
+        },
+    ) { padding ->
+        NavHost(nav, startDestination = Routes.SCAN, modifier = Modifier.padding(padding)) {
+            composable(Routes.SCAN) {
+                if (hasCamera) ScannerScreen(scanner, onOpenCard = openCard) else cameraPermissionScreen()
+            }
+            composable(Routes.BOXES) {
+                BoxesScreen(
+                    boxes,
+                    onNewBox = { nav.navigate(Routes.NEW_BOX) },
+                    onOpenBox = { nav.navigate(Routes.box(it)) },
+                )
+            }
+            composable(Routes.NEW_BOX) {
+                NewBoxScreen(
+                    boxes,
+                    onBack = { nav.popBackStack() },
+                    onCreated = { nav.navigate(Routes.box(it)) { popUpTo(Routes.BOXES) } },
+                )
+            }
+            composable(Routes.BOX, arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
+                BoxDetailScreen(
+                    boxId = entry.arguments?.getLong("id") ?: 0L,
+                    vm = boxes,
+                    onBack = { nav.popBackStack() },
+                    onOpenPack = { nav.navigate(Routes.pack(it)) },
+                )
+            }
+            composable(Routes.PACK, arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
+                val packId = entry.arguments?.getLong("id") ?: 0L
+                PackDetailScreen(
+                    packId = packId,
+                    vm = boxes,
+                    onBack = { nav.popBackStack() },
+                    onScan = { nav.navigate(Routes.scanPack(packId)) },
+                    onOpenCard = openCard,
+                )
+            }
+            composable(Routes.SCAN_PACK, arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
+                if (hasCamera) {
+                    PackScannerScreen(
+                        firstPackId = entry.arguments?.getLong("id") ?: 0L,
+                        scanner = scanner,
+                        boxes = boxes,
+                        // Back to the box, since scanning may have moved on to a later pack.
+                        onDone = { nav.popBackStack(Routes.BOX, inclusive = false) },
+                    )
+                } else cameraPermissionScreen()
+            }
+            composable(Routes.HISTORY) { HistoryScreen(library, onOpenCard = openCard) }
+            composable(Routes.COLLECTION) { CollectionScreen(library, onOpenCard = openCard) }
+            composable(Routes.DECKS) { DecksScreen(library, onOpenDeck = openDeck) }
+            composable(Routes.CARD, arguments = listOf(navArgument("id") { type = NavType.StringType })) { entry ->
+                CardDetailScreen(
+                    cardId = entry.arguments?.getString("id").orEmpty(),
+                    library = library,
+                    onBack = { nav.popBackStack() },
+                    onOpenDeck = openDeck,
+                )
+            }
+            composable(Routes.DECK, arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
+                DeckDetailScreen(
+                    deckId = entry.arguments?.getLong("id") ?: 0L,
+                    library = library,
+                    onBack = { nav.popBackStack() },
+                    onOpenCard = openCard,
+                )
+            }
+        }
+    }
+}

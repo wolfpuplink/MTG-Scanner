@@ -1,0 +1,366 @@
+package com.mtgscanner.app.ui
+
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.compose.AsyncImage
+import coil.compose.AsyncImagePainter
+import coil.request.ImageRequest
+import com.mtgscanner.app.LibraryViewModel
+import com.mtgscanner.app.data.Card
+import com.mtgscanner.app.data.CardmarketClient
+import com.mtgscanner.app.data.db.DeckSummary
+import kotlinx.coroutines.flow.flowOf
+import java.util.Locale
+import androidx.compose.material3.Card as M3Card
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CardDetailScreen(
+    cardId: String,
+    library: LibraryViewModel,
+    onBack: () -> Unit,
+    onOpenDeck: (Long) -> Unit,
+) {
+    val context = LocalContext.current
+    val cardFlow = remember(cardId) { library.card(cardId) }
+    val ownedFlow = remember(cardId) { library.collectionQuantity(cardId) }
+    val inDecksFlow = remember(cardId) { library.decksForCard(cardId) }
+
+    val card by cardFlow.collectAsStateWithLifecycle(initialValue = null)
+    val owned by ownedFlow.collectAsStateWithLifecycle(initialValue = null)
+    val inDecks by inDecksFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val cardmarketId = card?.cardmarketId
+    val guideFlow = remember(cardmarketId) { cardmarketId?.let(library::price) ?: flowOf(null) }
+    val guide by guideFlow.collectAsStateWithLifecycle(initialValue = null)
+    val allDecks by library.decks.collectAsStateWithLifecycle()
+
+    var refreshing by remember { mutableStateOf(false) }
+    var showAddToDeck by remember { mutableStateOf(false) }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(card?.name ?: "", maxLines = 1) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                },
+                actions = {
+                    if (refreshing) {
+                        CircularProgressIndicator(Modifier.size(24.dp).padding(end = 4.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(12.dp))
+                    } else {
+                        IconButton(onClick = {
+                            refreshing = true
+                            library.refreshCard(cardId) { ok ->
+                                refreshing = false
+                                Toast.makeText(
+                                    context,
+                                    if (ok) "Prices updated" else "Couldn't reach Scryfall",
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        }) { Icon(Icons.Filled.Refresh, contentDescription = "Update prices") }
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        val c = card
+        if (c == null) {
+            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+            return@Scaffold
+        }
+
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            CardImage(c)
+            CardText(c)
+
+            // Your copies
+            M3Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Your copies", style = MaterialTheme.typography.titleMedium)
+                    val ownedCount = owned ?: 0
+                    if (ownedCount == 0) {
+                        Button(onClick = { library.changeCollection(cardId, 1) }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Add to collection")
+                        }
+                    } else {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Collection", modifier = Modifier.weight(1f))
+                            QuantityStepper(ownedCount, onChange = { library.changeCollection(cardId, it) })
+                        }
+                    }
+
+                    inDecks.forEach { d ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                d.name,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.weight(1f).clickable { onOpenDeck(d.deckId) },
+                            )
+                            QuantityStepper(d.quantity, onChange = { library.changeDeck(d.deckId, cardId, it) })
+                        }
+                    }
+
+                    OutlinedButton(onClick = { showAddToDeck = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Add to deck…")
+                    }
+                }
+            }
+
+            HorizontalDivider()
+            InfoRow("Set", "${c.setName} (${c.setCode}) #${c.collectorNumber}")
+            InfoRow("Rarity", c.rarity)
+            c.artist?.let { InfoRow("Artist", it) }
+
+            M3Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Prices", style = MaterialTheme.typography.titleMedium)
+                    InfoRow("Cardmarket", price("€", c.priceEur, c.priceEurFoil))
+                    guide?.let { g ->
+                        InfoRow("Lowest", price("€", g.low?.let(::twoDecimals), g.foilLow?.let(::twoDecimals)))
+                        InfoRow("30-day avg", price("€", g.avg30?.let(::twoDecimals), g.foilAvg30?.let(::twoDecimals)))
+                    }
+                    InfoRow("USD", price("$", c.priceUsd, c.priceUsdFoil))
+                }
+            }
+
+            c.cardmarketId?.let { id ->
+                Button(
+                    onClick = {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(CardmarketClient.productUrl(id))))
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Open on Cardmarket") }
+            }
+            OutlinedButton(
+                onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(c.scryfallUrl))) },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Open on Scryfall") }
+        }
+    }
+
+    if (showAddToDeck) {
+        AddToDeckDialog(
+            decks = allDecks.orEmpty(),
+            onPick = { deckId, qty ->
+                library.changeDeck(deckId, cardId, qty)
+                showAddToDeck = false
+                Toast.makeText(context, "Added to deck", Toast.LENGTH_SHORT).show()
+            },
+            onCreate = { name, qty ->
+                library.addToNewDeck(name, cardId, qty)
+                showAddToDeck = false
+                Toast.makeText(context, "Deck created", Toast.LENGTH_SHORT).show()
+            },
+            onDismiss = { showAddToDeck = false },
+        )
+    }
+}
+
+@Composable
+private fun CardImage(card: Card) {
+    if (card.imageUrls.isEmpty()) return
+    var face by remember(card.id) { mutableIntStateOf(0) }
+    var attempt by remember(card.id) { mutableIntStateOf(0) }
+    var loadState by remember(card.id) { mutableStateOf<AsyncImagePainter.State>(AsyncImagePainter.State.Empty) }
+    val url = card.imageUrls[face % card.imageUrls.size]
+
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier
+                .fillMaxWidth(0.8f)
+                .aspectRatio(63f / 88f)
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(enabled = card.imageUrls.size > 1) { face++ },
+            contentAlignment = Alignment.Center,
+        ) {
+            AsyncImage(
+                // The attempt counter forces a fresh request when Retry is tapped.
+                model = ImageRequest.Builder(LocalContext.current)
+                    .data(url)
+                    .setParameter("attempt", attempt)
+                    .build(),
+                contentDescription = card.name,
+                onState = { loadState = it },
+                modifier = Modifier.fillMaxSize(),
+            )
+            when (val s = loadState) {
+                is AsyncImagePainter.State.Loading -> CircularProgressIndicator()
+                is AsyncImagePainter.State.Error -> Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.padding(16.dp),
+                ) {
+                    Text("Image didn't load", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        s.result.throwable.message ?: s.result.throwable.javaClass.simpleName,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    TextButton(onClick = { attempt++ }) { Text("Retry") }
+                }
+                else -> Unit
+            }
+        }
+        if (card.imageUrls.size > 1) {
+            Text("Tap the image to flip", style = MaterialTheme.typography.labelSmall)
+        }
+    }
+}
+
+@Composable
+private fun CardText(c: Card) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                c.name,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f),
+            )
+            c.manaCost?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
+        }
+        c.typeLine?.let { Text(it, style = MaterialTheme.typography.titleSmall) }
+        c.oracleText?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
+        c.flavorText?.let { Text(it, style = MaterialTheme.typography.bodyMedium, fontStyle = FontStyle.Italic) }
+        statsLine(c)?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
+    }
+}
+
+@Composable
+private fun AddToDeckDialog(
+    decks: List<DeckSummary>,
+    onPick: (deckId: Long, quantity: Int) -> Unit,
+    onCreate: (name: String, quantity: Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var quantity by remember { mutableIntStateOf(1) }
+    var newName by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add to deck") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Copies", modifier = Modifier.weight(1f))
+                    QuantityStepper(quantity, onChange = { quantity = (quantity + it).coerceIn(1, 99) }, minimum = 1)
+                }
+                if (decks.isNotEmpty()) {
+                    Text("Choose a deck", style = MaterialTheme.typography.labelLarge)
+                    LazyColumn(Modifier.heightIn(max = 220.dp)) {
+                        items(decks, key = { it.id }) { d ->
+                            Text(
+                                "${d.name}  (${d.cardCount})",
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onPick(d.id, quantity) }
+                                    .padding(vertical = 12.dp),
+                            )
+                        }
+                    }
+                    HorizontalDivider()
+                }
+                OutlinedTextField(
+                    value = newName,
+                    onValueChange = { newName = it },
+                    singleLine = true,
+                    label = { Text("…or new deck name") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onCreate(newName, quantity) }, enabled = newName.isNotBlank()) {
+                Text("Create & add")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun InfoRow(label: String, value: String) {
+    Row(Modifier.fillMaxWidth()) {
+        Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(0.3f))
+        Text(value, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(0.7f))
+    }
+}
+
+private fun statsLine(card: Card): String? = when {
+    card.power != null && card.toughness != null -> "${card.power}/${card.toughness}"
+    card.loyalty != null -> "Loyalty ${card.loyalty}"
+    else -> null
+}
+
+private fun twoDecimals(value: Double) = String.format(Locale.UK, "%.2f", value)
+
+private fun price(symbol: String, normal: String?, foil: String?): String {
+    val parts = listOfNotNull(
+        normal?.let { "$symbol$it" },
+        foil?.let { "$symbol$it foil" },
+    )
+    return parts.joinToString("  ·  ").ifEmpty { "No price listed" }
+}

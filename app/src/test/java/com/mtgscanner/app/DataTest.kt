@@ -1,0 +1,179 @@
+package com.mtgscanner.app
+
+import android.app.Application
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.mtgscanner.app.data.BoxProduct
+import com.mtgscanner.app.data.Card
+import com.mtgscanner.app.data.Repository
+import com.mtgscanner.app.data.ScryfallClient
+import com.mtgscanner.app.data.db.MtgDatabase
+import com.mtgscanner.app.data.eurValue
+import com.mtgscanner.app.data.parseBoxCatalog
+import com.mtgscanner.app.data.parseCard
+import com.mtgscanner.app.data.search
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class, sdk = [34])
+class DataTest {
+
+    private val context: Context = ApplicationProvider.getApplicationContext()
+    private lateinit var db: MtgDatabase
+    private lateinit var repo: Repository
+
+    @Before fun open() {
+        db = Room.inMemoryDatabaseBuilder(context, MtgDatabase::class.java).build()
+        repo = Repository(db, ScryfallClient())
+    }
+
+    @After fun close() = db.close()
+
+    private fun card(id: String, cardmarketId: Int, foilOnly: Boolean = false) = Card(
+        id = id, name = "Card $id", manaCost = null, typeLine = null, oracleText = null, flavorText = null,
+        power = null, toughness = null, loyalty = null, setName = "Set", setCode = "SET", collectorNumber = "1",
+        rarity = "Rare", artist = null, imageUrls = emptyList(), scryfallUrl = "", priceEur = "9.99",
+        priceEurFoil = null, priceUsd = null, priceUsdFoil = null, cardmarketId = cardmarketId, foilOnly = foilOnly,
+    )
+
+    private fun guide(json: String) = File.createTempFile("guide", ".json").apply { writeText(json) }
+
+    private val sampleGuide = """{"version":1,"createdAt":"2026-12-22T02:00:00+0100","priceGuides":[
+        {"idProduct":1,"idCategory":1,"avg":2.1,"low":1.5,"trend":2.0,"avg1":2,"avg7":2,"avg30":1.9,
+         "avg-foil":5,"low-foil":4,"trend-foil":6.25,"avg1-foil":5,"avg7-foil":5,"avg30-foil":5},
+        {"idProduct":2,"idCategory":1,"avg":null,"low":0.02,"trend":0,"avg30":null,"trend-foil":null}]}"""
+
+    // ---------- Booster boxes ----------
+
+    private fun catalog(): List<BoxProduct> =
+        parseBoxCatalog(context.assets.open("booster_boxes.json").bufferedReader().readText())
+
+    @Test fun `catalog knows how many packs are in a box`() {
+        val boxes = catalog().associateBy { it.name }
+        assertEquals(36, boxes.getValue("Murders at Karlov Manor Play Booster Box").packs)
+        assertEquals(12, boxes.getValue("Murders at Karlov Manor Collector Booster Box").packs)
+        // The box topper is an extra, not a 37th booster.
+        val dominaria = boxes.getValue("Dominaria United Draft Booster Box")
+        assertEquals(36 to 1, dominaria.packs to dominaria.toppers)
+        assertEquals("names must be unique, the list uses them as keys", catalog().size, boxes.size)
+    }
+
+    @Test fun `search matches words and set code`() {
+        assertTrue(catalog().search("mkm").all { it.setCode == "MKM" })
+        assertEquals("Murders at Karlov Manor Play Booster Box", catalog().search("karlov play").single().name)
+    }
+
+    @Test fun `box gets a folder per pack with toppers last`() = runBlocking {
+        val boxId = repo.createBox("Box", "SET", null, packs = 3, toppers = 1)
+        repo.addPack(boxId)
+        val packs = repo.observePacks(boxId).first().map { it.pack }
+        assertEquals(listOf(1 to false, 2 to false, 3 to false, 4 to false, 1 to true), packs.map { it.number to it.topper })
+        assertEquals(packs[1].id, repo.observeNextPackId(packs[0].id).first())
+        assertEquals(packs[4].id, repo.observeNextPackId(packs[3].id).first())
+        assertNull(repo.observeNextPackId(packs[4].id).first())
+    }
+
+    @Test fun `scanned cards are filed, valued and removable`() = runBlocking {
+        repo.importPriceGuide(guide(sampleGuide))
+        val boxId = repo.createBox("Box", "SET", null, packs = 2, toppers = 0)
+        val packId = repo.observePacks(boxId).first().first().pack.id
+        val a = repo.recordScan(card("a", cardmarketId = 1))
+        val first = repo.addToPack(packId, a)
+        repo.addToPack(packId, a)
+
+        var box = repo.boxes.first().single()
+        assertEquals(listOf(2, 1, 2), listOf(box.packCount, box.openedCount, box.cardCount))
+        assertEquals(4.0, box.value, 0.001)
+
+        repo.setFoil(first, true)
+        assertEquals(8.25, repo.observePack(packId).first()!!.value, 0.001)
+
+        repo.removeFromPack(first)
+        box = repo.boxes.first().single()
+        assertEquals(1, box.cardCount)
+        assertEquals(1, repo.observeCollectionQuantity("a").first())
+
+        repo.deleteBox(boxId)
+        assertTrue(repo.boxes.first().isEmpty())
+        assertEquals("collection survives", 1, repo.observeCollectionQuantity("a").first())
+    }
+
+    // ---------- Prices ----------
+
+    @Test fun `price guide reprices cards already saved`() = runBlocking {
+        repo.recordScan(card("a", cardmarketId = 1))
+        repo.recordScan(card("b", cardmarketId = 2))
+        repo.recordScan(card("c", cardmarketId = 3))
+        repo.importPriceGuide(guide(sampleGuide))
+        val a = repo.observeCard("a").first()!!
+        assertEquals("2.00" to "6.25", a.priceEur to a.priceEurFoil)
+        assertEquals("no trend, so the lowest offer", "0.02", repo.observeCard("b").first()!!.priceEur)
+        assertEquals("not in the guide, keeps Scryfall's", "9.99", repo.observeCard("c").first()!!.priceEur)
+    }
+
+    @Test fun `broken price guide keeps the old prices`() = runBlocking {
+        repo.importPriceGuide(guide(sampleGuide))
+        for (bad in listOf("""{"priceGuides":[]}""", """{"priceGuides":[{"idProduct":1,"trend":99},""")) {
+            try {
+                repo.importPriceGuide(guide(bad))
+                fail("accepted $bad")
+            } catch (expected: java.io.IOException) {
+            }
+            assertEquals(2.0, repo.observePrice(1).first()!!.trend!!, 0.0)
+        }
+    }
+
+    @Test fun `foil only cards use the foil price`() {
+        val json = JSONObject("""{"id":"x","name":"X","cardmarket_id":7,"finishes":["foil"],
+            "prices":{"eur":null,"eur_foil":"3.50"}}""")
+        val card = parseCard(json)
+        assertTrue(card.foilOnly)
+        assertEquals(7, card.cardmarketId)
+        assertEquals(3.5, card.eurValue!!, 0.0)
+    }
+
+    // ---------- Upgrading ----------
+
+    @Test fun `version 1 data survives the upgrade`() = runBlocking {
+        val file = context.getDatabasePath(MtgDatabase.NAME).apply { parentFile!!.mkdirs() }
+        SQLiteDatabase.openOrCreateDatabase(file, null).use { old ->
+            listOf(
+                """CREATE TABLE cards (id TEXT NOT NULL, name TEXT NOT NULL, manaCost TEXT, typeLine TEXT,
+                   oracleText TEXT, flavorText TEXT, power TEXT, toughness TEXT, loyalty TEXT, setName TEXT NOT NULL,
+                   setCode TEXT NOT NULL, collectorNumber TEXT NOT NULL, rarity TEXT NOT NULL, artist TEXT,
+                   imageUrls TEXT NOT NULL, scryfallUrl TEXT NOT NULL, priceEur TEXT, priceEurFoil TEXT,
+                   priceUsd TEXT, priceUsdFoil TEXT, PRIMARY KEY(id))""",
+                "CREATE TABLE history (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, cardId TEXT NOT NULL, scannedAt INTEGER NOT NULL)",
+                "CREATE INDEX index_history_cardId ON history (cardId)",
+                "CREATE TABLE collection (cardId TEXT NOT NULL, quantity INTEGER NOT NULL, PRIMARY KEY(cardId))",
+                "CREATE TABLE decks (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL, createdAt INTEGER NOT NULL)",
+                "CREATE TABLE deck_cards (deckId INTEGER NOT NULL, cardId TEXT NOT NULL, quantity INTEGER NOT NULL, PRIMARY KEY(deckId, cardId))",
+                "CREATE INDEX index_deck_cards_cardId ON deck_cards (cardId)",
+                """INSERT INTO cards (id, name, setName, setCode, collectorNumber, rarity, imageUrls, scryfallUrl)
+                   VALUES ('old', 'Old card', 'Set', 'SET', '1', 'Rare', '', '')""",
+                "INSERT INTO collection VALUES ('old', 3)",
+                "PRAGMA user_version = 1",
+            ).forEach(old::execSQL)
+        }
+        val upgraded = MtgDatabase.create(context)
+        val item = upgraded.dao().observeCollection().first().single()
+        assertEquals("Old card" to 3, item.card.name to item.quantity)
+        assertTrue(upgraded.dao().observeBoxes().first().isEmpty())
+        upgraded.close()
+    }
+}
