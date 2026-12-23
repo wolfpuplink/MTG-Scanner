@@ -54,6 +54,24 @@ android {
     }
 }
 
+// The Android versions the tests need: 14 to run on (the sdk in the tests' @Config) and Robolectric's newest.
+// Robolectric would download them itself, on every run and without retrying, so Gradle fetches them instead:
+// Gradle's downloads are kept between runs on GitHub. Update these along with Robolectric.
+val testAndroid = listOf("14-robolectric-10818077-i7", "15-robolectric-12650502-i7").map { version ->
+    // One each, as a single configuration would keep only the newest.
+    configurations.detachedConfiguration(dependencies.create("org.robolectric:android-all-instrumented:$version"))
+        .apply { isTransitive = false }
+}
+val testAndroidFiles by tasks.registering(Sync::class) {
+    from(testAndroid)
+    into(layout.buildDirectory.dir("test-android"))
+}
+tasks.withType<Test>().configureEach {
+    dependsOn(testAndroidFiles)
+    systemProperty("robolectric.offline", "true")
+    systemProperty("robolectric.dependency.dir", layout.buildDirectory.dir("test-android").get().asFile.path)
+}
+
 dependencies {
     // Compose
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")

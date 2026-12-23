@@ -23,6 +23,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.11.1
+      # Downloads sometimes fail for a moment, so this gets a few tries.
+      - name: Download test files
+        run: |
+          for wait in 15 30 60 0; do
+            gradle testAndroidFiles --no-daemon && exit 0
+            sleep $wait
+          done
+          exit 1
       - name: Test and build
         run: gradle testDebugUnitTest assembleDebug --no-daemon
 
