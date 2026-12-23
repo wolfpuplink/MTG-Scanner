@@ -95,10 +95,10 @@ class ScanTargetTest {
         val second = scan(card("Llanowar Elves")) as UiState.Added
         assertEquals("2 in deck", second.tally)
         assertEquals(listOf("Llanowar Elves" to 2), deckCards(id))
-        assertEquals("a deck scan leaves the collection alone", 0, owned("Llanowar Elves"))
+        assertEquals("cards in decks are owned", 2, owned("Llanowar Elves"))
 
         vm.undoAdd(second)
-        waitFor { deckCards(id) == listOf("Llanowar Elves" to 1) }
+        waitFor { deckCards(id) == listOf("Llanowar Elves" to 1) && owned("Llanowar Elves") == 1 }
     }
 
     @Test fun `target follows a rename and is dropped with its deck`() {

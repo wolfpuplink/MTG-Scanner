@@ -42,7 +42,7 @@ Requires Android 8.0 (API 26)+.
 ## Notes
 
 - Prices come from Cardmarket's public [daily price guide](https://www.cardmarket.com/en/Magic/Data/Price-Guide), matched by Cardmarket product id. The app refreshes it once a day on Wi-Fi, or whenever you tap refresh on the Boxes tab. Until the first download, or for a card the guide lacks, it shows the Cardmarket price that Scryfall republishes. Cardmarket prices are in euros.
-- Set completion counts the collection, not decks. When you move a session to a deck you can choose to count its cards in the collection too.
+- Cards in decks and folders are part of the collection. Adding a card to a deck uses a copy you own that isn't in another deck, or adds one to the collection. Taking it out of the deck leaves it in the collection.
 - Pack counts come from [MTGJSON's sealed product data](https://github.com/mtgjson/mtg-sealed-content) (MIT). When new sets come out, run `tools/build_box_catalog.py` to refresh the list.
 - Every push to `main` publishes a release. Releases are signed with the `SIGNING_KEY` Actions secret, a base64 PKCS12 file. Keep a backup: phones refuse updates signed with any other key.
 - The bracket is the lowest whose card limits the deck fits under the [official rules of 14 December 2026](https://magic.wizards.com/en/news/announcements/commander-brackets-beta-update-december-14-2026). Game Changers and bans come from Scryfall and stay current; if Wizards changes the limits or the fast-mana category, update `CommanderBracket.kt`.

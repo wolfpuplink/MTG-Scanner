@@ -115,18 +115,17 @@ class FolderSessionTest {
 
         repo.moveSessionCards(ids.take(1), Filing(owned = true))
         assertEquals(listOf("bear" to 1, "elf" to 1), deck(deck))
-        repo.moveSessionCards(ids.drop(1), Filing(deckId = deck))
-        assertEquals(mapOf(false to 1) to emptyMap<Boolean, Int>(), owned("bear") to owned("elf"))
+        assertEquals(mapOf(false to 2) to mapOf(false to 1), owned("bear") to owned("elf"))
 
         repo.removeFromSession(ids[2])
-        assertEquals(listOf("bear" to 1), deck(deck))
+        assertEquals(listOf("bear" to 1) to emptyMap<Boolean, Int>(), deck(deck) to owned("elf"))
         assertEquals(0, repo.sessions.first().single().unfiled)
 
         repo.finishSession(summary.session.id)
         repo.addToSession(ox, Filing())
         assertEquals(listOf(1, 2), repo.sessions.first().map { it.cardCount })
         repo.deleteDeck(deck)
-        assertEquals("its cards need a home again", listOf(1, 1), repo.sessions.first().map { it.unfiled })
+        assertEquals("its cards are still in the collection", listOf(1, 0), repo.sessions.first().map { it.unfiled })
     }
 
     @Test fun `a session follows later changes`() = runBlocking {
@@ -142,6 +141,40 @@ class FolderSessionTest {
         repo.replaceCopy(Place.InSession(id), "bear", true, "bear-alt", false)
         assertEquals(listOf(Triple("bear-alt", false, 1)), folder(other))
         assertEquals("bear-alt", repo.observeSessionCards(repo.sessions.first().single().session.id).first().single().card.id)
+    }
+
+    @Test fun `decks use the collection's copies and add what's missing`() = runBlocking {
+        val a = repo.createDeck("A")
+        val b = repo.createDeck("B")
+        repo.changeCollection("bear", false, 1)
+        repo.changeDeck(a, "bear", false, 1)
+        assertEquals("already owned", mapOf(false to 1), owned("bear"))
+        repo.changeDeck(b, "bear", false, 2)
+        assertEquals("a card is in one deck at a time", mapOf(false to 3), owned("bear"))
+
+        repo.changeCollection("bear", false, -2)
+        repo.changeDeck(a, "bear", false, 1)
+        assertEquals("only the new card is added", mapOf(false to 2), owned("bear"))
+        repo.deleteDeck(b)
+        repo.changeDeck(a, "bear", false, -1)
+        assertEquals("taking cards out of a deck keeps them", mapOf(false to 2), owned("bear"))
+    }
+
+    @Test fun `correcting a card in a deck corrects the collection and the other way round`() = runBlocking {
+        val deck = repo.createDeck("A")
+        repo.changeDeck(deck, "bear", false, 1)
+        assertEquals(listOf(Place.InDeck(deck)), repo.copies("bear").map { it.place })
+        repo.replaceCopy(Place.InDeck(deck), "bear", false, "bear-alt", false)
+        assertEquals(mapOf(false to 1) to emptyMap<Boolean, Int>(), owned("bear-alt") to owned("bear"))
+        repo.replaceCopy(Place.Collection, "bear-alt", false, "bear-alt", true)
+        assertEquals(listOf(true to 1), repo.observeDeckCards(deck).first().map { it.foil to it.quantity })
+        assertEquals(mapOf(true to 1), owned("bear-alt"))
+
+        val scan = repo.addToSession(elf, Filing(owned = true, deckId = deck))
+        repo.replaceCopy(Place.InSession(scan), "elf", false, "elf", true)
+        assertEquals(mapOf(true to 1), owned("elf"))
+        repo.removeFromSession(scan)
+        assertEquals(emptyMap<Boolean, Int>() to 1, owned("elf") to repo.observeDeckCards(deck).first().size)
     }
 
     @Test fun `set completion`() = runBlocking {

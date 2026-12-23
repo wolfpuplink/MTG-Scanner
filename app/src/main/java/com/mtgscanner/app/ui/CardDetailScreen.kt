@@ -272,9 +272,9 @@ fun CardDetailScreen(
         )
     }
 
+    // Uses a copy that's already owned if there is one, foil only when that's all there is.
+    val foil = card?.foilOnly == true || (owned.isNotEmpty() && owned.all { it.foil })
     if (showAddToFolder) {
-        // Files a copy that's already owned if there is one, foil only when that's all there is.
-        val foil = card?.foilOnly == true || (owned.isNotEmpty() && owned.all { it.foil })
         fun done() {
             showAddToFolder = false
             Toast.makeText(context, "Added to folder", Toast.LENGTH_SHORT).show()
@@ -293,12 +293,12 @@ fun CardDetailScreen(
         AddToDeckDialog(
             decks = allDecks.orEmpty(),
             onPick = { deckId, qty ->
-                library.changeDeck(deckId, cardId, card?.foilOnly == true, qty)
+                library.changeDeck(deckId, cardId, foil, qty)
                 showAddToDeck = false
                 Toast.makeText(context, "Added to deck", Toast.LENGTH_SHORT).show()
             },
             onCreate = { name, qty ->
-                library.addToNewDeck(name, cardId, card?.foilOnly == true, qty)
+                library.addToNewDeck(name, cardId, foil, qty)
                 showAddToDeck = false
                 Toast.makeText(context, "Deck created", Toast.LENGTH_SHORT).show()
             },

@@ -150,7 +150,7 @@ fun SessionScreen(sessionId: Long, library: LibraryViewModel, onBack: () -> Unit
                 list.isEmpty() -> EmptyState("Nothing in this session", "Its cards have been removed.")
                 else -> {
                     val value = list.sumOf { it.card.eurValue(it.foil) ?: 0.0 }
-                    val unfiled = list.count { !it.filing.owned && it.filing.deckId == null }
+                    val unfiled = list.count { !it.filing.owned }
                     ValuePanel(
                         value, cardCount(list.size),
                         note = if (unfiled == 0) "All put away" else "$unfiled not put away yet",
@@ -195,9 +195,8 @@ fun SessionScreen(sessionId: Long, library: LibraryViewModel, onBack: () -> Unit
     if (moving) {
         val chosen = if (picked.isEmpty()) list else list.filter { it.sessionCardId in picked }
         val scope = rememberCoroutineScope()
-        var keepOwned by remember { mutableStateOf(chosen.any { it.filing.owned }) }
         fun move(to: AddTarget) {
-            library.moveSession(sessionId, chosen.map { it.sessionCardId }, to.filing(keepOwned), whole = chosen.size == list.size)
+            library.moveSession(sessionId, chosen.map { it.sessionCardId }, to.filing(), whole = chosen.size == list.size)
             picked = emptySet()
             moving = false
         }
@@ -210,15 +209,7 @@ fun SessionScreen(sessionId: Long, library: LibraryViewModel, onBack: () -> Unit
             onNewFolder = { name -> scope.launch { move(AddTarget.InFolder(library.newFolder(name), name)) } },
             onNewDeck = { name -> scope.launch { move(AddTarget.InDeck(library.newDeck(name), name)) } },
             onDismiss = { moving = false },
-        ) {
-            Row(
-                Modifier.fillMaxWidth().clickable { keepOwned = !keepOwned },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Checkbox(checked = keepOwned, onCheckedChange = { keepOwned = it })
-                Text("Count deck cards in my collection too", style = MaterialTheme.typography.bodyMedium)
-            }
-        }
+        )
     }
     if (confirmDelete && picked.isNotEmpty()) {
         ConfirmDialog(
@@ -239,10 +230,8 @@ fun SessionScreen(sessionId: Long, library: LibraryViewModel, onBack: () -> Unit
     }
 }
 
-private fun SessionCardItem.whereabouts(): String = listOfNotNull(
-    deckName,
-    folderName ?: "Collection".takeIf { filing.owned },
-).joinToString(" + ").ifEmpty { "Not put away" }
+private fun SessionCardItem.whereabouts(): String =
+    deckName ?: folderName ?: if (filing.owned) "Collection" else "Not put away"
 
 /** Lists the places cards can go. New folders and decks are named in a second dialog. */
 @Composable
@@ -256,7 +245,6 @@ internal fun DestinationDialog(
     onNewFolder: (String) -> Unit,
     onNewDeck: (String) -> Unit = {},
     onDismiss: () -> Unit,
-    footer: @Composable () -> Unit = {},
 ) {
     var naming by remember { mutableStateOf<String?>(null) } // "folder" or "deck"
     naming?.let { kind ->
@@ -288,7 +276,6 @@ internal fun DestinationDialog(
                         item { PlaceRow(Icons.Filled.Add, "New deck…") { naming = "deck" } }
                     }
                 }
-                footer()
             }
         },
         confirmButton = {},

@@ -38,12 +38,12 @@ sealed interface AddTarget {
     data class InDeck(val id: Long, val name: String) : AddTarget
 }
 
-/** Decks aren't counted in the collection unless [keepOwned] says so. */
-fun AddTarget.filing(keepOwned: Boolean = false): Filing = when (this) {
+/** Cards in folders and decks count in the collection too. */
+fun AddTarget.filing(): Filing = when (this) {
     AddTarget.Session, AddTarget.None -> Filing()
     AddTarget.Collection -> Filing(owned = true)
     is AddTarget.InFolder -> Filing(owned = true, folderId = id)
-    is AddTarget.InDeck -> Filing(owned = keepOwned, deckId = id)
+    is AddTarget.InDeck -> Filing(owned = true, deckId = id)
 }
 
 sealed interface UiState {

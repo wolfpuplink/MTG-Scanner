@@ -141,7 +141,7 @@ data class SessionCard(
 /** Where a scanned card is kept. Nowhere yet by default. */
 data class Filing(
     val owned: Boolean = false,
-    /** Cards in folders are always owned too. */
+    /** Cards in folders and decks are always owned too. */
     val folderId: Long? = null,
     val deckId: Long? = null,
 )
@@ -514,7 +514,7 @@ interface MtgDao {
     // Sessions
     @Query(
         """SELECT s.*, COUNT(pc.id) AS cardCount,
-           SUM(pc.owned = 0 AND pc.deckId IS NULL) AS unfiled, MAX(pc.scannedAt) AS lastScanAt, $PACK_CARD_VALUE AS value
+           SUM(pc.owned = 0) AS unfiled, MAX(pc.scannedAt) AS lastScanAt, $PACK_CARD_VALUE AS value
            FROM sessions s JOIN session_cards pc ON pc.sessionId = s.id JOIN cards c ON c.id = pc.cardId
            GROUP BY s.id ORDER BY s.id DESC"""
     )
@@ -549,7 +549,7 @@ interface MtgDao {
         """SELECT * FROM session_cards WHERE cardId = :cardId AND foil = :foil AND
            CASE WHEN :deckId IS NOT NULL THEN deckId = :deckId
                 WHEN :folderId IS NOT NULL THEN folderId = :folderId ELSE owned END
-           ORDER BY id DESC LIMIT 1"""
+           ORDER BY (:deckId IS NULL AND deckId IS NOT NULL), id DESC LIMIT 1"""
     )
     suspend fun findSessionCard(cardId: String, foil: Boolean, folderId: Long?, deckId: Long?): SessionCard?
 
@@ -603,6 +603,10 @@ interface MtgDao {
     @Query("SELECT * FROM deck_cards WHERE deckId = :deckId AND cardId = :cardId ORDER BY foil")
     suspend fun getDeckCards(deckId: Long, cardId: String): List<DeckCard>
 
+    /** Every deck holding this finish of a card, newest deck first. */
+    @Query("SELECT * FROM deck_cards WHERE cardId = :cardId AND foil = :foil ORDER BY deckId DESC")
+    suspend fun getDecksHolding(cardId: String, foil: Boolean): List<DeckCard>
+
     @Upsert suspend fun upsertDeckCard(card: DeckCard)
 
     @Query("DELETE FROM deck_cards WHERE deckId = :deckId AND cardId = :cardId AND foil = :foil")
@@ -622,7 +626,7 @@ class Converters {
         BoosterBox::class, Pack::class, PackCard::class, CardmarketPrice::class,
         Folder::class, FolderCard::class, CardSet::class, ScanSession::class, SessionCard::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = false,
 )
 @TypeConverters(Converters::class)
@@ -632,10 +636,22 @@ abstract class MtgDatabase : RoomDatabase() {
     companion object {
         fun create(context: Context): MtgDatabase =
             Room.databaseBuilder(context, MtgDatabase::class.java, NAME)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .build()
 
         const val NAME = "mtg.db"
+
+        /** Version 6 counts cards in decks as part of the collection, adding only what isn't there already. */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                listOf(
+                    """INSERT OR REPLACE INTO collection SELECT d.cardId, d.foil, SUM(d.quantity) FROM deck_cards d
+                       GROUP BY d.cardId, d.foil HAVING SUM(d.quantity) > COALESCE(
+                           (SELECT c.quantity FROM collection c WHERE c.cardId = d.cardId AND c.foil = d.foil), 0)""",
+                    "UPDATE session_cards SET owned = 1 WHERE deckId IS NOT NULL",
+                ).forEach(db::execSQL)
+            }
+        }
 
         /** Version 5 adds folders, set lists and scan sessions. */
         val MIGRATION_4_5 = object : Migration(4, 5) {
