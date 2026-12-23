@@ -9,10 +9,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -29,13 +27,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
 import com.mtgscanner.app.data.Card
 import com.mtgscanner.app.data.Printing
-import com.mtgscanner.app.data.thumbUrl
 
 /** Lists every version of [card] to choose from. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -114,13 +108,9 @@ private fun VersionRow(version: Printing, isCurrent: Boolean, onClick: () -> Uni
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // Big enough to tell the artwork and frame apart.
-        AsyncImage(
-            model = card.thumbUrl,
-            contentDescription = null,
-            modifier = Modifier.width(76.dp).height(106.dp).clip(RoundedCornerShape(5.dp)),
-        )
+        CardThumb(card, 76.dp)
         Column(Modifier.weight(1f)) {
-            Text(card.setName, fontWeight = FontWeight.Medium)
+            Text(card.setName, style = MaterialTheme.typography.titleMedium)
             Text(
                 listOfNotNull("${card.setCode} #${card.collectorNumber}", version.year).joinToString(" · "),
                 style = MaterialTheme.typography.bodyMedium,

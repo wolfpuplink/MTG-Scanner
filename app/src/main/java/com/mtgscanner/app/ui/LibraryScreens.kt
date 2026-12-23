@@ -48,6 +48,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.mtgscanner.app.data.db.DeckSummary
+import coil.compose.AsyncImage
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.background
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -104,8 +115,8 @@ fun HistoryScreen(library: LibraryViewModel, onOpenCard: (String) -> Unit) {
                     items(items, key = { it.historyId }) { item ->
                         CardRow(
                             card = item.card,
-                            subtitle = "${item.card.setCode} #${item.card.collectorNumber} · " +
-                                timeFormat.format(Date(item.scannedAt)),
+                            subtitle = "${item.card.setLine()} · ${timeFormat.format(Date(item.scannedAt))}",
+                            price = item.card.eurValue,
                             onClick = { onOpenCard(item.card.id) },
                         ) {
                             IconButton(onClick = {
@@ -180,10 +191,16 @@ fun CollectionScreen(library: LibraryViewModel, onOpenCard: (String) -> Unit) {
                         )
                     }
                     val shown = if (filter.isBlank()) all else all.filter { it.card.name.contains(filter.trim(), ignoreCase = true) }
-                    SummaryLine("${totalCount(all)} cards · ${all.distinctBy { it.card.id }.size} unique · ≈ ${formatEur(totalEur(all))}")
+                    ValuePanel(totalEur(all), "${totalCount(all)} cards · ${all.distinctBy { it.card.id }.size} different")
                     LazyColumn {
                         items(shown, key = { "${it.card.id} ${it.foil}" }) { item ->
-                            CardRow(item.card, item.card.setLine(item.foil), onClick = { onOpenCard(item.card.id) }) {
+                            CardRow(
+                                item.card,
+                                item.card.setLine(),
+                                onClick = { onOpenCard(item.card.id) },
+                                price = item.card.eurValue(item.foil),
+                                foil = item.foil,
+                            ) {
                                 QuantityStepper(
                                     item.quantity,
                                     onChange = { library.changeCollection(item.card.id, item.foil, it) },
@@ -224,24 +241,11 @@ fun DecksScreen(library: LibraryViewModel, onOpenDeck: (Long) -> Unit) {
                     "No decks yet",
                     "Create one here, or use “Add to deck…” on any card page.",
                 )
-                else -> LazyColumn {
-                    items(list, key = { it.id }) { d ->
-                        Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable { onOpenDeck(d.id) }
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                        ) {
-                            Text(d.name, style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                (DeckFormat.of(d.format)?.let { "${it.label} · " } ?: "") +
-                                    "${d.cardCount} cards · created ${dateFormat.format(Date(d.createdAt))}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        HorizontalDivider()
-                    }
+                else -> LazyColumn(
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(list, key = { it.id }) { DeckTile(it, onClick = { onOpenDeck(it.id) }) }
                 }
             }
         }
@@ -323,7 +327,8 @@ fun DeckDetailScreen(
                 )
                 else -> {
                     val value = list.sumOf { (it.card.eurValue(it.foil) ?: 0.0) * it.quantity }
-                    SummaryLine("${list.sumOf { it.quantity }} cards · ≈ ${formatEur(value)}")
+                    val count = list.sumOf { it.quantity }
+                    ValuePanel(value, if (count == 1) "1 card" else "$count cards")
                     if (format?.hasCommander == true && list.none { it.commander }) {
                         SummaryLine("Tap a star to choose your commander.")
                     }
@@ -331,8 +336,10 @@ fun DeckDetailScreen(
                         items(list, key = { "${it.card.id} ${it.foil}" }) { item ->
                             CardRow(
                                 item.card,
-                                (if (item.commander) "Commander · " else "") + item.card.setLine(item.foil),
+                                (if (item.commander) "Commander · " else "") + item.card.setLine(),
                                 onClick = { onOpenCard(item.card.id) },
+                                price = item.card.eurValue(item.foil),
+                                foil = item.foil,
                             ) {
                                 if (item.commander || (format != null && item.card.canBeCommander(format))) {
                                     IconButton(onClick = { library.toggleCommander(deckId, item.card.id, item.foil) }) {
@@ -377,6 +384,56 @@ fun DeckDetailScreen(
             },
             onDismiss = { confirmDelete = false },
         )
+    }
+}
+
+/** A deck, with its commander's artwork, or failing that its dearest card's. */
+@Composable
+private fun DeckTile(deck: DeckSummary, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(132.dp)
+            .clip(MaterialTheme.shapes.large)
+            .background(InkBrush)
+            .clickable(onClick = onClick),
+    ) {
+        deck.coverUrl?.let {
+            AsyncImage(it, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        }
+        // Darkens the art so the text stays readable on any picture.
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Ink.copy(alpha = 0.9f)))))
+        Column(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
+            Text(
+                deck.name,
+                style = MaterialTheme.typography.headlineSmall,
+                color = OnInk,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                listOfNotNull(
+                    DeckFormat.of(deck.format)?.label,
+                    if (deck.cardCount == 1) "1 card" else "${deck.cardCount} cards",
+                    "created ${dateFormat.format(Date(deck.createdAt))}",
+                ).joinToString(" · "),
+                style = MaterialTheme.typography.bodyMedium,
+                color = OnInk.copy(alpha = 0.85f),
+            )
+        }
+        // Scryfall asks for the artist to be named wherever cropped art is shown.
+        deck.coverArtist?.let {
+            Text(
+                "Art: $it",
+                style = MaterialTheme.typography.labelSmall,
+                color = OnInk,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(8.dp)
+                    .background(Ink.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+        }
     }
 }
 

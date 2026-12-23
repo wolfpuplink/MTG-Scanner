@@ -65,7 +65,10 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -293,7 +296,7 @@ fun ScannerScreen(
                     .size(76.dp)
                     .border(4.dp, Color.White, CircleShape)
                     .padding(8.dp)
-                    .background(if (busy) Color.Gray else Color.White, CircleShape)
+                    .background(if (busy) SolidColor(Color.Gray) else FoilBrush, CircleShape)
                     .clickable(enabled = !busy) { capture() },
             )
 
@@ -394,7 +397,7 @@ fun PackScannerScreen(
 }
 
 @Composable
-private fun CardGuideOverlay(modifier: Modifier) {
+internal fun CardGuideOverlay(modifier: Modifier) {
     Canvas(modifier) {
         val g = CardGuide.rectInView(size.width, size.height)
         val radius = CornerRadius(16.dp.toPx())
@@ -404,12 +407,24 @@ private fun CardGuideOverlay(modifier: Modifier) {
             addRoundRect(RoundRect(g.left, g.top, g.right, g.bottom, radius))
         }
         drawPath(scrim, Color.Black.copy(alpha = 0.55f))
-        drawRoundRect(
-            color = Color.White,
-            topLeft = Offset(g.left, g.top),
-            size = Size(g.width(), g.height()),
-            cornerRadius = radius,
-            style = Stroke(width = 3.dp.toPx()),
+        // Shimmering corners mark where to hold the card.
+        val arm = g.width() * 0.16f
+        val r = radius.x
+        val corners = Path().apply {
+            for ((x, y, dx, dy) in listOf(
+                listOf(g.left, g.top, 1f, 1f), listOf(g.right, g.top, -1f, 1f),
+                listOf(g.right, g.bottom, -1f, -1f), listOf(g.left, g.bottom, 1f, -1f),
+            )) {
+                moveTo(x, y + dy * arm)
+                lineTo(x, y + dy * r)
+                quadraticTo(x, y, x + dx * r, y)
+                lineTo(x + dx * arm, y)
+            }
+        }
+        drawPath(
+            corners,
+            Brush.linearGradient(FoilColors, Offset(g.left, g.top), Offset(g.right, g.bottom)),
+            style = Stroke(width = 5.dp.toPx(), cap = StrokeCap.Round),
         )
         // Faint line under where the card name should sit.
         val bandBottom = g.top + g.height() * 0.12f
@@ -489,7 +504,14 @@ internal fun ScanControls(
     onNewDeck: (String) -> Unit,
     onOpenSettings: () -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier
+            .padding(top = 8.dp)
+            .fillMaxWidth()
+            .background(Ink.copy(alpha = 0.72f), CircleShape)
+            .padding(start = 18.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text("Auto scan", color = Color.White, style = MaterialTheme.typography.labelLarge)
         Spacer(Modifier.width(8.dp))
         Switch(checked = autoScan, onCheckedChange = onAutoScan)

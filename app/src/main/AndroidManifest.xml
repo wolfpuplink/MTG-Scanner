@@ -14,7 +14,8 @@
         android:allowBackup="true"
         android:label="MTG Scanner"
         android:supportsRtl="true"
-        android:theme="@android:style/Theme.Material.NoActionBar">
+        android:icon="@mipmap/ic_launcher"
+        android:theme="@style/Theme.MtgScanner">
 
         <!-- Ships the ML Kit text model with the app instead of downloading it on first use -->
         <meta-data

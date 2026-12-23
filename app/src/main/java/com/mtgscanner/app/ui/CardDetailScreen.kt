@@ -3,6 +3,7 @@ package com.mtgscanner.app.ui
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -53,7 +54,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
@@ -103,7 +104,7 @@ fun CardDetailScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(card?.name ?: "", maxLines = 1) },
+                title = { Text(card?.name ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -334,7 +335,8 @@ private fun CardImage(card: Card) {
             Modifier
                 .fillMaxWidth(0.8f)
                 .aspectRatio(63f / 88f)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
                 .clickable(enabled = card.imageUrls.size > 1) { face++ },
             contentAlignment = Alignment.Center,
         ) {
@@ -374,17 +376,10 @@ private fun CardImage(card: Card) {
 @Composable
 private fun CardText(c: Card) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                c.name,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f),
-            )
-            c.manaCost?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
-        }
+        Text(c.name, style = MaterialTheme.typography.headlineMedium)
+        c.manaCost?.let { ManaText(it, MaterialTheme.typography.titleLarge) }
         c.typeLine?.let { Text(it, style = MaterialTheme.typography.titleSmall) }
-        c.oracleText?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
+        c.oracleText?.let { ManaText(it, MaterialTheme.typography.bodyLarge) }
         c.flavorText?.let { Text(it, style = MaterialTheme.typography.bodyMedium, fontStyle = FontStyle.Italic) }
         statsLine(c)?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
     }

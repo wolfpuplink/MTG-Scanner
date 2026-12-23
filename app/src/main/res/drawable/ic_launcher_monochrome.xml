@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Used by Android's themed icons, which only look at the shape. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M32,41 V34 a4,4 0 0 1 4,-4 H43 M65,30 H72 a4,4 0 0 1 4,4 V41 M76,67 V74 a4,4 0 0 1 -4,4 H65 M43,78 H36 a4,4 0 0 1 -4,-4 V67" android:strokeColor="#FFFFFF" android:strokeWidth="2.6" android:strokeLineCap="round" />
+    <group android:rotation="9" android:pivotX="54" android:pivotY="54">
+        <path android:pathData="M43.5,37.2 h21 a1.3,1.3 0 0 1 1.3,1.3 v31 a1.3,1.3 0 0 1 -1.3,1.3 h-21 a1.3,1.3 0 0 1 -1.3,-1.3 v-31 a1.3,1.3 0 0 1 1.3,-1.3 z M46.5,62.8 H61.5 M46.5,66.8 H56.5" android:strokeColor="#FFFFFF" android:strokeWidth="2.4" android:strokeLineCap="round" />
+        <path android:fillColor="#FFFFFF" android:pathData="M54,40.5 C54.8,46 56.5,47.7 62,48.5 C56.5,49.3 54.8,51 54,56.5 C53.2,51 51.5,49.3 46,48.5 C51.5,47.7 53.2,46 54,40.5 Z" />
+    </group>
+</vector>
