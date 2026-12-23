@@ -1,5 +1,7 @@
 package com.mtgscanner.app.data
 
+import com.mtgscanner.app.data.db.CardTags
+import okio.GzipSource
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import androidx.room.withTransaction
@@ -82,6 +84,24 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
                 if (count == 0) throw IOException("Cardmarket's price guide was empty")
                 dao.applyPrices()
             }
+        }
+    }
+
+    // Card tags
+    val storedTags = dao.observeTags().map { list -> list.associate { it.cardId to it.tags } }
+    fun observeTags(cardId: String) = dao.observeTags(cardId)
+
+    /** Replaces the stored tags with Scryfall's gzipped [file]. */
+    suspend fun importTags(file: File) = withContext(Dispatchers.IO) {
+        val tags = GzipSource(file.source()).buffer().use(::readCardTags)
+        if (tags.isEmpty()) throw IOException("Scryfall's tag file was empty")
+        // Cards saved by older versions of the app can't be matched to their tags yet.
+        val refreshed = scryfall.byIds(dao.cardsWithoutOracleId())
+        db.withTransaction {
+            dao.upsertCards(refreshed)
+            if (refreshed.isNotEmpty()) dao.applyPrices()
+            dao.clearTags()
+            tags.entries.chunked(1_000).forEach { batch -> dao.insertTags(batch.map { CardTags(it.key, it.value) }) }
         }
     }
 
@@ -393,6 +413,8 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
         dao.insertDeck(Deck(name = name.trim().ifEmpty { "New deck" }, createdAt = System.currentTimeMillis()))
 
     suspend fun renameDeck(id: Long, name: String) = dao.renameDeck(id, name.trim())
+    suspend fun setDeckTags(id: Long, tags: List<String>) =
+        dao.setDeckTags(id, tags.map { it.replace('\n', ' ').trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() })
     suspend fun deleteDeck(id: Long) = dao.deleteDeck(id)
 
     /**

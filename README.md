@@ -14,16 +14,19 @@ Android app that photographs a Magic: The Gathering card, reads it on-device wit
 - **History** — every scan or search, newest first; one tap adds a card to your collection.
 - **Versions and foils** — *Version* on the scan message, or *Change version* on a card's page, lists every printing with its picture and price. *Foil* marks a copy as foil, in your collection, decks and packs, and values it at the foil price.
 - **Collection** — quantities, total card count and approximate value (Cardmarket), name filter, export as CSV.
+- **Filters** — narrow the collection by colour, mana value, type, rarity, foil and what cards do, or search by name or type.
+- **Card tags** — cards are labelled Lifegain, Mill, Tokens, Counters, Removal and so on, in lists and on their page.
 - **Set completion** — how much of each set you own, which cards are missing and roughly what they'd cost, counting each card once or every version. Card lists are downloaded once per set, then work offline.
 - **Folders** — sort your collection into binders or boxes. A copy is in one folder at a time and still counts in the collection.
 - **Decks** — create, rename and delete decks; add cards from any card page; export the decklist in the `4 Lightning Bolt (M10) 146` format that Moxfield, Archidekt and MTG Arena import.
 - **Deck formats and commanders** — choose a format, then star your commander, or two that can pair (partners, backgrounds, Doctor's companions). *Check deck* reports legality, stats and, for Commander, the bracket, Game Changers and combos.
 - **Bracket badge** — Commander decks show their estimated bracket on the Decks tab and on their own page. It is worked out again after the deck changes.
-- **List and column views** — see a deck as a list or as stacks of overlapping cards, grouped by type or mana value.
+- **List and column views** — see a deck as a list or as stacks of overlapping cards, grouped by type or mana value. Tap a heading to fold its cards away.
+- **Deck tags** — label decks Lifegain, Mill or anything you like, and filter the Decks tab by tag.
 - **Suggestions** — for Commander decks: how many lands, ramp, card draw, removal and board wipes you have against common rules of thumb, and cards that suit the commander or fill the gaps, most played first. Cards you own can be added straight away.
 - **Card page** — image (tap to flip double-faced cards), rules text, set, rarity, Cardmarket and USD prices with a refresh button, and your copies in the collection and each deck.
 
-Everything is stored locally on the phone (Room database); the app only goes online to look cards up on Scryfall, download Cardmarket's price guide, check Commander decks with Commander Spellbook, and check GitHub for app updates.
+Everything is stored locally on the phone (Room database); the app only goes online to look cards up on Scryfall, download Cardmarket's price guide and Scryfall's card tags, check Commander decks with Commander Spellbook, and check GitHub for app updates.
 
 ## How it identifies a card
 
@@ -48,6 +51,7 @@ Requires Android 8.0 (API 26)+.
 - Cards in decks and folders are part of the collection. Adding a card to a deck uses a copy you own that isn't in another deck, or adds one to the collection. Taking it out of the deck leaves it in the collection.
 - Pack counts come from [MTGJSON's sealed product data](https://github.com/mtgjson/mtg-sealed-content) (MIT). When new sets come out, run `tools/build_box_catalog.py` to refresh the list.
 - Every push to `main` publishes a release. Releases are signed with the `SIGNING_KEY` Actions secret, a base64 PKCS12 file. Keep a backup: phones refuse updates signed with any other key.
+- Card tags come from Scryfall's community tagging project, downloaded about once a month on Wi-Fi (6 MB). It has no tag for cards that make tokens only once, so the app finds those by their text. Colour filters use colour identity.
 - The bracket is the lowest whose card limits the deck fits under the [official rules of 14 December 2026](https://magic.wizards.com/en/news/announcements/commander-brackets-beta-update-december-14-2026). Game Changers and bans come from Scryfall and stay current; if Wizards changes the limits or the fast-mana category, update `CommanderBracket.kt`.
 - Combos, extra turns and mass land denial come from [Commander Spellbook](https://commanderspellbook.com). Checking a Commander deck, or working out its bracket badge, sends it the card names and quantities. EDHREC's terms don't allow automated requests, so the app links to its commander pages and orders suggestions by the EDHREC rank that Scryfall publishes. Card roles come from Scryfall's tags.
 - Name search is English-only; non-English cards still work when the set/number line is readable.

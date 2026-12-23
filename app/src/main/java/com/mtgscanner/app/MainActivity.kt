@@ -41,6 +41,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         (application as MtgApp).priceUpdater.updateIfStale()
+        (application as MtgApp).tagUpdater.updateIfStale()
         (application as MtgApp).updater.check()
         setContent {
             AppTheme {

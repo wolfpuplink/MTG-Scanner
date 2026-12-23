@@ -1,5 +1,14 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ModalBottomSheet
+import com.mtgscanner.app.data.CardFilter
+import com.mtgscanner.app.data.matchesText
+import com.mtgscanner.app.data.suggestedDeckTags
 import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.delay
 import com.mtgscanner.app.data.deckGroups
@@ -177,6 +186,13 @@ fun CollectionScreen(
     var creating by remember { mutableStateOf(false) }
     var filter by remember { mutableStateOf("") }
     var showFilter by remember { mutableStateOf(false) }
+    var choosing by remember { mutableStateOf(false) }
+    val chosen by library.filter.collectAsStateWithLifecycle()
+    val tags by library.cardTags.collectAsStateWithLifecycle()
+    val tagStatus by library.tagStatus.collectAsStateWithLifecycle()
+    val shown = remember(collection, filter, chosen, tags) {
+        collection.orEmpty().filter { it.card.matchesText(filter) && chosen.matches(it, tags[it.card.id].orEmpty()) }
+    }
 
     Scaffold(
         contentWindowInsets = WindowInsets(0),
@@ -187,7 +203,12 @@ fun CollectionScreen(
                     val cards = collection
                     if (tab == 0 && !cards.isNullOrEmpty()) {
                         IconButton(onClick = { showFilter = !showFilter; if (!showFilter) filter = "" }) {
-                            Icon(Icons.Filled.Search, contentDescription = "Filter")
+                            Icon(Icons.Filled.Search, contentDescription = "Search")
+                        }
+                        IconButton(onClick = { choosing = true }) {
+                            BadgedBox(badge = { if (chosen.count > 0) Badge { Text("${chosen.count}") } }) {
+                                Icon(Icons.Filled.FilterList, contentDescription = "Filter")
+                            }
                         }
                         IconButton(onClick = { shareText(context, "MTG collection", collectionCsv(cards)) }) {
                             Icon(Icons.Filled.Share, contentDescription = "Export as CSV")
@@ -221,12 +242,27 @@ fun CollectionScreen(
                             value = filter,
                             onValueChange = { filter = it },
                             singleLine = true,
-                            placeholder = { Text("Filter by name") },
+                            placeholder = { Text("Name or type, such as Elf") },
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                         )
                     }
-                    val shown = if (filter.isBlank()) all else all.filter { it.card.name.contains(filter.trim(), ignoreCase = true) }
-                    ValuePanel(totalEur(all), "${totalCount(all)} cards · ${all.distinctBy { it.card.id }.size} different")
+                    val narrowed = chosen.count > 0 || filter.isNotBlank()
+                    val what = "${totalCount(shown)} cards · ${shown.distinctBy { it.card.id }.size} different"
+                    ValuePanel(totalEur(shown), what)
+                    if (narrowed) Row(
+                        Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "Filtered from ${cardCount(totalCount(all))}",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = { library.setFilter(CardFilter()); filter = ""; showFilter = false }) {
+                            Text("Show all")
+                        }
+                    }
                     LazyColumn {
                         items(shown, key = { "${it.card.id} ${it.foil}" }) { item ->
                             CardRow(
@@ -235,6 +271,7 @@ fun CollectionScreen(
                                 onClick = { onOpenCard(item.card.id) },
                                 price = item.card.eurValue(item.foil),
                                 foil = item.foil,
+                                tags = tags[item.card.id].orEmpty(),
                             ) {
                                 QuantityStepper(
                                     item.quantity,
@@ -258,6 +295,13 @@ fun CollectionScreen(
             fieldLabel = "Folder name",
         )
     }
+    if (choosing) ModalBottomSheet(onDismissRequest = { choosing = false }) {
+        FilterContent(
+            chosen, totalCount(shown), tagStatus,
+            onChange = library::setFilter,
+            onDownloadTags = library::updateTags,
+        )
+    }
 }
 
 // ---------------- Decks ----------------
@@ -267,6 +311,7 @@ fun CollectionScreen(
 fun DecksScreen(library: LibraryViewModel, onOpenDeck: (Long) -> Unit) {
     val decks by library.decks.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { library.updateBrackets() }
+    var tag by rememberSaveable { mutableStateOf<String?>(null) }
     var creating by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -292,7 +337,18 @@ fun DecksScreen(library: LibraryViewModel, onOpenDeck: (Long) -> Unit) {
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    items(list, key = { it.id }) { DeckTile(it, onClick = { onOpenDeck(it.id) }) }
+                    val used = list.flatMap { it.tags }.distinct().sorted()
+                    val picked = tag?.takeIf { it in used }
+                    if (used.isNotEmpty()) item(key = "tags") {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(used) {
+                                FilterChip(it == picked, onClick = { tag = if (it == picked) null else it }, label = { Text(it) })
+                            }
+                        }
+                    }
+                    items(list.filter { picked == null || picked in it.tags }, key = { it.id }) {
+                        DeckTile(it, onClick = { onOpenDeck(it.id) })
+                    }
                 }
             }
         }
@@ -329,6 +385,10 @@ fun DeckDetailScreen(
     val cards by cardsFlow.collectAsStateWithLifecycle(initialValue = null)
     var renaming by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var tagging by remember { mutableStateOf(false) }
+    val cardTags by library.cardTags.collectAsStateWithLifecycle()
+    var collapsed by rememberSaveable { mutableStateOf(listOf<String>()) }
+    fun toggle(title: String) { collapsed = if (title in collapsed) collapsed - title else collapsed + title }
 
     Scaffold(
         topBar = {
@@ -363,12 +423,13 @@ fun DeckDetailScreen(
             val grouping by library.deckGrouping.collectAsStateWithLifecycle()
             val header = @Composable {
                 DeckHeader(
-                    list.orEmpty(), format, deck?.bracket, columns, grouping,
+                    list.orEmpty(), format, deck?.bracket, deck?.tags.orEmpty(), columns, grouping,
                     onFormat = { library.setDeckFormat(deckId, it) },
                     onColumns = library::setDeckColumns,
                     onGrouping = library::setDeckGrouping,
                     onCheck = onCheck,
                     onIdeas = onIdeas,
+                    onTags = { tagging = true },
                 )
             }
             // Works out the bracket once the deck has stopped changing.
@@ -389,19 +450,25 @@ fun DeckDetailScreen(
                 }
                 columns -> {
                     header()
-                    DeckColumns(remember(list, grouping) { deckGroups(list, grouping) }, onOpenCard)
+                    DeckColumns(remember(list, grouping) { deckGroups(list, grouping) }, collapsed, ::toggle, onOpenCard)
                 }
                 else -> LazyColumn {
                     item { header() }
                     deckGroups(list, grouping).forEach { (title, group) ->
-                        item(key = title) { GroupTitle(title, group) }
-                        items(group, key = { "${it.card.id} ${it.foil}" }) { item ->
+                        item(key = title) {
+                            GroupTitle(
+                                title, group, title in collapsed, { toggle(title) },
+                                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                            )
+                        }
+                        if (title !in collapsed) items(group, key = { "${it.card.id} ${it.foil}" }) { item ->
                             CardRow(
                                 item.card,
                                 item.card.setLine(),
                                 onClick = { onOpenCard(item.card.id) },
                                 price = item.card.eurValue(item.foil),
                                 foil = item.foil,
+                                tags = cardTags[item.card.id].orEmpty(),
                             ) {
                                 if (item.commander || (format != null && item.card.canBeCommander(format))) {
                                     IconButton(onClick = { library.toggleCommander(deckId, item.card.id, item.foil) }) {
@@ -425,6 +492,15 @@ fun DeckDetailScreen(
         }
     }
 
+    if (tagging) ModalBottomSheet(onDismissRequest = { tagging = false }) {
+        DeckTagsContent(
+            deck?.tags.orEmpty(),
+            suggested = remember(cards, cardTags) {
+                suggestedDeckTags(cards.orEmpty().flatMap { item -> List(item.quantity) { cardTags[item.card.id].orEmpty() } })
+            },
+            onChange = { library.setDeckTags(deckId, it) },
+        )
+    }
     if (renaming) {
         NameDialog(
             title = "Rename deck",
@@ -461,6 +537,7 @@ private fun DeckTile(deck: DeckSummary, onClick: () -> Unit) {
         ).joinToString(" · "),
         deck.coverUrl, deck.coverArtist, onClick,
         badge = deck.bracket?.takeIf { deck.format == DeckFormat.COMMANDER.key }?.let { "Bracket $it" },
+        note = deck.tags.joinToString(" · ").ifEmpty { null },
     )
 }
 
@@ -472,6 +549,7 @@ internal fun ArtTile(
     artist: String?,
     onClick: () -> Unit,
     badge: String? = null,
+    note: String? = null,
 ) {
     Box(
         Modifier
@@ -499,6 +577,9 @@ internal fun ArtTile(
                 style = MaterialTheme.typography.bodyMedium,
                 color = OnInk.copy(alpha = 0.85f),
             )
+            note?.let {
+                Text(it, style = MaterialTheme.typography.labelLarge, color = OnInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
         badge?.let { FoilTag(it, Modifier.align(Alignment.TopStart).padding(10.dp), large = true) }
         // Scryfall asks for the artist to be named wherever cropped art is shown.

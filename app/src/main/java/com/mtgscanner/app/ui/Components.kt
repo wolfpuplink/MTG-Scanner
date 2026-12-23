@@ -1,5 +1,6 @@
 package com.mtgscanner.app.ui
 
+import com.mtgscanner.app.data.CardTag
 import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.clickable
@@ -63,6 +64,7 @@ fun CardRow(
     onClick: () -> Unit,
     price: Double? = null,
     foil: Boolean = false,
+    tags: List<CardTag> = emptyList(),
     trailing: @Composable () -> Unit = {},
 ) {
     Row(
@@ -97,6 +99,13 @@ fun CardRow(
                     )
                 }
                 if (foil) FoilTag()
+                if (tags.isNotEmpty()) Text(
+                    tags.take(3).joinToString(" · ") { it.label },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
         trailing()
@@ -131,25 +140,49 @@ fun FoilTag(text: String = "Foil", modifier: Modifier = Modifier, large: Boolean
     )
 }
 
-/** The headline of a screen: what it's all worth. [progress] draws a shimmering bar. */
+/** The headline of a screen: what it's all worth. [progress] draws a shimmering bar, [colours] mana pips. */
 @Composable
-fun ValuePanel(value: Double, caption: String, note: String? = null, progress: Float? = null) {
+fun ValuePanel(value: Double, caption: String, note: String? = null, progress: Float? = null, colours: String = "") {
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-            .clip(MaterialTheme.shapes.large)
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .clip(MaterialTheme.shapes.medium)
             .background(InkBrush)
-            .padding(horizontal = 20.dp, vertical = 16.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
     ) {
-        Text(formatEur(value), style = MaterialTheme.typography.displaySmall, color = OnInk)
-        Text(caption, style = MaterialTheme.typography.bodyMedium, color = OnInk.copy(alpha = 0.8f))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(formatEur(value), style = MaterialTheme.typography.titleLarge, color = OnInk)
+            Text(
+                caption,
+                style = MaterialTheme.typography.bodyMedium,
+                color = OnInk.copy(alpha = 0.8f),
+                modifier = Modifier.weight(1f),
+            )
+            if (colours.isNotEmpty()) {
+                ManaText(colours.map { "{$it}" }.joinToString(""), MaterialTheme.typography.titleLarge)
+            }
+        }
         note?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = OnInk.copy(alpha = 0.8f)) }
         progress?.let {
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(8.dp))
             FoilProgress(it, track = OnInk.copy(alpha = 0.16f))
         }
     }
+}
+
+/** A small plain label. */
+@Composable
+fun TagPill(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSecondaryContainer,
+        maxLines = 1,
+        modifier = Modifier
+            .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(6.dp))
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+    )
 }
 
 @Composable
