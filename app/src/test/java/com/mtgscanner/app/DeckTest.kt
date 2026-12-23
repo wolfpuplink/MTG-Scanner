@@ -12,6 +12,11 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.mtgscanner.app.data.nameQueries
+import com.mtgscanner.app.data.manaSymbols
+import com.mtgscanner.app.data.deckThemes
+import com.mtgscanner.app.data.deckGroups
+import com.mtgscanner.app.data.DeckGrouping
 import com.mtgscanner.app.data.*
 import com.mtgscanner.app.data.db.DeckCardItem
 import com.mtgscanner.app.data.db.MtgDatabase
@@ -163,6 +168,44 @@ class DeckTest {
         assertEquals(98, stats.lands)
         assertEquals(listOf(0, 0, 2, 0, 0, 0, 0, 1), stats.curve)
         assertEquals("Land" to 98, stats.types.first())
+    }
+
+    @Test fun `deck is grouped by type or mana value`() {
+        val deck = listOf(
+            item(card("Forest", "Basic Land — Forest", manaValue = 0.0), 30), item(card("Bolt", manaValue = 1.0)),
+            item(card("Giant", "Creature — Giant", manaValue = 9.0)), item(legend, commander = true),
+            item(card("Duress", "Sorcery", manaValue = 1.0), 2),
+        )
+        fun titles(by: DeckGrouping) = deckGroups(deck, by).map { (title, cards) -> title to cards.sumOf { it.quantity } }
+        assertEquals(
+            listOf("Commander" to 1, "Creatures" to 1, "Instants" to 1, "Sorceries" to 2, "Lands" to 30),
+            titles(DeckGrouping.TYPE),
+        )
+        assertEquals(listOf("Commander" to 1, "1 mana" to 3, "7+ mana" to 1, "Lands" to 30), titles(DeckGrouping.MANA_VALUE))
+    }
+
+    @Test fun `mana symbols count copies and both halves of hybrids`() {
+        val deck = listOf(item(card("A").copy(manaCost = "{2}{G}{G}"), 2), item(card("B").copy(manaCost = "{W/G}{U/P}{X}")))
+        assertEquals(listOf('W' to 1, 'U' to 1, 'G' to 5), manaSymbols(deck))
+    }
+
+    @Test fun `themes come from the commander and its creatures`() {
+        fun themes(text: String, vararg others: DeckCardItem) =
+            deckThemes(others.toList() + item(card("Boss", "Legendary Creature — Elf Noble", text), commander = true)).map { it.title }
+        val wolves = item(card("Wolf", "Creature — Wolf"), 3)
+        assertEquals(listOf("Wolf cards", "+1/+1 counters"), themes("Put a +1/+1 counter on each of your Wolves.", wolves))
+        assertEquals(listOf("Elf cards"), themes("", item(card("Elf", "Creature — Elf Druid"), 11), wolves))
+        assertEquals("a few creatures aren't a theme", emptyList<String>(), themes("Trample", wolves))
+        assertEquals("reminder text is ignored", emptyList<String>(), themes("Ward {1} (Sacrifice a creature or artifact.)"))
+        assertEquals(listOf("Life gain", "Artifacts"), themes("Whenever you gain life, untap target artifact."))
+    }
+
+    @Test fun `long searches are split`() {
+        val names = List(100) { "Card number $it" }
+        val queries = nameQueries(names, "otag:ramp")
+        assertTrue(queries.size > 1 && queries.all { it.length <= 900 && it.startsWith("otag:ramp (!") && it.endsWith("\")") })
+        assertEquals(names, queries.flatMap { q -> Regex("!\"([^\"]+)\"").findAll(q).map { it.groupValues[1] } })
+        assertEquals(emptyList<String>(), nameQueries(emptyList(), "otag:ramp"))
     }
 
     @Test fun `edhrec links`() {

@@ -3,6 +3,7 @@ package com.mtgscanner.app
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.mtgscanner.app.data.Card
+import com.mtgscanner.app.data.DeckFormat
 import com.mtgscanner.app.data.Place
 import com.mtgscanner.app.data.Repository
 import com.mtgscanner.app.data.ScryfallClient
@@ -175,6 +176,20 @@ class FolderSessionTest {
         assertEquals(mapOf(true to 1), owned("elf"))
         repo.removeFromSession(scan)
         assertEquals(emptyMap<Boolean, Int>() to 1, owned("elf") to repo.observeDeckCards(deck).first().size)
+    }
+
+    @Test fun `a bracket is forgotten when the deck changes`() = runBlocking {
+        val deck = repo.createDeck("A")
+        suspend fun bracketAfter(change: suspend () -> Unit): Int? {
+            db.dao().setBracket(deck, 3, 1)
+            change()
+            return repo.decks.first().single().bracket
+        }
+        assertEquals(null, bracketAfter { repo.changeDeck(deck, "bear", false, 1) })
+        assertEquals(null, bracketAfter { repo.toggleCommander(deck, "bear", false) })
+        assertEquals(null, bracketAfter { repo.replaceCopy(Place.InDeck(deck), "bear", false, "bear-alt", false) })
+        assertEquals(null, bracketAfter { repo.setDeckFormat(deck, DeckFormat.COMMANDER) })
+        assertEquals(3, bracketAfter { repo.renameDeck(deck, "B") })
     }
 
     @Test fun `set completion`() = runBlocking {

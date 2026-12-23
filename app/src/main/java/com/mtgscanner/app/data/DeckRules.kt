@@ -122,19 +122,46 @@ data class DeckStats(
 
 private val TYPES = listOf("Creature", "Planeswalker", "Battle", "Instant", "Sorcery", "Artifact", "Enchantment", "Land")
 
+/** The first type that fits, so each card counts once. A front-face land is always a land. */
+val Card.mainType: String
+    get() = if ("Land" in frontType) "Land" else TYPES.find { it in frontType } ?: "Other"
+
+enum class DeckGrouping(val label: String) { TYPE("Type"), MANA_VALUE("Mana value") }
+
+/** Splits a deck under headings: commanders first, lands last. */
+fun deckGroups(cards: List<DeckCardItem>, by: DeckGrouping): List<Pair<String, List<DeckCardItem>>> {
+    val (commanders, rest) = cards.partition { it.commander }
+    val groups = when (by) {
+        DeckGrouping.TYPE -> rest.groupBy { it.card.mainType }.toList()
+            .sortedBy { (type, _) -> TYPES.indexOf(type).let { if (it < 0) TYPES.size else it } }
+            .map { (type, items) -> (if (type == "Sorcery") "Sorceries" else if (type == "Other") type else type + "s") to items }
+        DeckGrouping.MANA_VALUE -> rest.groupBy {
+            if (it.card.mainType == "Land") 8 else (it.card.manaValue ?: 0.0).toInt().coerceIn(0, 7)
+        }.toSortedMap().map { (value, items) ->
+            (when (value) { 8 -> "Lands"; 7 -> "7+ mana"; else -> "$value mana" }) to items
+        }
+    }
+    return (if (commanders.isEmpty()) emptyList() else listOf((if (commanders.size == 1) "Commander" else "Commanders") to commanders)) + groups
+}
+
+/** How often each colour appears in the deck's mana costs, in WUBRG order. Hybrid symbols count for both. */
+fun manaSymbols(cards: List<DeckCardItem>): List<Pair<Char, Int>> = "WUBRG".map { colour ->
+    colour to cards.sumOf { item ->
+        Regex("\\{[^}]*$colour[^}]*\\}").findAll(item.card.manaCost.orEmpty()).count() * item.quantity
+    }
+}.filter { it.second > 0 }
+
 fun deckStats(cards: List<DeckCardItem>): DeckStats {
-    // A card is counted once, under the first type that fits. A front-face land is always a land.
-    fun type(card: Card) = if ("Land" in card.frontType) "Land" else TYPES.find { it in card.frontType } ?: "Other"
-    val spells = cards.filter { type(it.card) != "Land" }
+    val spells = cards.filter { it.card.mainType != "Land" }
     val spellCount = spells.sumOf { it.quantity }
     val curve = MutableList(8) { 0 }
     spells.forEach { curve[(it.card.manaValue ?: 0.0).toInt().coerceIn(0, 7)] += it.quantity }
     return DeckStats(
-        lands = cards.sumOf { if (type(it.card) == "Land") it.quantity else 0 },
+        lands = cards.sumOf { if (it.card.mainType == "Land") it.quantity else 0 },
         averageManaValue = if (spellCount == 0) 0.0
         else spells.sumOf { (it.card.manaValue ?: 0.0) * it.quantity } / spellCount,
         curve = curve,
-        types = cards.groupBy { type(it.card) }.map { (type, items) -> type to items.sumOf { it.quantity } }
+        types = cards.groupBy { it.card.mainType }.map { (type, items) -> type to items.sumOf { it.quantity } }
             .sortedByDescending { it.second },
     )
 }

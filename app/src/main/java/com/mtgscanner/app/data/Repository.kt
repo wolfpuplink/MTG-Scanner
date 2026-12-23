@@ -1,5 +1,7 @@
 package com.mtgscanner.app.data
 
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import androidx.room.withTransaction
 import com.mtgscanner.app.data.db.BoosterBox
 import com.mtgscanner.app.data.db.CardSet
@@ -407,6 +409,7 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
     }
 
     private suspend fun adjustDeck(deckId: Long, cardId: String, foil: Boolean, delta: Int): Int {
+        dao.setBracket(deckId, null, null)
         val copies = dao.getDeckCards(deckId, cardId)
         val current = copies.find { it.foil == foil } ?: DeckCard(deckId, cardId, foil, 0)
         val quantity = (current.quantity + delta).coerceAtLeast(0)
@@ -417,6 +420,7 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
 
     suspend fun setDeckFormat(id: Long, format: DeckFormat?) = db.withTransaction {
         dao.setDeckFormat(id, format?.key)
+        dao.setBracket(id, null, null)
         if (format?.hasCommander != true) dao.clearCommanders(id)
     }
 
@@ -430,6 +434,7 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
             current.size == 1 && canPair(current[0].card, chosen.card) -> current + chosen
             else -> listOf(chosen)
         }
+        dao.setBracket(deckId, null, null)
         dao.clearCommanders(deckId)
         next.forEach { dao.setCommander(deckId, it.card.id, it.foil) }
     }
@@ -439,14 +444,92 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
         val cards = refreshDeck(deckId)
         val isCommander = format == DeckFormat.COMMANDER
         val report = if (isCommander) runCatchingIo { spellbook.check(cards) } else null
+        val bracket = if (isCommander) estimateBracket(cards, report) else null
+        if (bracket != null && report != null) saveBracket(deckId, cards, bracket)
         return DeckCheck(
             format = format,
             cards = cards,
             problems = deckProblems(format, cards),
             stats = deckStats(cards),
-            bracket = if (isCommander) estimateBracket(cards, report) else null,
+            bracket = bracket,
             spellbook = report,
         )
+    }
+
+    /** Works out a Commander deck's bracket for its badge. Leaves it unknown if Commander Spellbook can't be reached. */
+    suspend fun updateBracket(deckId: Long) {
+        if (DeckFormat.of(dao.observeDeck(deckId).first()?.format) != DeckFormat.COMMANDER) return
+        var cards = dao.observeDeckCards(deckId).first()
+        if (cards.isEmpty()) return
+        // Cards saved by early versions of the app don't say whether they're Game Changers.
+        if (cards.any { it.card.legalities == null }) cards = refreshDeck(deckId)
+        saveBracket(deckId, cards, estimateBracket(cards, spellbook.check(cards)))
+    }
+
+    private suspend fun saveBracket(deckId: Long, checked: List<DeckCardItem>, estimate: BracketEstimate) = db.withTransaction {
+        fun contents(cards: List<DeckCardItem>) = cards.map { Triple(it.card.id, it.quantity, it.commander) }.toSet()
+        // The deck may have changed while it was being checked.
+        if (contents(dao.observeDeckCards(deckId).first()) == contents(checked)) {
+            dao.setBracket(deckId, estimate.bracket.number, System.currentTimeMillis())
+        }
+    }
+
+    // Suggestions
+
+    /** Which roles cards fill, by name. Kept while the app runs, as it hardly ever changes. */
+    private val knownRoles = mutableMapOf<String, Set<Role>>()
+
+    private suspend fun countRoles(cards: List<DeckCardItem>): List<RoleCount> {
+        val spells = cards.filter { it.card.mainType != "Land" }
+        val unknown = spells.map { it.card.name }.distinct().filter { it !in knownRoles }
+        val found = unknown.associateWith { mutableSetOf<Role>() }
+        for (role in Role.entries - Role.LANDS) {
+            nameQueries(unknown.map { it.substringBefore(" // ") }, role.query.substringBefore(" -")).forEach { query ->
+                scryfall.mostPlayed(query).forEach { found[it.name]?.add(role) }
+            }
+        }
+        knownRoles += found
+        return Role.entries.map { role ->
+            RoleCount(
+                role,
+                if (role == Role.LANDS) deckStats(cards).lands
+                else spells.sumOf { if (role in knownRoles[it.card.name].orEmpty()) it.quantity else 0 },
+            )
+        }
+    }
+
+    /** Ideas for a Commander deck with a commander, by EDHREC popularity as Scryfall publishes it. */
+    fun deckIdeas(deckId: Long): Flow<DeckIdeas> = flow {
+        var ideas = DeckIdeas()
+        emit(ideas)
+        try {
+            val cards = dao.observeDeckCards(deckId).first()
+            val inDeck = cards.map { it.card.name }.toSet()
+            val identity = cards.filter { it.commander }.flatMap { it.card.colorIdentity.orEmpty().toList() }.distinct().joinToString("")
+            val base = "id<=${identity.ifEmpty { "C" }} f:commander game:paper -t:basic"
+            val used = dao.getAllDeckCards().groupBy { it.cardId to it.foil }.mapValues { (_, v) -> v.sumOf { it.quantity } }
+            val owned = collection.first().groupBy { it.card.name }
+
+            suspend fun addGroup(title: String, why: String, query: String) {
+                val found = scryfall.mostPlayed("$base $query").filter { it.name !in inDeck }.map { card ->
+                    val copies = owned[card.name].orEmpty()
+                    Suggestion(card, copies.find { it.quantity > (used[it.card.id to it.foil] ?: 0) }, copies.isNotEmpty())
+                }
+                if (found.isNotEmpty()) ideas = ideas.copy(groups = ideas.groups + SuggestionGroup(title, why, found))
+                emit(ideas)
+            }
+
+            ideas = ideas.copy(roles = countRoles(cards))
+            emit(ideas)
+            deckThemes(cards).forEach { addGroup(it.title, "Suits this deck's commander or creatures", "-t:land ${it.query}") }
+            ideas.roles.filter { it.missing > 0 }.sortedByDescending { it.missing.toDouble() / it.role.guide }.forEach {
+                addGroup(it.role.label, "You have ${it.count}; around ${it.role.guide} is usual", it.role.query)
+            }
+            addGroup("Popular in your colours", "Played most across all Commander decks", "-t:land")
+            emit(ideas.copy(loading = false))
+        } catch (e: IOException) {
+            emit(ideas.copy(loading = false, failed = true))
+        }
     }
 
     /** Fetches the deck's cards afresh, as bans and the Game Changers list change over time. */

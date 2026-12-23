@@ -48,6 +48,9 @@ data class Deck(
     val createdAt: Long,
     /** A [com.mtgscanner.app.data.DeckFormat] key, or null when no format is set. */
     val format: String? = null,
+    /** Estimated Commander bracket. Null when it hasn't been worked out since the deck last changed. */
+    val bracket: Int? = null,
+    val bracketAt: Long? = null,
 )
 
 @Entity(tableName = "deck_cards", primaryKeys = ["deckId", "cardId", "foil"], indices = [Index("cardId")])
@@ -253,6 +256,8 @@ data class DeckSummary(
     val name: String,
     val createdAt: Long,
     val format: String?,
+    val bracket: Int?,
+    val bracketAt: Long?,
     val cardCount: Int,
     /** Pictures of the commander, or of the dearest card when there's none. One per line, as cards store them. */
     val coverImages: String?,
@@ -555,7 +560,7 @@ interface MtgDao {
 
     // Decks
     @Query(
-        """SELECT d.id, d.name, d.createdAt, d.format, COALESCE(SUM(dc.quantity), 0) AS cardCount,
+        """SELECT d.id, d.name, d.createdAt, d.format, d.bracket, d.bracketAt, COALESCE(SUM(dc.quantity), 0) AS cardCount,
            cover.imageUrls AS coverImages, cover.artist AS coverArtist
            FROM decks d LEFT JOIN deck_cards dc ON dc.deckId = d.id
            LEFT JOIN cards cover ON cover.id = (
@@ -588,6 +593,11 @@ interface MtgDao {
     fun observeDeckCards(deckId: Long): Flow<List<DeckCardItem>>
 
     @Query("UPDATE decks SET format = :format WHERE id = :id") suspend fun setDeckFormat(id: Long, format: String?)
+
+    @Query("UPDATE decks SET bracket = :bracket, bracketAt = :at WHERE id = :id")
+    suspend fun setBracket(id: Long, bracket: Int?, at: Long?)
+
+    @Query("SELECT * FROM deck_cards") suspend fun getAllDeckCards(): List<DeckCard>
 
     @Query("UPDATE deck_cards SET commander = 0 WHERE deckId = :deckId") suspend fun clearCommanders(deckId: Long)
 
@@ -626,7 +636,7 @@ class Converters {
         BoosterBox::class, Pack::class, PackCard::class, CardmarketPrice::class,
         Folder::class, FolderCard::class, CardSet::class, ScanSession::class, SessionCard::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = false,
 )
 @TypeConverters(Converters::class)
@@ -636,10 +646,18 @@ abstract class MtgDatabase : RoomDatabase() {
     companion object {
         fun create(context: Context): MtgDatabase =
             Room.databaseBuilder(context, MtgDatabase::class.java, NAME)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                 .build()
 
         const val NAME = "mtg.db"
+
+        /** Version 7 remembers each deck's bracket. */
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE decks ADD COLUMN bracket INTEGER")
+                db.execSQL("ALTER TABLE decks ADD COLUMN bracketAt INTEGER")
+            }
+        }
 
         /** Version 6 counts cards in decks as part of the collection, adding only what isn't there already. */
         val MIGRATION_5_6 = object : Migration(5, 6) {
