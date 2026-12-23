@@ -1,5 +1,9 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Tab
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -86,9 +90,10 @@ internal fun Loading() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HistoryScreen(library: LibraryViewModel, onOpenCard: (String) -> Unit) {
+fun HistoryScreen(library: LibraryViewModel, onOpenCard: (String) -> Unit, onOpenSession: (Long) -> Unit) {
     val context = LocalContext.current
     val history by library.history.collectAsStateWithLifecycle()
+    var tab by rememberSaveable { mutableIntStateOf(0) }
     var confirmClear by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -97,7 +102,7 @@ fun HistoryScreen(library: LibraryViewModel, onOpenCard: (String) -> Unit) {
             TopAppBar(
                 title = { Text("Scan history") },
                 actions = {
-                    if (!history.isNullOrEmpty()) {
+                    if (tab == 1 && !history.isNullOrEmpty()) {
                         IconButton(onClick = { confirmClear = true }) {
                             Icon(Icons.Filled.DeleteSweep, contentDescription = "Clear history")
                         }
@@ -106,9 +111,11 @@ fun HistoryScreen(library: LibraryViewModel, onOpenCard: (String) -> Unit) {
             )
         },
     ) { padding ->
-        Box(Modifier.padding(padding)) {
+        Column(Modifier.padding(padding)) {
+            Tabs(listOf("Sessions", "All scans"), tab, onPick = { tab = it })
             val items = history
             when {
+                tab == 0 -> SessionList(library, onOpenSession)
                 items == null -> Loading()
                 items.isEmpty() -> EmptyState("No scans yet", "Cards you scan or search for will appear here.")
                 else -> LazyColumn {
@@ -135,7 +142,7 @@ fun HistoryScreen(library: LibraryViewModel, onOpenCard: (String) -> Unit) {
     if (confirmClear) {
         ConfirmDialog(
             title = "Clear scan history?",
-            body = "Your collection and decks aren't affected.",
+            body = "Your sessions, collection and decks aren't affected.",
             confirmLabel = "Clear",
             onConfirm = { library.clearHistory(); confirmClear = false },
             onDismiss = { confirmClear = false },
@@ -143,13 +150,28 @@ fun HistoryScreen(library: LibraryViewModel, onOpenCard: (String) -> Unit) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun Tabs(labels: List<String>, selected: Int, onPick: (Int) -> Unit) {
+    PrimaryTabRow(selected) {
+        labels.forEachIndexed { i, label -> Tab(selected == i, onClick = { onPick(i) }, text = { Text(label) }) }
+    }
+}
+
 // ---------------- Collection ----------------
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CollectionScreen(library: LibraryViewModel, onOpenCard: (String) -> Unit) {
+fun CollectionScreen(
+    library: LibraryViewModel,
+    onOpenCard: (String) -> Unit,
+    onOpenSet: (String) -> Unit,
+    onOpenFolder: (Long) -> Unit,
+) {
     val context = LocalContext.current
     val collection by library.collection.collectAsStateWithLifecycle()
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var creating by remember { mutableStateOf(false) }
     var filter by remember { mutableStateOf("") }
     var showFilter by remember { mutableStateOf(false) }
 
@@ -160,7 +182,7 @@ fun CollectionScreen(library: LibraryViewModel, onOpenCard: (String) -> Unit) {
                 title = { Text("Collection") },
                 actions = {
                     val cards = collection
-                    if (!cards.isNullOrEmpty()) {
+                    if (tab == 0 && !cards.isNullOrEmpty()) {
                         IconButton(onClick = { showFilter = !showFilter; if (!showFilter) filter = "" }) {
                             Icon(Icons.Filled.Search, contentDescription = "Filter")
                         }
@@ -171,14 +193,24 @@ fun CollectionScreen(library: LibraryViewModel, onOpenCard: (String) -> Unit) {
                 },
             )
         },
+        floatingActionButton = {
+            if (tab == 2) ExtendedFloatingActionButton(
+                onClick = { creating = true },
+                icon = { Icon(Icons.Filled.Add, contentDescription = "New folder") },
+                text = { Text("New folder") },
+            )
+        },
     ) { padding ->
         Column(Modifier.padding(padding)) {
+            Tabs(listOf("Cards", "Sets", "Folders"), tab, onPick = { tab = it })
             val all = collection
             when {
+                tab == 1 -> SetList(library, onOpenSet)
+                tab == 2 -> FolderList(library, onOpenFolder)
                 all == null -> Loading()
                 all.isEmpty() -> EmptyState(
                     "Your collection is empty",
-                    "Scan a card and tap “Add to collection”, or set “Add to” on the Scan tab to Collection to add cards as you scan.",
+                    "Scan a card and tap “Add to collection”, or set “To” on the Scan tab to Collection to add cards as you scan.",
                 )
                 else -> {
                     if (showFilter) {
@@ -212,6 +244,17 @@ fun CollectionScreen(library: LibraryViewModel, onOpenCard: (String) -> Unit) {
             }
         }
     }
+
+    if (creating) {
+        NameDialog(
+            title = "New folder",
+            initial = "",
+            confirmLabel = "Create",
+            onConfirm = { creating = false; library.createFolder(it, onOpenFolder) },
+            onDismiss = { creating = false },
+            fieldLabel = "Folder name",
+        )
+    }
 }
 
 // ---------------- Decks ----------------
@@ -228,7 +271,7 @@ fun DecksScreen(library: LibraryViewModel, onOpenDeck: (Long) -> Unit) {
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = { creating = true },
-                icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                icon = { Icon(Icons.Filled.Add, contentDescription = "New deck") },
                 text = { Text("New deck") },
             )
         },
@@ -323,7 +366,7 @@ fun DeckDetailScreen(
                 list == null -> Loading()
                 list.isEmpty() -> EmptyState(
                     "This deck is empty",
-                    "On the Scan tab, choose this deck under “Add to” and scan your cards. Or use “Add to deck…” on any card’s page.",
+                    "On the Scan tab, choose this deck under “To” and scan your cards. Or use “Add to deck…” on any card’s page.",
                 )
                 else -> {
                     val value = list.sumOf { (it.card.eurValue(it.foil) ?: 0.0) * it.quantity }
@@ -390,6 +433,19 @@ fun DeckDetailScreen(
 /** A deck, with its commander's artwork, or failing that its dearest card's. */
 @Composable
 private fun DeckTile(deck: DeckSummary, onClick: () -> Unit) {
+    ArtTile(
+        deck.name,
+        listOfNotNull(
+            DeckFormat.of(deck.format)?.label,
+            cardCount(deck.cardCount),
+            "created ${dateFormat.format(Date(deck.createdAt))}",
+        ).joinToString(" · "),
+        deck.coverUrl, deck.coverArtist, onClick,
+    )
+}
+
+@Composable
+internal fun ArtTile(title: String, subtitle: String, artUrl: String?, artist: String?, onClick: () -> Unit) {
     Box(
         Modifier
             .fillMaxWidth()
@@ -398,31 +454,27 @@ private fun DeckTile(deck: DeckSummary, onClick: () -> Unit) {
             .background(InkBrush)
             .clickable(onClick = onClick),
     ) {
-        deck.coverUrl?.let {
+        artUrl?.let {
             AsyncImage(it, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }
         // Darkens the art so the text stays readable on any picture.
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Ink.copy(alpha = 0.9f)))))
         Column(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
             Text(
-                deck.name,
+                title,
                 style = MaterialTheme.typography.headlineSmall,
                 color = OnInk,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                listOfNotNull(
-                    DeckFormat.of(deck.format)?.label,
-                    if (deck.cardCount == 1) "1 card" else "${deck.cardCount} cards",
-                    "created ${dateFormat.format(Date(deck.createdAt))}",
-                ).joinToString(" · "),
+                subtitle,
                 style = MaterialTheme.typography.bodyMedium,
                 color = OnInk.copy(alpha = 0.85f),
             )
         }
         // Scryfall asks for the artist to be named wherever cropped art is shown.
-        deck.coverArtist?.let {
+        artist?.let {
             Text(
                 "Art: $it",
                 style = MaterialTheme.typography.labelSmall,

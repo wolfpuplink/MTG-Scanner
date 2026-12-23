@@ -2,16 +2,23 @@ package com.mtgscanner.app.data
 
 import androidx.room.withTransaction
 import com.mtgscanner.app.data.db.BoosterBox
+import com.mtgscanner.app.data.db.CardSet
 import com.mtgscanner.app.data.db.CardWithQuantity
 import com.mtgscanner.app.data.db.CollectionEntry
 import com.mtgscanner.app.data.db.Deck
 import com.mtgscanner.app.data.db.DeckCard
 import com.mtgscanner.app.data.db.DeckCardItem
+import com.mtgscanner.app.data.db.Filing
+import com.mtgscanner.app.data.db.Folder
+import com.mtgscanner.app.data.db.FolderCard
 import com.mtgscanner.app.data.db.HistoryEntry
 import com.mtgscanner.app.data.db.MtgDatabase
 import com.mtgscanner.app.data.db.PackCard
+import com.mtgscanner.app.data.db.ScanSession
+import com.mtgscanner.app.data.db.SessionCard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import okio.buffer
 import okio.source
@@ -23,6 +30,9 @@ sealed interface Place {
     data object Collection : Place
     data class InDeck(val deckId: Long) : Place
     data class InPack(val packCardId: Long) : Place
+    data class InFolder(val folderId: Long) : Place
+    /** A scanned card, along with wherever it was put. */
+    data class InSession(val sessionCardId: Long) : Place
 }
 
 data class Copy(val place: Place, val label: String, val foil: Boolean)
@@ -134,36 +144,69 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
     suspend fun replaceCopy(place: Place, oldId: String, oldFoil: Boolean, newId: String, newFoil: Boolean) {
         if (oldId == newId && oldFoil == newFoil) return
         db.withTransaction {
-            when (place) {
-                Place.Collection -> replaceOwned(oldId, oldFoil, newId, newFoil)
-                is Place.InPack -> if (dao.getPackCard(place.packCardId) != null) {
-                    dao.setPackCard(place.packCardId, newId, newFoil)
-                    replaceOwned(oldId, oldFoil, newId, newFoil)
+            if (place is Place.InSession) {
+                val scanned = dao.getSessionCard(place.sessionCardId) ?: return@withTransaction
+                val filing = scanned.filing
+                when {
+                    filing.folderId != null -> replaceAt(Place.InFolder(filing.folderId), oldId, oldFoil, newId, newFoil)
+                    filing.owned -> replaceAt(Place.Collection, oldId, oldFoil, newId, newFoil)
                 }
-                is Place.InDeck -> dao.getDeckCards(place.deckId, oldId).find { it.foil == oldFoil }?.let { old ->
-                    changeDeck(place.deckId, oldId, oldFoil, -1)
-                    changeDeck(place.deckId, newId, newFoil, 1)
-                    if (old.commander && old.quantity == 1) dao.setCommander(place.deckId, newId, newFoil)
+                filing.deckId?.let { replaceAt(Place.InDeck(it), oldId, oldFoil, newId, newFoil) }
+                dao.updateSessionCard(scanned.copy(cardId = newId, foil = newFoil))
+            } else {
+                replaceAt(place, oldId, oldFoil, newId, newFoil)
+                // Keep the scan session in step, so moving it later moves the right card.
+                if (place !is Place.InPack) {
+                    dao.findSessionCard(
+                        oldId, oldFoil, (place as? Place.InFolder)?.folderId, (place as? Place.InDeck)?.deckId,
+                    )?.let { dao.updateSessionCard(it.copy(cardId = newId, foil = newFoil)) }
                 }
+            }
+        }
+    }
+
+    private suspend fun replaceAt(place: Place, oldId: String, oldFoil: Boolean, newId: String, newFoil: Boolean) {
+        when (place) {
+            is Place.InSession -> Unit
+            Place.Collection -> replaceOwned(oldId, oldFoil, newId, newFoil)
+            is Place.InFolder -> if (dao.getFolderCards(oldId, oldFoil).any { it.folderId == place.folderId }) {
+                adjustFolder(place.folderId, oldId, oldFoil, -1)
+                adjustOwned(oldId, oldFoil, -1)
+                adjustOwned(newId, newFoil, 1)
+                adjustFolder(place.folderId, newId, newFoil, 1)
+            }
+            is Place.InPack -> if (dao.getPackCard(place.packCardId) != null) {
+                dao.setPackCard(place.packCardId, newId, newFoil)
+                replaceOwned(oldId, oldFoil, newId, newFoil)
+            }
+            is Place.InDeck -> dao.getDeckCards(place.deckId, oldId).find { it.foil == oldFoil }?.let { old ->
+                changeDeck(place.deckId, oldId, oldFoil, -1)
+                changeDeck(place.deckId, newId, newFoil, 1)
+                if (old.commander && old.quantity == 1) dao.setCommander(place.deckId, newId, newFoil)
             }
         }
     }
 
     private suspend fun replaceOwned(oldId: String, oldFoil: Boolean, newId: String, newFoil: Boolean) {
         if (dao.observeOwned(oldId).first().none { it.foil == oldFoil }) return
-        changeCollection(oldId, oldFoil, -1)
-        changeCollection(newId, newFoil, 1)
+        val folders = adjustOwned(oldId, oldFoil, -1)
+        adjustOwned(newId, newFoil, 1)
+        folders.forEach { adjustFolder(it, newId, newFoil, 1) }
     }
 
     /** Everywhere a copy of the card is kept. Copies in packs are also owned, so they're only listed once. */
     suspend fun copies(cardId: String): List<Copy> {
         val packs = dao.getPackPlaces(cardId)
-        val loose = dao.observeOwned(cardId).first()
-            .map { owned -> owned.copy(quantity = owned.quantity - packs.count { it.foil == owned.foil }) }
+        val folders = dao.observeFoldersForCard(cardId).first()
+        val loose = dao.observeOwned(cardId).first().map { owned ->
+            val elsewhere = packs.count { it.foil == owned.foil } +
+                folders.filter { it.foil == owned.foil }.sumOf { it.quantity }
+            owned.copy(quantity = owned.quantity - elsewhere)
+        }
         return packs.map {
             val pack = (if (it.pack.topper) "Box topper " else "Pack ") + it.pack.number
             Copy(Place.InPack(it.packCardId), "$pack, ${it.boxName}", it.foil)
-        } + loose.filter { it.quantity > 0 }.map { Copy(Place.Collection, "Collection", it.foil) } +
+        } + folders.map { Copy(Place.InFolder(it.folderId), it.name, it.foil) } + loose.filter { it.quantity > 0 }.map { Copy(Place.Collection, "Collection", it.foil) } +
             dao.observeDecksForCard(cardId).first().map { Copy(Place.InDeck(it.deckId), it.name, it.foil) }
     }
 
@@ -184,11 +227,143 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
 
     /** Returns how many are owned now, foil and normal together. */
     suspend fun changeCollection(cardId: String, foil: Boolean, delta: Int): Int = db.withTransaction {
-        val owned = dao.observeOwned(cardId).first()
-        val quantity = ((owned.find { it.foil == foil }?.quantity ?: 0) + delta).coerceAtLeast(0)
+        adjustOwned(cardId, foil, delta)
+        ownedCopies(cardId)
+    }
+
+    private suspend fun ownedCopies(cardId: String) = dao.observeOwned(cardId).first().sumOf { it.quantity }
+    private suspend fun ownedCopies(cardId: String, foil: Boolean) =
+        dao.observeOwned(cardId).first().find { it.foil == foil }?.quantity ?: 0
+
+    /** Returns the folder of each copy that had to leave one because the card is no longer owned. */
+    private suspend fun adjustOwned(cardId: String, foil: Boolean, delta: Int): List<Long> {
+        val quantity = (ownedCopies(cardId, foil) + delta).coerceAtLeast(0)
         if (quantity == 0) dao.deleteCollection(cardId, foil)
         else dao.upsertCollection(CollectionEntry(cardId, foil, quantity))
-        quantity + owned.filter { it.foil != foil }.sumOf { it.quantity }
+        return trimFolders(cardId, foil, quantity)
+    }
+
+    /** Takes copies out of folders until they hold no more than [owned], leaving [except] alone. */
+    private suspend fun trimFolders(cardId: String, foil: Boolean, owned: Int, except: Long? = null): List<Long> {
+        val held = dao.getFolderCards(cardId, foil)
+        val copies = held.filter { it.folderId != except }.flatMap { f -> List(f.quantity) { f.folderId } }
+        val removed = copies.take((held.sumOf { it.quantity } - owned).coerceAtLeast(0))
+        removed.forEach { adjustFolder(it, cardId, foil, -1) }
+        return removed
+    }
+
+    /** Copies of any finish. */
+    suspend fun copiesOwned(cardId: String) = ownedCopies(cardId)
+    suspend fun copiesInDeck(deckId: Long, cardId: String) = dao.getDeckCards(deckId, cardId).sumOf { it.quantity }
+    suspend fun copiesInFolder(folderId: Long, cardId: String) =
+        dao.observeFoldersForCard(cardId).first().filter { it.folderId == folderId }.sumOf { it.quantity }
+
+    // Folders
+    val folders = dao.observeFolders()
+    /** Copies in the collection that aren't in any folder. */
+    val outsideFolders = dao.observeOutsideFolders().map { list -> list.filter { it.quantity > 0 } }
+    fun observeFolder(id: Long) = dao.observeFolder(id)
+    fun observeFolderCards(id: Long) = dao.observeFolderCards(id)
+    fun observeFoldersForCard(cardId: String) = dao.observeFoldersForCard(cardId)
+
+    suspend fun createFolder(name: String): Long =
+        dao.insertFolder(Folder(name = name.trim().ifEmpty { "New folder" }, createdAt = System.currentTimeMillis()))
+
+    suspend fun renameFolder(id: Long, name: String) = dao.renameFolder(id, name.trim())
+    /** The cards stay in the collection. */
+    suspend fun deleteFolder(id: Long) = dao.deleteFolder(id)
+
+    private suspend fun adjustFolder(folderId: Long, cardId: String, foil: Boolean, delta: Int) {
+        val current = dao.getFolderCards(cardId, foil).find { it.folderId == folderId }?.quantity ?: 0
+        val quantity = (current + delta).coerceAtLeast(0)
+        if (quantity == 0) dao.deleteFolderCard(folderId, cardId, foil)
+        else dao.upsertFolderCard(FolderCard(folderId, cardId, foil, quantity))
+    }
+
+    /** Uses copies that aren't in a folder yet, then adds new ones to the collection. Removed copies stay in it. */
+    suspend fun changeFolder(folderId: Long, cardId: String, foil: Boolean, delta: Int) = db.withTransaction {
+        adjustFolder(folderId, cardId, foil, delta)
+        val missing = dao.getFolderCards(cardId, foil).sumOf { it.quantity } - ownedCopies(cardId, foil)
+        if (missing > 0) adjustOwned(cardId, foil, missing)
+    }
+
+    /** Files copies that aren't in a folder yet. */
+    suspend fun addToFolder(folderId: Long, cards: List<CardWithQuantity>) = db.withTransaction {
+        cards.forEach { changeFolder(folderId, it.card.id, it.foil, it.quantity) }
+    }
+
+    // Sets
+    val sets = dao.observeSets()
+    fun observeSet(code: String) = dao.observeSet(code)
+    fun observeSetCards(code: String) = dao.observeSetCards(code)
+
+    /** Downloads a set's card list. Returns false if Scryfall has none. */
+    suspend fun downloadSet(code: String): Boolean {
+        val list = scryfall.setCards(code)
+        if (list.isEmpty()) return false
+        db.withTransaction {
+            dao.upsertCards(list.map { it.card })
+            dao.applyPrices()
+            dao.upsertSet(
+                CardSet(
+                    code = code,
+                    released = list.minOf { it.released },
+                    cards = list.distinctBy { it.card.name }.size,
+                    versions = list.size,
+                    fetchedAt = System.currentTimeMillis(),
+                )
+            )
+        }
+        return true
+    }
+
+    // Scan sessions
+    val sessions = dao.observeSessions()
+    fun observeSessionCards(id: Long) = dao.observeSessionCards(id)
+
+    /** Adds a scan to the open session, starting one if need be, and puts the card where [filing] says. */
+    suspend fun addToSession(card: Card, filing: Filing): Long = db.withTransaction {
+        val now = System.currentTimeMillis()
+        val open = sessions.first().firstOrNull()?.takeIf { it.isOpen(now) }?.session?.id
+        val session = open ?: dao.insertSession(ScanSession(startedAt = now))
+        refile(card.id, card.foilOnly, Filing(), filing)
+        dao.insertSessionCard(
+            SessionCard(sessionId = session, cardId = card.id, foil = card.foilOnly, scannedAt = now, filing = filing)
+        )
+    }
+
+    /** Takes a scan back, from the session and from wherever it was put. */
+    suspend fun removeFromSession(sessionCardId: Long) = db.withTransaction {
+        dao.getSessionCard(sessionCardId)?.let {
+            refile(it.cardId, it.foil, it.filing, Filing())
+            dao.deleteSessionCard(sessionCardId)
+        }
+    }
+
+    suspend fun moveSessionCards(ids: Collection<Long>, to: Filing) = db.withTransaction {
+        ids.mapNotNull { dao.getSessionCard(it) }.forEach {
+            refile(it.cardId, it.foil, it.filing, to)
+            dao.updateSessionCard(it.copy(filing = to))
+        }
+    }
+
+    suspend fun finishSession(id: Long) = dao.finishSession(id)
+    /** Forgets the session. Cards already put somewhere stay there. */
+    suspend fun deleteSession(id: Long) = dao.deleteSession(id)
+
+    /** Moves one copy, touching only the places that change. */
+    private suspend fun refile(cardId: String, foil: Boolean, from: Filing, to: Filing) {
+        if (from.folderId != to.folderId) from.folderId?.let { adjustFolder(it, cardId, foil, -1) }
+        if (from.owned != to.owned) adjustOwned(cardId, foil, if (to.owned) 1 else -1)
+        if (from.folderId != to.folderId) to.folderId?.let {
+            adjustFolder(it, cardId, foil, 1)
+            // The copy may have been put in another folder by hand since.
+            trimFolders(cardId, foil, ownedCopies(cardId, foil), except = it)
+        }
+        if (from.deckId != to.deckId) {
+            from.deckId?.let { changeDeck(it, cardId, foil, -1) }
+            to.deckId?.let { changeDeck(it, cardId, foil, 1) }
+        }
     }
 
     // Decks

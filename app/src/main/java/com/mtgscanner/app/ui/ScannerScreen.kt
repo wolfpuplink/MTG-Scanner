@@ -1,5 +1,8 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.ui.draw.clip
+import com.mtgscanner.app.data.db.FolderSummary
+import com.mtgscanner.app.data.db.SessionSummary
 import android.os.SystemClock
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageCapture
@@ -98,6 +101,7 @@ fun ScannerScreen(
     vm: ScannerViewModel,
     onOpenCard: (String) -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenSession: (Long) -> Unit = {},
     /** Pack to file cards in, or null for ordinary scanning. */
     packId: Long? = null,
     /** Shown at the top in pack mode, in place of the “Add to” menu. */
@@ -112,6 +116,8 @@ fun ScannerScreen(
     val state by vm.state.collectAsStateWithLifecycle()
     val addTarget by vm.addTarget.collectAsStateWithLifecycle()
     val decks by vm.decks.collectAsStateWithLifecycle(initialValue = emptyList())
+    val folders by vm.folders.collectAsStateWithLifecycle(initialValue = emptyList())
+    val session by vm.session.collectAsStateWithLifecycle(initialValue = null)
     val autoScan by vm.autoScan.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
@@ -245,8 +251,10 @@ fun ScannerScreen(
                 // A pack's cards always go in the pack.
                 target = addTarget.takeIf { packId == null },
                 decks = decks,
+                folders = folders,
                 onPickTarget = vm::setAddTarget,
                 onNewDeck = vm::addToNewDeck,
+                onNewFolder = vm::addToNewFolder,
                 onOpenSettings = onOpenSettings,
             )
             (state as? UiState.Hint)?.let { hint ->
@@ -272,37 +280,41 @@ fun ScannerScreen(
             }
         }
 
-        Row(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .padding(bottom = 24.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically,
+        Column(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            IconButton(onClick = {
-                torchOn = !torchOn
-                controller.enableTorch(torchOn)
-            }) {
-                Icon(
-                    if (torchOn) Icons.Filled.FlashOn else Icons.Filled.FlashOff,
-                    contentDescription = "Torch",
-                    tint = Color.White,
+            session?.takeIf { packId == null }?.let { SessionStrip(it, onClick = { onOpenSession(it.session.id) }) }
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = {
+                    torchOn = !torchOn
+                    controller.enableTorch(torchOn)
+                }) {
+                    Icon(
+                        if (torchOn) Icons.Filled.FlashOn else Icons.Filled.FlashOff,
+                        contentDescription = "Torch",
+                        tint = Color.White,
+                    )
+                }
+
+                Box(
+                    Modifier
+                        .size(76.dp)
+                        .border(4.dp, Color.White, CircleShape)
+                        .padding(8.dp)
+                        .background(if (busy) SolidColor(Color.Gray) else FoilBrush, CircleShape)
+                        .clickable(enabled = !busy) { capture() },
                 )
-            }
 
-            Box(
-                Modifier
-                    .size(76.dp)
-                    .border(4.dp, Color.White, CircleShape)
-                    .padding(8.dp)
-                    .background(if (busy) SolidColor(Color.Gray) else FoilBrush, CircleShape)
-                    .clickable(enabled = !busy) { capture() },
-            )
-
-            IconButton(onClick = { searchText = "" }) {
-                Icon(Icons.Filled.Search, contentDescription = "Search by name", tint = Color.White)
-            }
+                IconButton(onClick = { searchText = "" }) {
+                    Icon(Icons.Filled.Search, contentDescription = "Search by name", tint = Color.White)
+                }
+        }
         }
 
         if (busy) CircularProgressIndicator(Modifier.align(Alignment.Center))
@@ -454,7 +466,7 @@ internal fun AddedBanner(
     ) {
         Column(Modifier.padding(start = 12.dp, end = 4.dp, top = 10.dp)) {
             Text(
-                added.deckName?.let { "${card.name} → $it" } ?: card.name,
+                added.into?.let { "${card.name} → $it" } ?: card.name,
                 style = MaterialTheme.typography.titleMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -463,7 +475,7 @@ internal fun AddedBanner(
                 listOfNotNull(
                     "${card.setCode} #${card.collectorNumber}",
                     card.eurValue(added.foil)?.let(::formatEur) ?: "no price",
-                    added.count?.let { if (added.deckName != null) "$it in deck" else "$it owned" },
+                    added.tally,
                 ).joinToString(" · "),
                 style = MaterialTheme.typography.bodyMedium,
             )
@@ -493,6 +505,27 @@ internal fun AddedBanner(
     }
 }
 
+/** The cards scanned so far, and the way to put them somewhere. */
+@Composable
+internal fun SessionStrip(session: SessionSummary, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .clip(CircleShape)
+            .background(Ink.copy(alpha = 0.8f))
+            .clickable(onClick = onClick)
+            .padding(start = 18.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            "Session: ${cardCount(session.cardCount)} · ${formatEur(session.value)}",
+            color = Color.White,
+            style = MaterialTheme.typography.labelLarge,
+        )
+        Text("Review", color = FoilColors.first(), style = MaterialTheme.typography.labelLarge)
+    }
+}
+
 /** [target] is null when there's nothing to choose. */
 @Composable
 internal fun ScanControls(
@@ -500,8 +533,10 @@ internal fun ScanControls(
     onAutoScan: (Boolean) -> Unit,
     target: AddTarget?,
     decks: List<DeckSummary>,
+    folders: List<FolderSummary>,
     onPickTarget: (AddTarget) -> Unit,
     onNewDeck: (String) -> Unit,
+    onNewFolder: (String) -> Unit,
     onOpenSettings: () -> Unit,
 ) {
     Row(
@@ -516,7 +551,9 @@ internal fun ScanControls(
         Spacer(Modifier.width(8.dp))
         Switch(checked = autoScan, onCheckedChange = onAutoScan)
         Box(Modifier.weight(1f).padding(start = 12.dp), contentAlignment = Alignment.CenterEnd) {
-            if (target != null) AddToMenu(target, decks, onPick = onPickTarget, onNewDeck = onNewDeck)
+            if (target != null) {
+                AddToMenu(target, decks, folders, onPick = onPickTarget, onNewDeck = onNewDeck, onNewFolder = onNewFolder)
+            }
         }
         IconButton(onClick = onOpenSettings) {
             Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = Color.White)
@@ -529,17 +566,21 @@ internal fun ScanControls(
 private fun AddToMenu(
     target: AddTarget,
     decks: List<DeckSummary>,
+    folders: List<FolderSummary>,
     onPick: (AddTarget) -> Unit,
     onNewDeck: (String) -> Unit,
+    onNewFolder: (String) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
-    var naming by remember { mutableStateOf(false) }
+    var naming by remember { mutableStateOf<String?>(null) } // "deck" or "folder"
     Box {
         TextButton(onClick = { open = true }) {
             Text(
                 when (target) {
-                    AddTarget.None -> "Add to…"
+                    AddTarget.Session -> "To: Session"
+                    AddTarget.None -> "Just look up"
                     AddTarget.Collection -> "To: Collection"
+                    is AddTarget.InFolder -> "To: ${target.name}"
                     is AddTarget.InDeck -> "To: ${target.name}"
                 },
                 color = Color.White,
@@ -554,20 +595,27 @@ private fun AddToMenu(
             fun option(label: String, onClick: () -> Unit) =
                 DropdownMenuItem(text = { Text(label) }, onClick = { open = false; onClick() })
 
-            option("Nothing, just show the card") { onPick(AddTarget.None) }
+            option("This session, sort later") { onPick(AddTarget.Session) }
+            option("Nowhere, just show the card") { onPick(AddTarget.None) }
+            HorizontalDivider()
             option("Collection") { onPick(AddTarget.Collection) }
+            folders.forEach { folder ->
+                option("Folder: ${folder.name}") { onPick(AddTarget.InFolder(folder.id, folder.name)) }
+            }
+            option("New folder…") { naming = "folder" }
             HorizontalDivider()
             decks.forEach { deck -> option(deck.name) { onPick(AddTarget.InDeck(deck.id, deck.name)) } }
-            option("New deck…") { naming = true }
+            option("New deck…") { naming = "deck" }
         }
     }
-    if (naming) {
+    naming?.let { kind ->
         NameDialog(
-            title = "New deck",
+            title = "New $kind",
             initial = "",
             confirmLabel = "Create",
-            onConfirm = { naming = false; onNewDeck(it) },
-            onDismiss = { naming = false },
+            onConfirm = { naming = null; if (kind == "deck") onNewDeck(it) else onNewFolder(it) },
+            onDismiss = { naming = null },
+            fieldLabel = if (kind == "deck") "Deck name" else "Folder name",
         )
     }
 }

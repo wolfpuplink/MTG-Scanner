@@ -42,12 +42,20 @@ private object Routes {
     const val CARD = "card/{id}"
     const val DECK = "deck/{id}"
     const val DECK_CHECK = "deck/{id}/check"
+    const val SET = "set/{id}"
+    const val FOLDER = "folder/{id}"
+    const val FOLDER_ADD = "folder/{id}/add"
+    const val SESSION = "session/{id}"
     const val SETTINGS = "settings"
     fun box(id: Long) = "box/$id"
     fun pack(id: Long) = "pack/$id"
     fun scanPack(id: Long) = "pack/$id/scan"
     fun card(id: String) = "card/$id"
     fun deck(id: Long) = "deck/$id"
+    fun set(code: String) = "set/$code"
+    fun folder(id: Long) = "folder/$id"
+    fun folderAdd(id: Long) = "folder/$id/add"
+    fun session(id: Long) = "session/$id"
     fun deckCheck(id: Long) = "deck/$id/check"
 }
 
@@ -77,6 +85,9 @@ fun AppNav(
     val openSettings: () -> Unit = { nav.navigate(Routes.SETTINGS) }
     val openDeck: (Long) -> Unit = { nav.navigate(Routes.deck(it)) }
 
+    val openFolder: (Long) -> Unit = { nav.navigate(Routes.folder(it)) }
+    val openSession: (Long) -> Unit = { nav.navigate(Routes.session(it)) }
+
     Scaffold(
         // Each screen handles the status bar itself; the bottom bar handles the navigation bar.
         contentWindowInsets = WindowInsets(0),
@@ -103,7 +114,7 @@ fun AppNav(
     ) { padding ->
         NavHost(nav, startDestination = Routes.SCAN, modifier = Modifier.padding(padding)) {
             composable(Routes.SCAN) {
-                if (hasCamera) ScannerScreen(scanner, onOpenCard = openCard, onOpenSettings = openSettings)
+                if (hasCamera) ScannerScreen(scanner, openCard, openSettings, openSession)
                 else cameraPermissionScreen()
             }
             composable(Routes.BOXES) {
@@ -151,8 +162,28 @@ fun AppNav(
                 } else cameraPermissionScreen()
             }
             composable(Routes.SETTINGS) { SettingsScreen(valueAlert, onBack = { nav.popBackStack() }) }
-            composable(Routes.HISTORY) { HistoryScreen(library, onOpenCard = openCard) }
-            composable(Routes.COLLECTION) { CollectionScreen(library, onOpenCard = openCard) }
+            composable(Routes.HISTORY) { HistoryScreen(library, openCard, openSession) }
+            composable(Routes.COLLECTION) {
+                CollectionScreen(library, openCard, onOpenSet = { nav.navigate(Routes.set(it)) }, onOpenFolder = openFolder)
+            }
+            composable(Routes.SET, arguments = listOf(navArgument("id") { type = NavType.StringType })) { entry ->
+                SetScreen(entry.arguments?.getString("id").orEmpty(), library, onBack = { nav.popBackStack() }, openCard)
+            }
+            composable(Routes.FOLDER, arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
+                val folderId = entry.arguments?.getLong("id") ?: 0L
+                FolderScreen(
+                    folderId, library,
+                    onBack = { nav.popBackStack() },
+                    onOpenCard = openCard,
+                    onAddCards = { nav.navigate(Routes.folderAdd(folderId)) },
+                )
+            }
+            composable(Routes.FOLDER_ADD, arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
+                AddToFolderScreen(entry.arguments?.getLong("id") ?: 0L, library, onDone = { nav.popBackStack() })
+            }
+            composable(Routes.SESSION, arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
+                SessionScreen(entry.arguments?.getLong("id") ?: 0L, library, onBack = { nav.popBackStack() }, openCard)
+            }
             composable(Routes.DECKS) { DecksScreen(library, onOpenDeck = openDeck) }
             composable(Routes.CARD, arguments = listOf(navArgument("id") { type = NavType.StringType })) { entry ->
                 CardDetailScreen(
@@ -160,6 +191,7 @@ fun AppNav(
                     library = library,
                     onBack = { nav.popBackStack() },
                     onOpenDeck = openDeck,
+                    onOpenFolder = openFolder,
                     onShowVersion = { nav.navigate(Routes.card(it)) { popUpTo(Routes.CARD) { inclusive = true } } },
                 )
             }

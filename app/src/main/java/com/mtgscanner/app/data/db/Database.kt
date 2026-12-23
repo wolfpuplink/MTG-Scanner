@@ -16,6 +16,7 @@ import androidx.room.RoomDatabase
 import androidx.room.Transaction
 import androidx.room.TypeConverter
 import androidx.room.TypeConverters
+import androidx.room.Update
 import androidx.room.Upsert
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
@@ -88,7 +89,119 @@ data class PackCard(
     val addedAt: Long,
 )
 
+/** A binder, box or the like that holds part of the collection. */
+@Entity(tableName = "folders")
+data class Folder(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val createdAt: Long,
+)
+
+/** Copies kept in a folder. They're in the collection too, and never number more than it holds. */
+@Entity(tableName = "folder_cards", primaryKeys = ["folderId", "cardId", "foil"], indices = [Index("cardId")])
+data class FolderCard(
+    val folderId: Long,
+    val cardId: String,
+    val foil: Boolean,
+    val quantity: Int,
+)
+
+/** A set whose full card list has been downloaded into the cards table. */
+@Entity(tableName = "card_sets")
+data class CardSet(
+    @PrimaryKey val code: String,
+    /** ISO date. */
+    val released: String,
+    /** Cards with different names. */
+    val cards: Int,
+    val versions: Int,
+    val fetchedAt: Long,
+)
+
+/** A run of scanning. */
+@Entity(tableName = "sessions")
+data class ScanSession(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val startedAt: Long,
+    /** Later scans start a new session. */
+    val finished: Boolean = false,
+)
+
+/** One physical card scanned in a session, and where it was put. */
+@Entity(tableName = "session_cards", indices = [Index("sessionId"), Index("cardId")])
+data class SessionCard(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val sessionId: Long,
+    val cardId: String,
+    val foil: Boolean,
+    val scannedAt: Long,
+    @Embedded val filing: Filing,
+)
+
+/** Where a scanned card is kept. Nowhere yet by default. */
+data class Filing(
+    val owned: Boolean = false,
+    /** Cards in folders are always owned too. */
+    val folderId: Long? = null,
+    val deckId: Long? = null,
+)
+
 // ---------- Query results ----------
+
+data class FolderSummary(
+    val id: Long,
+    val name: String,
+    val cardCount: Int,
+    val value: Double,
+    /** Pictures of the dearest card. */
+    val coverImages: String?,
+    val coverArtist: String?,
+) {
+    val coverUrl: String? get() = artUrl(coverImages)
+}
+
+data class FolderQuantity(val folderId: Long, val name: String, val foil: Boolean, val quantity: Int)
+
+data class SessionSummary(
+    @Embedded val session: ScanSession,
+    val cardCount: Int,
+    /** Cards that haven't been put anywhere. */
+    val unfiled: Int,
+    val lastScanAt: Long,
+    val value: Double,
+) {
+    /** Whether the next scan joins this session. */
+    fun isOpen(now: Long = System.currentTimeMillis()) = !session.finished && now - lastScanAt < SESSION_GAP_MS
+}
+
+/** A pause this long starts a new session. */
+const val SESSION_GAP_MS = 3 * 60 * 60 * 1000L
+
+data class SessionCardItem(
+    @Embedded val card: Card,
+    val sessionCardId: Long,
+    val foil: Boolean,
+    @Embedded val filing: Filing,
+    val folderName: String?,
+    val deckName: String?,
+)
+
+/** How much of a set is in the collection. The totals are null until its card list is downloaded. */
+data class SetProgress(
+    val code: String,
+    val name: String,
+    val ownedCards: Int,
+    val value: Double,
+    val released: String?,
+    val totalCards: Int?,
+    val fetchedAt: Long?,
+)
+
+/** A card in a set, and how many copies are owned. */
+data class SetCard(@Embedded val card: Card, val quantity: Int)
+
+/** Just the artwork from a card's stored pictures. Scryfall image URLs differ only by the size folder. */
+private fun artUrl(images: String?) = images?.lines()?.first()?.ifEmpty { null }?.replace("/normal/", "/art_crop/")
 
 data class BoxSummary(
     @Embedded val box: BoosterBox,
@@ -145,8 +258,7 @@ data class DeckSummary(
     val coverImages: String?,
     val coverArtist: String?,
 ) {
-    /** Just the artwork. Scryfall image URLs differ only by the size folder. */
-    val coverUrl: String? get() = coverImages?.lines()?.first()?.ifEmpty { null }?.replace("/normal/", "/art_crop/")
+    val coverUrl: String? get() = artUrl(coverImages)
 }
 
 data class DeckQuantity(
@@ -173,6 +285,11 @@ private const val PACK_CARD_VALUE = """COALESCE(SUM(CAST(
     CASE WHEN pc.foil THEN COALESCE(c.priceEurFoil, c.priceEur) ELSE COALESCE(c.priceEur, c.priceEurFoil) END
     AS REAL)), 0.0)"""
 
+/** As above, for every copy counted by a quantity (q). */
+private const val COPIES_VALUE = """COALESCE(SUM(q.quantity * CAST(
+    CASE WHEN q.foil THEN COALESCE(c.priceEurFoil, c.priceEur) ELSE COALESCE(c.priceEur, c.priceEurFoil) END
+    AS REAL)), 0.0)"""
+
 private const val PACK_SUMMARY = """SELECT p.*, b.name AS boxName, COUNT(pc.id) AS cardCount, $PACK_CARD_VALUE AS value
     FROM packs p JOIN boxes b ON b.id = p.boxId
     LEFT JOIN pack_cards pc ON pc.packId = p.id LEFT JOIN cards c ON c.id = pc.cardId"""
@@ -196,7 +313,12 @@ interface MtgDao {
     fun observeCard(id: String): Flow<Card?>
 
     @Query("SELECT * FROM cards WHERE id = :id") suspend fun getCard(id: String): Card?
-    @Query("SELECT id FROM cards WHERE cardmarketId IS NULL") suspend fun cardsWithoutCardmarketId(): List<String>
+    /** Skips cards that are only here as part of a set's list. */
+    @Query(
+        """SELECT id FROM cards WHERE cardmarketId IS NULL AND id IN (SELECT cardId FROM history
+           UNION SELECT cardId FROM collection UNION SELECT cardId FROM deck_cards UNION SELECT cardId FROM pack_cards)"""
+    )
+    suspend fun cardsWithoutCardmarketId(): List<String>
     @Upsert suspend fun upsertCards(cards: List<Card>)
 
     // Cardmarket prices
@@ -318,6 +440,119 @@ interface MtgDao {
     @Query("DELETE FROM collection WHERE cardId = :cardId AND foil = :foil")
     suspend fun deleteCollection(cardId: String, foil: Boolean)
 
+    // Sets
+    @Query(
+        """SELECT c.setCode AS code, MAX(c.setName) AS name, COUNT(DISTINCT c.name) AS ownedCards,
+           $COPIES_VALUE AS value, s.released, s.cards AS totalCards, s.fetchedAt
+           FROM collection q JOIN cards c ON c.id = q.cardId LEFT JOIN card_sets s ON s.code = c.setCode
+           GROUP BY c.setCode ORDER BY s.released DESC, name"""
+    )
+    fun observeSets(): Flow<List<SetProgress>>
+
+    @Query("SELECT * FROM card_sets WHERE code = :code") fun observeSet(code: String): Flow<CardSet?>
+    @Upsert suspend fun upsertSet(set: CardSet)
+
+    @Query(
+        """SELECT c.*, COALESCE((SELECT SUM(quantity) FROM collection WHERE cardId = c.id), 0) AS quantity
+           FROM cards c WHERE c.setCode = :code"""
+    )
+    fun observeSetCards(code: String): Flow<List<SetCard>>
+
+    // Folders
+    @Query(
+        """SELECT f.id, f.name, COALESCE(SUM(q.quantity), 0) AS cardCount, $COPIES_VALUE AS value,
+           cover.imageUrls AS coverImages, cover.artist AS coverArtist
+           FROM folders f LEFT JOIN folder_cards q ON q.folderId = f.id LEFT JOIN cards c ON c.id = q.cardId
+           LEFT JOIN cards cover ON cover.id = (
+               SELECT y.id FROM folder_cards x JOIN cards y ON y.id = x.cardId WHERE x.folderId = f.id
+               ORDER BY CAST(COALESCE(y.priceEur, y.priceEurFoil) AS REAL) DESC, y.name LIMIT 1)
+           GROUP BY f.id ORDER BY f.name COLLATE NOCASE"""
+    )
+    fun observeFolders(): Flow<List<FolderSummary>>
+
+    @Query("SELECT * FROM folders WHERE id = :id") fun observeFolder(id: Long): Flow<Folder?>
+
+    @Query(
+        """SELECT c.*, f.foil, f.quantity FROM folder_cards f JOIN cards c ON c.id = f.cardId
+           WHERE f.folderId = :folderId ORDER BY c.name, c.setCode, c.collectorNumber, f.foil"""
+    )
+    fun observeFolderCards(folderId: Long): Flow<List<CardWithQuantity>>
+
+    /** The collection, counting only copies that aren't in a folder. Can include zeroes. */
+    @Query(
+        """SELECT c.*, e.foil, e.quantity - COALESCE((SELECT SUM(f.quantity) FROM folder_cards f
+               WHERE f.cardId = e.cardId AND f.foil = e.foil), 0) AS quantity
+           FROM collection e JOIN cards c ON c.id = e.cardId ORDER BY c.name, c.setCode, c.collectorNumber, e.foil"""
+    )
+    fun observeOutsideFolders(): Flow<List<CardWithQuantity>>
+
+    @Query(
+        """SELECT f.id AS folderId, f.name, fc.foil, fc.quantity FROM folder_cards fc
+           JOIN folders f ON f.id = fc.folderId WHERE fc.cardId = :cardId ORDER BY f.name, fc.foil"""
+    )
+    fun observeFoldersForCard(cardId: String): Flow<List<FolderQuantity>>
+
+    @Query("SELECT * FROM folder_cards WHERE cardId = :cardId AND foil = :foil ORDER BY folderId DESC")
+    suspend fun getFolderCards(cardId: String, foil: Boolean): List<FolderCard>
+
+    @Insert suspend fun insertFolder(folder: Folder): Long
+    @Upsert suspend fun upsertFolderCard(card: FolderCard)
+    @Query("DELETE FROM folder_cards WHERE folderId = :folderId AND cardId = :cardId AND foil = :foil")
+    suspend fun deleteFolderCard(folderId: Long, cardId: String, foil: Boolean)
+    @Query("UPDATE folders SET name = :name WHERE id = :id") suspend fun renameFolder(id: Long, name: String)
+    @Query("DELETE FROM folders WHERE id = :id") suspend fun deleteFolderRow(id: Long)
+    @Query("DELETE FROM folder_cards WHERE folderId = :id") suspend fun deleteFolderCards(id: Long)
+    @Query("UPDATE session_cards SET folderId = NULL WHERE folderId = :id") suspend fun forgetFolder(id: Long)
+
+    @Transaction
+    suspend fun deleteFolder(id: Long) {
+        deleteFolderCards(id)
+        forgetFolder(id)
+        deleteFolderRow(id)
+    }
+
+    // Sessions
+    @Query(
+        """SELECT s.*, COUNT(pc.id) AS cardCount,
+           SUM(pc.owned = 0 AND pc.deckId IS NULL) AS unfiled, MAX(pc.scannedAt) AS lastScanAt, $PACK_CARD_VALUE AS value
+           FROM sessions s JOIN session_cards pc ON pc.sessionId = s.id JOIN cards c ON c.id = pc.cardId
+           GROUP BY s.id ORDER BY s.id DESC"""
+    )
+    fun observeSessions(): Flow<List<SessionSummary>>
+
+    @Query(
+        """SELECT c.*, sc.id AS sessionCardId, sc.foil, sc.owned, sc.folderId, sc.deckId,
+           f.name AS folderName, d.name AS deckName
+           FROM session_cards sc JOIN cards c ON c.id = sc.cardId
+           LEFT JOIN folders f ON f.id = sc.folderId LEFT JOIN decks d ON d.id = sc.deckId
+           WHERE sc.sessionId = :sessionId ORDER BY sc.id DESC"""
+    )
+    fun observeSessionCards(sessionId: Long): Flow<List<SessionCardItem>>
+
+    @Insert suspend fun insertSession(session: ScanSession): Long
+    @Insert suspend fun insertSessionCard(card: SessionCard): Long
+    @Update suspend fun updateSessionCard(card: SessionCard)
+    @Query("SELECT * FROM session_cards WHERE id = :id") suspend fun getSessionCard(id: Long): SessionCard?
+    @Query("DELETE FROM session_cards WHERE id = :id") suspend fun deleteSessionCard(id: Long)
+    @Query("UPDATE sessions SET finished = 1 WHERE id = :id") suspend fun finishSession(id: Long)
+    @Query("DELETE FROM sessions WHERE id = :id") suspend fun deleteSessionRow(id: Long)
+    @Query("DELETE FROM session_cards WHERE sessionId = :id") suspend fun deleteSessionCards(id: Long)
+
+    @Transaction
+    suspend fun deleteSession(id: Long) {
+        deleteSessionCards(id)
+        deleteSessionRow(id)
+    }
+
+    /** The latest scan of a card that was put in the given place. */
+    @Query(
+        """SELECT * FROM session_cards WHERE cardId = :cardId AND foil = :foil AND
+           CASE WHEN :deckId IS NOT NULL THEN deckId = :deckId
+                WHEN :folderId IS NOT NULL THEN folderId = :folderId ELSE owned END
+           ORDER BY id DESC LIMIT 1"""
+    )
+    suspend fun findSessionCard(cardId: String, foil: Boolean, folderId: Long?, deckId: Long?): SessionCard?
+
     // Decks
     @Query(
         """SELECT d.id, d.name, d.createdAt, d.format, COALESCE(SUM(dc.quantity), 0) AS cardCount,
@@ -336,10 +571,12 @@ interface MtgDao {
     @Query("UPDATE decks SET name = :name WHERE id = :id") suspend fun renameDeck(id: Long, name: String)
     @Query("DELETE FROM decks WHERE id = :id") suspend fun deleteDeckRow(id: Long)
     @Query("DELETE FROM deck_cards WHERE deckId = :id") suspend fun deleteDeckCards(id: Long)
+    @Query("UPDATE session_cards SET deckId = NULL WHERE deckId = :id") suspend fun forgetDeck(id: Long)
 
     @Transaction
     suspend fun deleteDeck(id: Long) {
         deleteDeckCards(id)
+        forgetDeck(id)
         deleteDeckRow(id)
     }
 
@@ -383,8 +620,9 @@ class Converters {
     entities = [
         Card::class, HistoryEntry::class, CollectionEntry::class, Deck::class, DeckCard::class,
         BoosterBox::class, Pack::class, PackCard::class, CardmarketPrice::class,
+        Folder::class, FolderCard::class, CardSet::class, ScanSession::class, SessionCard::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = false,
 )
 @TypeConverters(Converters::class)
@@ -394,10 +632,33 @@ abstract class MtgDatabase : RoomDatabase() {
     companion object {
         fun create(context: Context): MtgDatabase =
             Room.databaseBuilder(context, MtgDatabase::class.java, NAME)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build()
 
         const val NAME = "mtg.db"
+
+        /** Version 5 adds folders, set lists and scan sessions. */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                listOf(
+                    "CREATE INDEX index_cards_setCode ON cards (setCode)",
+                    """CREATE TABLE folders (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL,
+                       createdAt INTEGER NOT NULL)""",
+                    """CREATE TABLE folder_cards (folderId INTEGER NOT NULL, cardId TEXT NOT NULL, foil INTEGER NOT NULL,
+                       quantity INTEGER NOT NULL, PRIMARY KEY(folderId, cardId, foil))""",
+                    "CREATE INDEX index_folder_cards_cardId ON folder_cards (cardId)",
+                    """CREATE TABLE card_sets (code TEXT NOT NULL PRIMARY KEY, released TEXT NOT NULL, cards INTEGER NOT NULL,
+                       versions INTEGER NOT NULL, fetchedAt INTEGER NOT NULL)""",
+                    """CREATE TABLE sessions (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, startedAt INTEGER NOT NULL,
+                       finished INTEGER NOT NULL)""",
+                    """CREATE TABLE session_cards (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, sessionId INTEGER NOT NULL,
+                       cardId TEXT NOT NULL, foil INTEGER NOT NULL, scannedAt INTEGER NOT NULL, owned INTEGER NOT NULL,
+                       folderId INTEGER, deckId INTEGER)""",
+                    "CREATE INDEX index_session_cards_sessionId ON session_cards (sessionId)",
+                    "CREATE INDEX index_session_cards_cardId ON session_cards (cardId)",
+                ).forEach(db::execSQL)
+            }
+        }
 
         /** Version 4 counts foil copies separately. Cards already marked foil in a pack are carried over. */
         val MIGRATION_3_4 = object : Migration(3, 4) {

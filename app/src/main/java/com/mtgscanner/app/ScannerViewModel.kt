@@ -1,5 +1,7 @@
 package com.mtgscanner.app
 
+import com.mtgscanner.app.data.db.Filing
+import kotlinx.coroutines.flow.map
 import android.app.Application
 import android.graphics.Bitmap
 import android.os.SystemClock
@@ -27,10 +29,21 @@ import java.io.IOException
 
 /** Where ordinary scanning puts each card. */
 sealed interface AddTarget {
+    /** Only in the session, to be sorted later. */
+    data object Session : AddTarget
     /** Nowhere: open the card's page instead. */
     data object None : AddTarget
     data object Collection : AddTarget
+    data class InFolder(val id: Long, val name: String) : AddTarget
     data class InDeck(val id: Long, val name: String) : AddTarget
+}
+
+/** Decks aren't counted in the collection unless [keepOwned] says so. */
+fun AddTarget.filing(keepOwned: Boolean = false): Filing = when (this) {
+    AddTarget.Session, AddTarget.None -> Filing()
+    AddTarget.Collection -> Filing(owned = true)
+    is AddTarget.InFolder -> Filing(owned = true, folderId = id)
+    is AddTarget.InDeck -> Filing(owned = keepOwned, deckId = id)
 }
 
 sealed interface UiState {
@@ -42,10 +55,10 @@ sealed interface UiState {
     data class Added(
         val card: Card,
         val place: Place,
-        /** Deck name, or null for the collection or a pack. */
-        val deckName: String?,
-        /** Copies of the card now kept there. Null for packs. */
-        val count: Int?,
+        /** Deck or folder name, or null for anywhere else. */
+        val into: String?,
+        /** What's there now, e.g. "2 in deck". Null for packs. */
+        val tally: String?,
         val foil: Boolean = card.foilOnly,
         /** False when the exact version is a guess. */
         val sure: Boolean = true,
@@ -70,15 +83,22 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
     private val _autoScan = MutableStateFlow(true)
     val autoScan = _autoScan.asStateFlow()
 
-    private val _addTarget = MutableStateFlow<AddTarget>(AddTarget.None)
+    private val _addTarget = MutableStateFlow<AddTarget>(AddTarget.Session)
 
-    /** Follows renames, and falls back to None if the deck is deleted. */
-    val addTarget: StateFlow<AddTarget> = combine(_addTarget, repo.decks) { target, decks ->
-        if (target !is AddTarget.InDeck) target
-        else decks.find { it.id == target.id }?.let { AddTarget.InDeck(it.id, it.name) } ?: AddTarget.None
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, AddTarget.None)
+    /** Follows renames, and falls back to the session if the deck or folder is deleted. */
+    val addTarget: StateFlow<AddTarget> = combine(_addTarget, repo.decks, repo.folders) { target, decks, folders ->
+        when (target) {
+            is AddTarget.InDeck -> decks.find { it.id == target.id }?.let { AddTarget.InDeck(it.id, it.name) }
+            is AddTarget.InFolder -> folders.find { it.id == target.id }?.let { AddTarget.InFolder(it.id, it.name) }
+            else -> target
+        } ?: AddTarget.Session
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, AddTarget.Session)
 
     val decks = repo.decks
+    val folders = repo.folders
+
+    /** The session the next scan joins, or null if it will start one. */
+    val session = repo.sessions.map { list -> list.firstOrNull()?.takeIf { it.isOpen() } }
 
     fun setAutoScan(on: Boolean) {
         _autoScan.value = on
@@ -91,6 +111,11 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
     fun addToNewDeck(name: String) {
         if (name.isBlank()) return
         viewModelScope.launch { _addTarget.value = AddTarget.InDeck(repo.createDeck(name), name.trim()) }
+    }
+
+    fun addToNewFolder(name: String) {
+        if (name.isBlank()) return
+        viewModelScope.launch { _addTarget.value = AddTarget.InFolder(repo.createFolder(name), name.trim()) }
     }
 
     // ---------- Pack mode ----------
@@ -141,9 +166,9 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
     fun undoAdd(added: UiState.Added) {
         viewModelScope.launch {
             when (val place = added.place) {
-                Place.Collection -> repo.changeCollection(added.card.id, added.foil, -1)
-                is Place.InDeck -> repo.changeDeck(place.deckId, added.card.id, added.foil, -1)
                 is Place.InPack -> repo.removeFromPack(place.packCardId)
+                is Place.InSession -> repo.removeFromSession(place.sessionCardId)
+                else -> Unit // Scans only ever go to those two.
             }
         }
         dismiss(added)
@@ -255,17 +280,19 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
     internal suspend fun handleFound(found: Card, pack: PackTarget?, sure: Boolean): UiState {
         val card = repo.recordScan(found)
         alert.onScanned(card)
+        if (pack != null) {
+            return UiState.Added(card, Place.InPack(repo.addToPack(pack.packId, card)), null, null, sure = sure)
+        }
         val target = addTarget.value
-        return when {
-            pack != null ->
-                UiState.Added(card, Place.InPack(repo.addToPack(pack.packId, card)), null, null, sure = sure)
-            target is AddTarget.Collection ->
-                UiState.Added(card, Place.Collection, null, repo.changeCollection(card.id, card.foilOnly, 1), sure = sure)
-            target is AddTarget.InDeck -> UiState.Added(
-                card, Place.InDeck(target.id), target.name,
-                repo.changeDeck(target.id, card.id, card.foilOnly, 1), sure = sure,
-            )
-            else -> UiState.Result(card)
+        if (target == AddTarget.None) return UiState.Result(card)
+        val place = Place.InSession(repo.addToSession(card, target.filing()))
+        return when (target) {
+            is AddTarget.InDeck ->
+                UiState.Added(card, place, target.name, "${repo.copiesInDeck(target.id, card.id)} in deck", sure = sure)
+            is AddTarget.InFolder ->
+                UiState.Added(card, place, target.name, "${repo.copiesInFolder(target.id, card.id)} in folder", sure = sure)
+            AddTarget.Collection -> UiState.Added(card, place, null, "${repo.copiesOwned(card.id)} owned", sure = sure)
+            else -> UiState.Added(card, place, null, null, sure = sure)
         }
     }
 
