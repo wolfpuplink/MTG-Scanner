@@ -56,10 +56,10 @@ class ValueAlert(private val context: Context) {
         if (_settings.value.wants(card.eurValue)) play()
     }
 
-    /** A card marked foil after its scan may only now be worth enough. */
-    fun onMarkedFoil(card: Card) {
+    /** A scanned card changed to foil or to another version may only now be worth enough. */
+    fun onCorrected(oldValue: Double?, newValue: Double?) {
         val current = _settings.value
-        if (current.wants(card.eurValue(foil = true)) && !current.wants(card.eurValue(foil = false))) play()
+        if (current.wants(newValue) && !current.wants(oldValue)) play()
     }
 
     fun play() = player(_settings.value.sound)

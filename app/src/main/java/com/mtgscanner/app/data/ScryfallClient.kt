@@ -71,7 +71,7 @@ fun Card.eurValue(foil: Boolean): Double? =
 /**
  * Thin wrapper around the public Scryfall API (https://scryfall.com/docs/api).
  * Scryfall asks clients to send a User-Agent and Accept header and to keep to
- * roughly 10 requests per second, so every call goes through a small throttle.
+ * roughly 10 requests per second, or 2 for searches, so every call goes through a small throttle.
  */
 class ScryfallClient {
 
@@ -89,7 +89,8 @@ class ScryfallClient {
         .build()
 
     private val throttle = Mutex()
-    private var lastRequestAt = 0L
+    private var nextRequestAt = Long.MIN_VALUE
+    private var nextSearchAt = Long.MIN_VALUE
 
     /** Fuzzy name lookup, optionally limited to one set. Returns null if nothing matches. */
     suspend fun named(fuzzyName: String, setCode: String? = null): Card? {
@@ -100,6 +101,31 @@ class ScryfallClient {
             .apply { if (setCode != null) addQueryParameter("set", setCode.lowercase()) }
             .build()
         return get(url)?.let(::parseCard)
+    }
+
+    private val recentPrintings = object : LinkedHashMap<String, List<Printing>>() {
+        override fun removeEldestEntry(eldest: Map.Entry<String, List<Printing>>) = size > 40
+    }
+
+    /** Every paper version of a card, newest first. [name] must be the exact name. */
+    suspend fun printings(name: String): List<Printing> {
+        synchronized(recentPrintings) { recentPrintings[name] }?.let { return it }
+        val found = mutableListOf<Printing>()
+        for (page in 1..MAX_PAGES) {
+            val url = BASE.newBuilder()
+                .addPathSegments("cards/search")
+                .addQueryParameter("q", "!\"$name\" game:paper")
+                .addQueryParameter("unique", "prints")
+                .addQueryParameter("order", "released")
+                .addQueryParameter("page", "$page")
+                .build()
+            val result = get(url) ?: break
+            val data = result.getJSONArray("data")
+            (0 until data.length()).mapTo(found) { parsePrinting(data.getJSONObject(it)) }
+            if (!result.optBoolean("has_more")) break
+        }
+        if (found.isNotEmpty()) synchronized(recentPrintings) { recentPrintings[name] = found }
+        return found
     }
 
     /** Exact printing lookup by set code + collector number. */
@@ -130,15 +156,20 @@ class ScryfallClient {
 
     private suspend fun get(url: HttpUrl): JSONObject? = fetch(Request.Builder().url(url).build())
 
-    /** Returns parsed JSON, or null for any 4xx (not found / bad query). Throws on network or 5xx errors. */
+    /** Returns parsed JSON, or null if not found or a bad query. Throws on network errors, 5xx and when rate limited. */
     private suspend fun fetch(request: Request): JSONObject? = withContext(Dispatchers.IO) {
         throttle.withLock {
-            val wait = MIN_GAP_MS - (System.currentTimeMillis() - lastRequestAt)
-            if (wait > 0) delay(wait)
-            lastRequestAt = System.currentTimeMillis()
+            // Searches have a stricter limit than looking a card up directly.
+            val isSearch = request.url.pathSegments.getOrNull(1) in setOf("named", "search", "collection")
+            val now = System.nanoTime() / 1_000_000
+            val start = maxOf(now, nextRequestAt, if (isSearch) nextSearchAt else now)
+            delay(start - now)
+            nextRequestAt = start + MIN_GAP_MS
+            if (isSearch) nextSearchAt = start + MIN_SEARCH_GAP_MS
         }
         http.newCall(request).execute().use { resp ->
             when {
+                resp.code == 429 -> throw IOException("Scryfall is busy. Wait half a minute, then try again.")
                 resp.code in 400..499 -> null
                 !resp.isSuccessful -> throw IOException("Scryfall returned HTTP ${resp.code}")
                 else -> JSONObject(resp.body?.string() ?: throw IOException("Empty response"))
@@ -150,6 +181,9 @@ class ScryfallClient {
         const val USER_AGENT = "MtgScanner/2.0 (Android)"
         private val BASE = "https://api.scryfall.com".toHttpUrl()
         private const val MIN_GAP_MS = 100L
+        private const val MIN_SEARCH_GAP_MS = 500L
+        /** Pages hold 175 cards. Only basic lands need more than one or two. */
+        private const val MAX_PAGES = 6
         /** Scryfall accepts at most 75 cards per batch. */
         private const val MAX_BATCH = 75
     }

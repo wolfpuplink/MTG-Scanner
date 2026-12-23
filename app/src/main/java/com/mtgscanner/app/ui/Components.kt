@@ -91,7 +91,8 @@ fun CardRow(
     }
 }
 
-fun Card.setLine(): String = "$setCode #$collectorNumber" + (eurValue?.let { " · " + formatEur(it) } ?: "")
+fun Card.setLine(foil: Boolean): String =
+    "$setCode #$collectorNumber" + (if (foil) " · Foil" else "") + (eurValue(foil)?.let { " · " + formatEur(it) } ?: "")
 
 @Composable
 fun QuantityStepper(quantity: Int, onChange: (delta: Int) -> Unit, minimum: Int = 0) {

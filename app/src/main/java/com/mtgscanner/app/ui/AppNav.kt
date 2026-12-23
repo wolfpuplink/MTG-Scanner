@@ -160,6 +160,7 @@ fun AppNav(
                     library = library,
                     onBack = { nav.popBackStack() },
                     onOpenDeck = openDeck,
+                    onShowVersion = { nav.navigate(Routes.card(it)) { popUpTo(Routes.CARD) { inclusive = true } } },
                 )
             }
             composable(Routes.DECK, arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->

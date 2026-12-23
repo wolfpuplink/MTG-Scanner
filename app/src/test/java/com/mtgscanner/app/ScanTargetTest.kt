@@ -74,8 +74,8 @@ class ScanTargetTest {
 
     private fun deckNamed(name: String) = runBlocking { repo.createDeck(name) }
     private fun deckCards(id: Long) = runBlocking { repo.observeDeckCards(id).first().map { it.card.name to it.quantity } }
-    private fun owned(name: String) = runBlocking { repo.observeCollectionQuantity(name).first() ?: 0 }
-    private fun scan(card: Card) = runBlocking { vm.handleFound(card, null) }
+    private fun owned(name: String) = runBlocking { repo.ownedCount(name) }
+    private fun scan(card: Card) = runBlocking { vm.handleFound(card, null, sure = true) }
 
     /** Runs the main thread too, which Compose only does while something is on screen. */
     private fun waitFor(condition: () -> Boolean) = compose.waitUntil(10_000) {
@@ -90,7 +90,8 @@ class ScanTargetTest {
         vm.setAddTarget(elves)
         waitForTarget(elves)
 
-        assertEquals(UiState.Added(card("Llanowar Elves"), 1, elves), scan(card("Llanowar Elves")))
+        val first = scan(card("Llanowar Elves")) as UiState.Added
+        assertEquals("Elves" to 1, first.deckName to first.count)
         val second = scan(card("Llanowar Elves")) as UiState.Added
         assertEquals(2, second.count)
         assertEquals(listOf("Llanowar Elves" to 2), deckCards(id))
@@ -132,9 +133,9 @@ class ScanTargetTest {
         scan(card("Exact", "10.00"))
         assertEquals(listOf(sound), played)
 
-        app.valueAlert.onMarkedFoil(card("Shiny", "2", "30"))
+        app.valueAlert.onCorrected(2.0, 30.0)
         assertEquals(2, played.size)
-        app.valueAlert.onMarkedFoil(card("Exact", "10.00", "30"))
+        app.valueAlert.onCorrected(10.0, 30.0)
         assertEquals("it already played when scanned", 2, played.size)
 
         assertEquals("kept after a restart", app.valueAlert.settings.value, ValueAlert(app).settings.value)

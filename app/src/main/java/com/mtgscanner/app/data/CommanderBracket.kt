@@ -104,8 +104,9 @@ class SpellbookClient {
     /** Sends the card names and quantities, and nothing else. */
     suspend fun check(cards: List<DeckCardItem>): SpellbookReport = withContext(Dispatchers.IO) {
         fun list(commander: Boolean) = JSONArray(
-            cards.filter { it.commander == commander }
-                .map { JSONObject().put("card", it.card.name).put("quantity", it.quantity) }
+            // Versions of a card count as the same card.
+            cards.filter { it.commander == commander }.groupBy { it.card.name }
+                .map { (name, copies) -> JSONObject().put("card", name).put("quantity", copies.sumOf { it.quantity }) }
         )
         val body = JSONObject().put("main", list(false)).put("commanders", list(true)).toString()
         val request = Request.Builder()

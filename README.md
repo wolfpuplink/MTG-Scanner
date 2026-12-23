@@ -11,6 +11,7 @@ Android app that photographs a Magic: The Gathering card, reads it on-device wit
 - **Add to** — choose your collection or a deck on the Scan screen and every scan goes straight there while the camera stays open, with Undo.
 - **Valuable card sound** — in Settings (the gear on the Scan screen), pick an amount and any notification sound on your phone. It plays when a scanned card is worth that much or more.
 - **History** — every scan or search, newest first; one tap adds a card to your collection.
+- **Versions and foils** — *Version* on the scan message, or *Change version* on a card's page, lists every printing with its picture and price. *Foil* marks a copy as foil, in your collection, decks and packs, and values it at the foil price.
 - **Collection** — quantities, total card count and approximate value (Cardmarket), name filter, export as CSV.
 - **Decks** — create, rename and delete decks; add cards from any card page; export the decklist in the `4 Lightning Bolt (M10) 146` format that Moxfield, Archidekt and MTG Arena import.
 - **Deck formats and commanders** — choose a format, then star your commander, or two that can pair (partners, backgrounds, Doctor's companions). *Check deck* reports legality, stats and, for Commander, the bracket, Game Changers and combos.
@@ -22,7 +23,7 @@ Everything is stored locally on the phone (Room database); the app only goes onl
 
 1. The photo is cropped to the on-screen frame and run through ML Kit text recognition (offline).
 2. If the bottom-left info line is readable (set code + collector number, cards from 2014 on), it looks up that exact printing and checks the name matches.
-3. Otherwise it does a fuzzy name search, preferring the detected set.
+3. Otherwise it does a fuzzy name search, then compares every version of that card with whatever small print it could read: set code, collector number, artist, copyright year and the set of the box you're opening. If several versions fit equally well, it says so.
 4. If nothing matches, you can correct the name and search manually.
 
 ## Getting the APK

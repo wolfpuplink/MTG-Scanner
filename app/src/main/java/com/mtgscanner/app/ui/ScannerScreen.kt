@@ -31,6 +31,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.FlashOff
 import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.Search
@@ -166,16 +167,18 @@ fun ScannerScreen(
     var torchOn by remember { mutableStateOf(false) }
     var searchText by remember { mutableStateOf<String?>(null) } // null = dialog hidden
     val busy = state is UiState.Working
+    val choosing by vm.choosing.collectAsStateWithLifecycle()
 
     // A finished lookup opens the card page; an “Added” banner fades after a moment.
-    LaunchedEffect(state) {
+    LaunchedEffect(state, choosing) {
+        if (choosing != null) return@LaunchedEffect
         when (val s = state) {
             is UiState.Result -> {
                 vm.reset()
                 onOpenCard(s.card.id)
             }
-            is UiState.Added, is UiState.AddedToPack, is UiState.Hint -> {
-                delay(if (s is UiState.AddedToPack) 6_000 else 3_000)
+            is UiState.Added, is UiState.Hint -> {
+                delay(if (s is UiState.Added) 8_000 else 3_000)
                 vm.dismiss(s)
             }
             else -> Unit
@@ -252,49 +255,17 @@ fun ScannerScreen(
                     Text(hint.message, modifier = Modifier.padding(12.dp))
                 }
             }
-            (state as? UiState.AddedToPack)?.let { added ->
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                ) {
-                    Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        val price = added.card.eurValue(added.foil)?.let(::formatEur) ?: "no price"
-                        Text(
-                            "${added.card.name} (${added.card.setCode}) · $price",
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        FilterChip(
-                            selected = added.foil,
-                            onClick = { vm.setFoil(added, !added.foil) },
-                            label = { Text("Foil") },
-                        )
-                        TextButton(onClick = { vm.undoAdd(added) }) { Text("Undo") }
-                    }
-                }
-            }
             (state as? UiState.Added)?.let { added ->
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                ) {
-                    Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            addedText(added),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextButton(onClick = { vm.undoAdd(added) }) { Text("Undo") }
-                        TextButton(onClick = {
-                            vm.reset()
-                            onOpenCard(added.card.id)
-                        }) { Text("View") }
-                    }
-                }
+                AddedBanner(
+                    added,
+                    onFoil = { vm.setFoil(added, it) },
+                    onVersion = { vm.chooseVersion(added) },
+                    onUndo = { vm.undoAdd(added) },
+                    onView = {
+                        vm.reset()
+                        onOpenCard(added.card.id)
+                    }.takeIf { packId == null },
+                )
             }
         }
 
@@ -361,6 +332,10 @@ fun ScannerScreen(
         )
 
         else -> Unit
+    }
+
+    choosing?.let {
+        VersionPicker(it.card, load = vm::versions, onPick = vm::setVersion, onDismiss = vm::cancelVersion)
     }
 
     searchText?.let { current ->
@@ -447,11 +422,59 @@ private fun CardGuideOverlay(modifier: Modifier) {
     }
 }
 
-internal fun addedText(added: UiState.Added): String {
-    val name = "${added.card.name} (${added.card.setCode})"
-    return when (val target = added.target) {
-        is AddTarget.InDeck -> "Added $name to ${target.name} · ${added.count} in deck"
-        else -> "Added $name · ${added.count} owned"
+/** Says what was just added, with buttons to put it right. */
+@Composable
+internal fun AddedBanner(
+    added: UiState.Added,
+    onFoil: (Boolean) -> Unit,
+    onVersion: () -> Unit,
+    onUndo: () -> Unit,
+    onView: (() -> Unit)?,
+) {
+    val card = added.card
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.primaryContainer,
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+    ) {
+        Column(Modifier.padding(start = 12.dp, end = 4.dp, top = 10.dp)) {
+            Text(
+                added.deckName?.let { "${card.name} → $it" } ?: card.name,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                listOfNotNull(
+                    "${card.setCode} #${card.collectorNumber}",
+                    card.eurValue(added.foil)?.let(::formatEur) ?: "no price",
+                    added.count?.let { if (added.deckName != null) "$it in deck" else "$it owned" },
+                ).joinToString(" · "),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            if (!added.sure) {
+                Text(
+                    "Couldn't tell which version this is. Tap Version to check.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                FilterChip(
+                    selected = added.foil,
+                    onClick = { onFoil(!added.foil) },
+                    enabled = !card.foilOnly,
+                    label = { Text("Foil") },
+                    leadingIcon = if (added.foil) {
+                        { Icon(Icons.Filled.Check, contentDescription = null, Modifier.size(18.dp)) }
+                    } else null,
+                )
+                TextButton(onClick = onVersion) { Text("Version") }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onUndo) { Text("Undo") }
+                onView?.let { TextButton(onClick = it) { Text("View") } }
+            }
+        }
     }
 }
 

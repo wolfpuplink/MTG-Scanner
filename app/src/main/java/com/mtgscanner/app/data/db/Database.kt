@@ -32,9 +32,11 @@ data class HistoryEntry(
     val scannedAt: Long,
 )
 
-@Entity(tableName = "collection")
+/** Foil and normal copies of a card are counted separately. */
+@Entity(tableName = "collection", primaryKeys = ["cardId", "foil"])
 data class CollectionEntry(
-    @PrimaryKey val cardId: String,
+    val cardId: String,
+    val foil: Boolean,
     val quantity: Int,
 )
 
@@ -47,10 +49,11 @@ data class Deck(
     val format: String? = null,
 )
 
-@Entity(tableName = "deck_cards", primaryKeys = ["deckId", "cardId"], indices = [Index("cardId")])
+@Entity(tableName = "deck_cards", primaryKeys = ["deckId", "cardId", "foil"], indices = [Index("cardId")])
 data class DeckCard(
     val deckId: Long,
     val cardId: String,
+    val foil: Boolean,
     val quantity: Int,
     @ColumnInfo(defaultValue = "0") val commander: Boolean = false,
 )
@@ -117,15 +120,17 @@ data class HistoryItem(
     val scannedAt: Long,
 )
 
-/** A card together with how many copies are held (in the collection or a deck). */
+/** A card in the collection. */
 data class CardWithQuantity(
     @Embedded val card: Card,
+    val foil: Boolean,
     val quantity: Int,
 )
 
 /** A card in a deck. */
 data class DeckCardItem(
     @Embedded val card: Card,
+    val foil: Boolean,
     val quantity: Int,
     val commander: Boolean,
 )
@@ -141,7 +146,18 @@ data class DeckSummary(
 data class DeckQuantity(
     val deckId: Long,
     val name: String,
+    val foil: Boolean,
     val quantity: Int,
+)
+
+data class FinishQuantity(val foil: Boolean, val quantity: Int)
+
+/** A pack that holds a card. */
+data class PackPlace(
+    val packCardId: Long,
+    val foil: Boolean,
+    val boxName: String,
+    @Embedded val pack: Pack,
 )
 
 // ---------- SQL shared by several queries ----------
@@ -256,7 +272,15 @@ interface MtgDao {
     @Insert suspend fun insertPackCard(card: PackCard): Long
     @Query("SELECT * FROM pack_cards WHERE id = :id") suspend fun getPackCard(id: Long): PackCard?
     @Query("DELETE FROM pack_cards WHERE id = :id") suspend fun deletePackCard(id: Long)
-    @Query("UPDATE pack_cards SET foil = :foil WHERE id = :id") suspend fun setPackCardFoil(id: Long, foil: Boolean)
+    @Query("UPDATE pack_cards SET cardId = :cardId, foil = :foil WHERE id = :id")
+    suspend fun setPackCard(id: Long, cardId: String, foil: Boolean)
+
+    @Query(
+        """SELECT pc.id AS packCardId, pc.foil, b.name AS boxName, p.* FROM pack_cards pc
+           JOIN packs p ON p.id = pc.packId JOIN boxes b ON b.id = p.boxId
+           WHERE pc.cardId = :cardId ORDER BY pc.id DESC"""
+    )
+    suspend fun getPackPlaces(cardId: String): List<PackPlace>
 
     // History
     @Insert suspend fun insertHistory(entry: HistoryEntry)
@@ -267,24 +291,26 @@ interface MtgDao {
     )
     fun observeHistory(): Flow<List<HistoryItem>>
 
+    /** Corrects the latest scan of a card. */
+    @Query("UPDATE history SET cardId = :newId WHERE id = (SELECT MAX(id) FROM history WHERE cardId = :oldId)")
+    suspend fun correctHistory(oldId: String, newId: String)
+
     @Query("DELETE FROM history WHERE id = :id") suspend fun deleteHistory(id: Long)
     @Query("DELETE FROM history") suspend fun clearHistory()
 
     // Collection
     @Query(
-        """SELECT c.*, e.quantity FROM collection e
-           JOIN cards c ON c.id = e.cardId ORDER BY c.name, c.setCode"""
+        """SELECT c.*, e.foil, e.quantity FROM collection e
+           JOIN cards c ON c.id = e.cardId ORDER BY c.name, c.setCode, c.collectorNumber, e.foil"""
     )
     fun observeCollection(): Flow<List<CardWithQuantity>>
 
-    @Query("SELECT quantity FROM collection WHERE cardId = :cardId")
-    fun observeCollectionQuantity(cardId: String): Flow<Int?>
-
-    @Query("SELECT quantity FROM collection WHERE cardId = :cardId")
-    suspend fun getCollectionQuantity(cardId: String): Int?
+    @Query("SELECT foil, quantity FROM collection WHERE cardId = :cardId ORDER BY foil")
+    fun observeOwned(cardId: String): Flow<List<FinishQuantity>>
 
     @Upsert suspend fun upsertCollection(entry: CollectionEntry)
-    @Query("DELETE FROM collection WHERE cardId = :cardId") suspend fun deleteCollection(cardId: String)
+    @Query("DELETE FROM collection WHERE cardId = :cardId AND foil = :foil")
+    suspend fun deleteCollection(cardId: String, foil: Boolean)
 
     // Decks
     @Query(
@@ -308,32 +334,32 @@ interface MtgDao {
     }
 
     @Query(
-        """SELECT c.*, dc.quantity, dc.commander FROM deck_cards dc
-           JOIN cards c ON c.id = dc.cardId WHERE dc.deckId = :deckId ORDER BY dc.commander DESC, c.name"""
+        """SELECT c.*, dc.foil, dc.quantity, dc.commander FROM deck_cards dc
+           JOIN cards c ON c.id = dc.cardId WHERE dc.deckId = :deckId
+           ORDER BY dc.commander DESC, c.name, c.setCode, c.collectorNumber, dc.foil"""
     )
     fun observeDeckCards(deckId: Long): Flow<List<DeckCardItem>>
 
     @Query("UPDATE decks SET format = :format WHERE id = :id") suspend fun setDeckFormat(id: Long, format: String?)
 
-    @Query("UPDATE deck_cards SET commander = cardId IN (:cardIds) WHERE deckId = :deckId")
-    suspend fun setCommanders(deckId: Long, cardIds: List<String>)
+    @Query("UPDATE deck_cards SET commander = 0 WHERE deckId = :deckId") suspend fun clearCommanders(deckId: Long)
 
-    @Query("UPDATE deck_cards SET quantity = :quantity WHERE deckId = :deckId AND cardId = :cardId")
-    suspend fun setDeckQuantity(deckId: Long, cardId: String, quantity: Int)
+    @Query("UPDATE deck_cards SET commander = 1 WHERE deckId = :deckId AND cardId = :cardId AND foil = :foil")
+    suspend fun setCommander(deckId: Long, cardId: String, foil: Boolean)
 
     @Query(
-        """SELECT d.id AS deckId, d.name, dc.quantity FROM deck_cards dc
-           JOIN decks d ON d.id = dc.deckId WHERE dc.cardId = :cardId ORDER BY d.name"""
+        """SELECT d.id AS deckId, d.name, dc.foil, dc.quantity FROM deck_cards dc
+           JOIN decks d ON d.id = dc.deckId WHERE dc.cardId = :cardId ORDER BY d.name, dc.foil"""
     )
     fun observeDecksForCard(cardId: String): Flow<List<DeckQuantity>>
 
-    @Query("SELECT quantity FROM deck_cards WHERE deckId = :deckId AND cardId = :cardId")
-    suspend fun getDeckQuantity(deckId: Long, cardId: String): Int?
+    @Query("SELECT * FROM deck_cards WHERE deckId = :deckId AND cardId = :cardId ORDER BY foil")
+    suspend fun getDeckCards(deckId: Long, cardId: String): List<DeckCard>
 
     @Upsert suspend fun upsertDeckCard(card: DeckCard)
 
-    @Query("DELETE FROM deck_cards WHERE deckId = :deckId AND cardId = :cardId")
-    suspend fun deleteDeckCard(deckId: Long, cardId: String)
+    @Query("DELETE FROM deck_cards WHERE deckId = :deckId AND cardId = :cardId AND foil = :foil")
+    suspend fun deleteDeckCard(deckId: Long, cardId: String, foil: Boolean)
 }
 
 // ---------- Database ----------
@@ -348,7 +374,7 @@ class Converters {
         Card::class, HistoryEntry::class, CollectionEntry::class, Deck::class, DeckCard::class,
         BoosterBox::class, Pack::class, PackCard::class, CardmarketPrice::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 @TypeConverters(Converters::class)
@@ -358,10 +384,34 @@ abstract class MtgDatabase : RoomDatabase() {
     companion object {
         fun create(context: Context): MtgDatabase =
             Room.databaseBuilder(context, MtgDatabase::class.java, NAME)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build()
 
         const val NAME = "mtg.db"
+
+        /** Version 4 counts foil copies separately. Cards already marked foil in a pack are carried over. */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val foils = """CASE WHEN COALESCE((SELECT foilOnly FROM cards WHERE id = e.cardId), 0) THEN e.quantity
+                    ELSE MIN(e.quantity, (SELECT COUNT(*) FROM pack_cards pc WHERE pc.cardId = e.cardId AND pc.foil)) END"""
+                listOf(
+                    "ALTER TABLE collection RENAME TO collection_old",
+                    """CREATE TABLE collection (cardId TEXT NOT NULL, foil INTEGER NOT NULL, quantity INTEGER NOT NULL,
+                       PRIMARY KEY(cardId, foil))""",
+                    "INSERT INTO collection SELECT cardId, 1, $foils FROM collection_old e WHERE $foils > 0",
+                    "INSERT INTO collection SELECT cardId, 0, quantity - $foils FROM collection_old e WHERE quantity > $foils",
+                    "DROP TABLE collection_old",
+                    "DROP INDEX index_deck_cards_cardId",
+                    "ALTER TABLE deck_cards RENAME TO deck_cards_old",
+                    """CREATE TABLE deck_cards (deckId INTEGER NOT NULL, cardId TEXT NOT NULL, foil INTEGER NOT NULL,
+                       quantity INTEGER NOT NULL, commander INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(deckId, cardId, foil))""",
+                    "CREATE INDEX index_deck_cards_cardId ON deck_cards (cardId)",
+                    """INSERT INTO deck_cards SELECT deckId, cardId,
+                       COALESCE((SELECT foilOnly FROM cards WHERE id = cardId), 0), quantity, commander FROM deck_cards_old""",
+                    "DROP TABLE deck_cards_old",
+                ).forEach(db::execSQL)
+            }
+        }
 
         /** Version 3 adds deck formats, commanders and the card facts needed to check a deck. */
         val MIGRATION_2_3 = object : Migration(2, 3) {
