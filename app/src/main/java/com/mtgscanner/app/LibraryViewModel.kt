@@ -1,5 +1,8 @@
 package com.mtgscanner.app
 
+import com.mtgscanner.app.data.DeckImport
+import com.mtgscanner.app.data.ImportCard
+import com.mtgscanner.app.data.db.DeckCardItem
 import com.mtgscanner.app.data.CardFilter
 import com.mtgscanner.app.data.CardTag
 import com.mtgscanner.app.data.cardTags
@@ -55,10 +58,10 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     val tagStatus = tagUpdater.status
     fun updateTags() = tagUpdater.update()
 
-    /** What each card in the collection does, by card id. */
+    /** What each card in the collection and decks does, by card id. */
     val cardTags: StateFlow<Map<String, List<CardTag>>> =
-        combine(repo.collection, repo.storedTags) { cards, stored ->
-            cards.map { it.card }.distinctBy { it.id }.associate { it.id to cardTags(it, stored[it.id]) }
+        combine(repo.keptCards, repo.storedTags) { cards, stored ->
+            cards.associate { it.id to cardTags(it, stored[it.id]) }
         }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
     fun tagsFor(cardId: String) = repo.observeTags(cardId)
     fun setDeckTags(id: Long, tags: List<String>) = launch { repo.setDeckTags(id, tags) }
@@ -238,6 +241,17 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         _deckGrouping.value = by
         prefs.edit().putString("grouping", by.name).apply()
     }
+
+    // Importing, and cards still to get
+    val spareNames: StateFlow<Set<String>> =
+        repo.spareNames.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+    fun gotCards(deckId: Long, cards: List<DeckCardItem>) = launch { cards.forEach { repo.gotCard(deckId, it.card.id, it.foil) } }
+
+    /** Null if Scryfall couldn't be reached. */
+    suspend fun readDeckList(text: String): DeckImport? = try { repo.readDeckList(text) } catch (e: IOException) { null }
+
+    suspend fun importDeck(name: String, format: DeckFormat?, cards: List<ImportCard>, ownAll: Boolean, ownBasics: Boolean): Long =
+        repo.importDeck(name, format, cards) { ownAll || (ownBasics && it.isBasic) }
 
     fun deleteDeck(id: Long) = launch { repo.deleteDeck(id) }
     fun clearHistory() = launch { repo.clearHistory() }

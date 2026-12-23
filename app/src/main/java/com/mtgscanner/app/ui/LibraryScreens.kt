@@ -1,5 +1,6 @@
 package com.mtgscanner.app.ui
 
+import com.mtgscanner.app.data.wantedText
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material3.Badge
@@ -308,7 +309,7 @@ fun CollectionScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DecksScreen(library: LibraryViewModel, onOpenDeck: (Long) -> Unit) {
+fun DecksScreen(library: LibraryViewModel, onOpenDeck: (Long) -> Unit, onImport: () -> Unit) {
     val decks by library.decks.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { library.updateBrackets() }
     var tag by rememberSaveable { mutableStateOf<String?>(null) }
@@ -316,7 +317,7 @@ fun DecksScreen(library: LibraryViewModel, onOpenDeck: (Long) -> Unit) {
 
     Scaffold(
         contentWindowInsets = WindowInsets(0),
-        topBar = { TopAppBar(title = { Text("Decks") }) },
+        topBar = { TopAppBar(title = { Text("Decks") }, actions = { TextButton(onClick = onImport) { Text("Import") } }) },
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = { creating = true },
@@ -331,7 +332,7 @@ fun DecksScreen(library: LibraryViewModel, onOpenDeck: (Long) -> Unit) {
                 list == null -> Loading()
                 list.isEmpty() -> EmptyState(
                     "No decks yet",
-                    "Create one here, or use “Add to deck…” on any card page.",
+                    "Create one here, import a decklist, or use “Add to deck…” on any card page.",
                 )
                 else -> LazyColumn(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
@@ -385,6 +386,8 @@ fun DeckDetailScreen(
     val cards by cardsFlow.collectAsStateWithLifecycle(initialValue = null)
     var renaming by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var showMissing by remember { mutableStateOf(false) }
+    val spareNames by library.spareNames.collectAsStateWithLifecycle()
     var tagging by remember { mutableStateOf(false) }
     val cardTags by library.cardTags.collectAsStateWithLifecycle()
     var collapsed by rememberSaveable { mutableStateOf(listOf<String>()) }
@@ -430,6 +433,7 @@ fun DeckDetailScreen(
                     onCheck = onCheck,
                     onIdeas = onIdeas,
                     onTags = { tagging = true },
+                    onMissing = { showMissing = true },
                 )
             }
             // Works out the bracket once the deck has stopped changing.
@@ -464,7 +468,11 @@ fun DeckDetailScreen(
                         if (title !in collapsed) items(group, key = { "${it.card.id} ${it.foil}" }) { item ->
                             CardRow(
                                 item.card,
-                                item.card.setLine(),
+                                when (item.wanted) {
+                                    0 -> ""
+                                    item.quantity -> "Missing · "
+                                    else -> "${item.wanted} missing · "
+                                } + item.card.setLine(),
                                 onClick = { onOpenCard(item.card.id) },
                                 price = item.card.eurValue(item.foil),
                                 foil = item.foil,
@@ -492,6 +500,15 @@ fun DeckDetailScreen(
         }
     }
 
+    val missing = cards.orEmpty().filter { it.wanted > 0 }
+    if (showMissing && missing.isNotEmpty()) ModalBottomSheet(onDismissRequest = { showMissing = false }) {
+        MissingContent(
+            missing, spareNames,
+            onGot = { library.gotCards(deckId, it) },
+            onOpenCard = { showMissing = false; onOpenCard(it) },
+            onShare = { shareText(context, "Missing from ${deck?.name}", wantedText(missing.map { it.card.name to it.wanted })) },
+        )
+    }
     if (tagging) ModalBottomSheet(onDismissRequest = { tagging = false }) {
         DeckTagsContent(
             deck?.tags.orEmpty(),
@@ -533,7 +550,7 @@ private fun DeckTile(deck: DeckSummary, onClick: () -> Unit) {
         listOfNotNull(
             DeckFormat.of(deck.format)?.label,
             cardCount(deck.cardCount),
-            "created ${dateFormat.format(Date(deck.createdAt))}",
+            if (deck.wanted > 0) "${deck.wanted} missing" else "created ${dateFormat.format(Date(deck.createdAt))}",
         ).joinToString(" · "),
         deck.coverUrl, deck.coverArtist, onClick,
         badge = deck.bracket?.takeIf { deck.format == DeckFormat.COMMANDER.key }?.let { "Bracket $it" },

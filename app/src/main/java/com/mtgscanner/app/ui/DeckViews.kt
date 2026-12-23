@@ -68,6 +68,7 @@ internal fun DeckHeader(
     onCheck: () -> Unit,
     onIdeas: () -> Unit,
     onTags: () -> Unit,
+    onMissing: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth()) {
         Row(
@@ -94,6 +95,10 @@ internal fun DeckHeader(
             cardCount(cards.sumOf { it.quantity }),
             colours = deckColours(cards),
         )
+        val missing = cards.sumOf { it.wanted }
+        if (missing > 0) TextButton(onClick = onMissing, modifier = Modifier.padding(horizontal = 8.dp)) {
+            Text("${cardCount(missing)} missing · ${formatEur(cards.sumOf { (it.card.eurValue(it.foil) ?: 0.0) * it.wanted })} · View")
+        }
         if (format != null) Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -208,7 +213,7 @@ private fun StackedCard(item: DeckCardItem, onClick: () -> Unit) {
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
             .clickable(onClick = onClick)
-            .semantics(mergeDescendants = true) {},
+            .semantics(mergeDescendants = true) { if (item.wanted > 0) stateDescription = "Missing" },
     ) {
         // Covered by the picture once that loads.
         Text(
@@ -221,6 +226,8 @@ private fun StackedCard(item: DeckCardItem, onClick: () -> Unit) {
         AsyncImage(
             item.card.imageUrls.firstOrNull(),
             contentDescription = null,
+            // Cards that aren't owned yet are faded.
+            alpha = if (item.wanted == item.quantity) 0.4f else 1f,
             modifier = Modifier.fillMaxSize().then(if (item.foil) Modifier.border(2.dp, FoilBrush, shape) else Modifier),
         )
         if (item.quantity > 1) {

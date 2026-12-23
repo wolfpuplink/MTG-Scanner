@@ -1,5 +1,6 @@
 package com.mtgscanner.app.data
 
+import androidx.room.Ignore
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -56,7 +57,10 @@ data class Card(
     @ColumnInfo(defaultValue = "0") val gameChanger: Boolean = false,
     /** Shared by every version of a card. Null on cards saved before the app tracked tags. */
     val oracleId: String? = null,
-)
+) {
+    /** True for versions that only exist in online games. Only known on cards fresh from Scryfall. */
+    @Ignore var digitalOnly: Boolean = false
+}
 
 /** Smaller image for lists. Scryfall image URLs differ only by the size folder. */
 val Card.thumbUrl: String? get() = imageUrls.firstOrNull()?.replace("/normal/", "/small/")
@@ -179,8 +183,17 @@ class ScryfallClient {
     }
 
     /** Fetches many cards at once. Cards Scryfall no longer knows are left out. */
-    suspend fun byIds(ids: List<String>): List<Card> = ids.chunked(MAX_BATCH).flatMap { batch ->
-        val identifiers = JSONArray(batch.map { JSONObject().put("id", it) })
+    suspend fun byIds(ids: List<String>): List<Card> = lookUp(ids.map { JSONObject().put("id", it) })
+
+    /** Exact names, or the front half of a double card's. Unknown names are left out. */
+    suspend fun byNames(names: List<String>): List<Card> = lookUp(names.map { JSONObject().put("name", it) })
+
+    /** Set codes with collector numbers. */
+    suspend fun byNumbers(numbers: List<Pair<String, String>>): List<Card> =
+        lookUp(numbers.map { (set, number) -> JSONObject().put("set", set.lowercase()).put("collector_number", number) })
+
+    private suspend fun lookUp(wanted: List<JSONObject>): List<Card> = wanted.chunked(MAX_BATCH).flatMap { batch ->
+        val identifiers = JSONArray(batch)
         val body = JSONObject().put("identifiers", identifiers).toString()
             .toRequestBody("application/json".toMediaType())
         val url = BASE.newBuilder().addPathSegments("cards/collection").build()
@@ -282,5 +295,5 @@ internal fun parseCard(o: JSONObject): Card {
         legalities = o.optJSONObject("legalities")?.let { l -> l.keys().asSequence().joinToString(",") { "$it:${l.getString(it)}" } },
         gameChanger = o.optBoolean("game_changer"),
         oracleId = field("oracle_id", "\n")?.substringBefore("\n"),
-    )
+    ).apply { digitalOnly = o.optBoolean("digital") }
 }
