@@ -210,7 +210,7 @@ fun CollectionScreen(
                 all == null -> Loading()
                 all.isEmpty() -> EmptyState(
                     "Your collection is empty",
-                    "Scan a card and tap “Add to collection”, or set “To” on the Scan tab to Collection to add cards as you scan.",
+                    "Scan some cards, then move the session here. Cards you put in a folder or deck count too.",
                 )
                 else -> {
                     if (showFilter) {

@@ -192,6 +192,28 @@ class DataTest {
         upgraded.close()
     }
 
+    @Test fun `version 5 decks join the collection without counting twice`() = runBlocking {
+        val now = MtgDatabase.create(context)
+        val old = Repository(now, ScryfallClient())
+        listOf("a", "b", "c").forEach { old.recordScan(card(it, cardmarketId = 1)) }
+        now.close()
+        SQLiteDatabase.openDatabase(context.getDatabasePath(MtgDatabase.NAME).path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            listOf(
+                "INSERT INTO collection VALUES ('a', 0, 1), ('b', 0, 5)",
+                "INSERT INTO deck_cards VALUES (1, 'a', 0, 2, 0), (2, 'a', 0, 1, 0), (1, 'b', 0, 2, 0), (1, 'c', 1, 1, 1)",
+                "INSERT INTO session_cards VALUES (1, 1, 'c', 1, 0, 0, NULL, 1), (2, 1, 'c', 0, 0, 0, NULL, NULL)",
+                "PRAGMA user_version = 5",
+            ).forEach(db::execSQL)
+        }
+        val upgraded = MtgDatabase.create(context)
+        assertEquals(
+            listOf(Triple("a", false, 3), Triple("b", false, 5), Triple("c", true, 1)),
+            upgraded.dao().observeCollection().first().map { Triple(it.card.id, it.foil, it.quantity) }.sortedBy { it.first },
+        )
+        assertEquals(listOf(true, false), listOf(1L, 2L).map { upgraded.dao().getSessionCard(it)!!.filing.owned })
+        upgraded.close()
+    }
+
     @Test fun `version 3 keeps commanders and splits off foils already marked in packs`() = runBlocking {
         // Build today's database, then put the two changed tables back to how version 3 had them.
         val name = MtgDatabase.NAME

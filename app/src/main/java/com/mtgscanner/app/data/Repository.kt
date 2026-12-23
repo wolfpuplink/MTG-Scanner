@@ -148,10 +148,10 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
                 val scanned = dao.getSessionCard(place.sessionCardId) ?: return@withTransaction
                 val filing = scanned.filing
                 when {
+                    filing.deckId != null -> replaceAt(Place.InDeck(filing.deckId), oldId, oldFoil, newId, newFoil)
                     filing.folderId != null -> replaceAt(Place.InFolder(filing.folderId), oldId, oldFoil, newId, newFoil)
                     filing.owned -> replaceAt(Place.Collection, oldId, oldFoil, newId, newFoil)
                 }
-                filing.deckId?.let { replaceAt(Place.InDeck(it), oldId, oldFoil, newId, newFoil) }
                 dao.updateSessionCard(scanned.copy(cardId = newId, foil = newFoil))
             } else {
                 replaceAt(place, oldId, oldFoil, newId, newFoil)
@@ -179,12 +179,25 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
                 dao.setPackCard(place.packCardId, newId, newFoil)
                 replaceOwned(oldId, oldFoil, newId, newFoil)
             }
-            is Place.InDeck -> dao.getDeckCards(place.deckId, oldId).find { it.foil == oldFoil }?.let { old ->
-                changeDeck(place.deckId, oldId, oldFoil, -1)
-                changeDeck(place.deckId, newId, newFoil, 1)
-                if (old.commander && old.quantity == 1) dao.setCommander(place.deckId, newId, newFoil)
+            is Place.InDeck -> if (replaceInDeck(place.deckId, oldId, oldFoil, newId, newFoil)) {
+                replaceOwned(oldId, oldFoil, newId, newFoil)
             }
         }
+        // If the copy was one that a deck uses, the deck's list has to change with it.
+        val inDecks = dao.getDecksHolding(oldId, oldFoil)
+        if (place !is Place.InDeck && inDecks.sumOf { it.quantity } > ownedCopies(oldId, oldFoil)) {
+            replaceInDeck(inDecks.first().deckId, oldId, oldFoil, newId, newFoil)
+        }
+    }
+
+    private suspend fun replaceInDeck(
+        deckId: Long, oldId: String, oldFoil: Boolean, newId: String, newFoil: Boolean,
+    ): Boolean {
+        val old = dao.getDeckCards(deckId, oldId).find { it.foil == oldFoil } ?: return false
+        adjustDeck(deckId, oldId, oldFoil, -1)
+        adjustDeck(deckId, newId, newFoil, 1)
+        if (old.commander && old.quantity == 1) dao.setCommander(deckId, newId, newFoil)
+        return true
     }
 
     private suspend fun replaceOwned(oldId: String, oldFoil: Boolean, newId: String, newFoil: Boolean) {
@@ -194,20 +207,22 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
         folders.forEach { adjustFolder(it, newId, newFoil, 1) }
     }
 
-    /** Everywhere a copy of the card is kept. Copies in packs are also owned, so they're only listed once. */
+    /** Everywhere a copy of the card is kept. Copies in packs, folders and decks are also owned, so they're only listed once. */
     suspend fun copies(cardId: String): List<Copy> {
         val packs = dao.getPackPlaces(cardId)
         val folders = dao.observeFoldersForCard(cardId).first()
+        val decks = dao.observeDecksForCard(cardId).first()
         val loose = dao.observeOwned(cardId).first().map { owned ->
             val elsewhere = packs.count { it.foil == owned.foil } +
-                folders.filter { it.foil == owned.foil }.sumOf { it.quantity }
+                folders.filter { it.foil == owned.foil }.sumOf { it.quantity } +
+                decks.filter { it.foil == owned.foil }.sumOf { it.quantity }
             owned.copy(quantity = owned.quantity - elsewhere)
         }
         return packs.map {
             val pack = (if (it.pack.topper) "Box topper " else "Pack ") + it.pack.number
             Copy(Place.InPack(it.packCardId), "$pack, ${it.boxName}", it.foil)
         } + folders.map { Copy(Place.InFolder(it.folderId), it.name, it.foil) } + loose.filter { it.quantity > 0 }.map { Copy(Place.Collection, "Collection", it.foil) } +
-            dao.observeDecksForCard(cardId).first().map { Copy(Place.InDeck(it.deckId), it.name, it.foil) }
+            decks.map { Copy(Place.InDeck(it.deckId), it.name, it.foil) }
     }
 
     /** Re-fetches a card from Scryfall (mainly to update prices). Returns false if it couldn't. */
@@ -361,8 +376,8 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
             trimFolders(cardId, foil, ownedCopies(cardId, foil), except = it)
         }
         if (from.deckId != to.deckId) {
-            from.deckId?.let { changeDeck(it, cardId, foil, -1) }
-            to.deckId?.let { changeDeck(it, cardId, foil, 1) }
+            from.deckId?.let { adjustDeck(it, cardId, foil, -1) }
+            to.deckId?.let { adjustDeck(it, cardId, foil, 1) }
         }
     }
 
@@ -378,14 +393,26 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
     suspend fun renameDeck(id: Long, name: String) = dao.renameDeck(id, name.trim())
     suspend fun deleteDeck(id: Long) = dao.deleteDeck(id)
 
-    /** Returns how many are in the deck now, foil and normal together. */
+    /**
+     * Uses copies that aren't in a deck yet, then adds new ones to the collection. Removed copies stay in it.
+     * Returns how many are in the deck now, foil and normal together.
+     */
     suspend fun changeDeck(deckId: Long, cardId: String, foil: Boolean, delta: Int): Int = db.withTransaction {
+        val inDeck = adjustDeck(deckId, cardId, foil, delta)
+        val missing = dao.getDecksHolding(cardId, foil).sumOf { it.quantity } - ownedCopies(cardId, foil)
+        // Never more than were just added, in case some were taken out of the collection on purpose.
+        val bought = minOf(missing, delta)
+        if (bought > 0) adjustOwned(cardId, foil, bought)
+        inDeck
+    }
+
+    private suspend fun adjustDeck(deckId: Long, cardId: String, foil: Boolean, delta: Int): Int {
         val copies = dao.getDeckCards(deckId, cardId)
         val current = copies.find { it.foil == foil } ?: DeckCard(deckId, cardId, foil, 0)
         val quantity = (current.quantity + delta).coerceAtLeast(0)
         if (quantity == 0) dao.deleteDeckCard(deckId, cardId, foil)
         else dao.upsertDeckCard(current.copy(quantity = quantity))
-        quantity + copies.filter { it.foil != foil }.sumOf { it.quantity }
+        return quantity + copies.filter { it.foil != foil }.sumOf { it.quantity }
     }
 
     suspend fun setDeckFormat(id: Long, format: DeckFormat?) = db.withTransaction {
