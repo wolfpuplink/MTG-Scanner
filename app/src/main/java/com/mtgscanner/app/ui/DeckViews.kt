@@ -1,0 +1,190 @@
+package com.mtgscanner.app.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ViewList
+import androidx.compose.material.icons.filled.ViewWeek
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalIconToggleButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import com.mtgscanner.app.data.DeckFormat
+import com.mtgscanner.app.data.DeckGrouping
+import com.mtgscanner.app.data.db.DeckCardItem
+import com.mtgscanner.app.data.eurValue
+
+/** Everything above the cards on a deck's page. */
+@Composable
+internal fun DeckHeader(
+    cards: List<DeckCardItem>,
+    format: DeckFormat?,
+    bracket: Int?,
+    columns: Boolean,
+    grouping: DeckGrouping,
+    onFormat: (DeckFormat?) -> Unit,
+    onColumns: (Boolean) -> Unit,
+    onGrouping: (DeckGrouping) -> Unit,
+    onCheck: () -> Unit,
+    onIdeas: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            FormatPicker(format, onPick = onFormat)
+            if (format == DeckFormat.COMMANDER && bracket != null) FoilTag("Bracket $bracket", large = true)
+        }
+        if (cards.isEmpty()) return@Column
+        ValuePanel(cards.sumOf { (it.card.eurValue(it.foil) ?: 0.0) * it.quantity }, cardCount(cards.sumOf { it.quantity }))
+        if (format != null) Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Button(onClick = onCheck, modifier = Modifier.weight(1f)) { Text("Check deck") }
+            if (format == DeckFormat.COMMANDER) {
+                OutlinedButton(onClick = onIdeas, modifier = Modifier.weight(1f)) { Text("Suggestions") }
+            }
+        }
+        if (format?.hasCommander == true && cards.none { it.commander }) {
+            SummaryLine(
+                if (columns) "Switch to the list and tap a star to choose your commander."
+                else "Tap a star to choose your commander."
+            )
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            DeckGrouping.entries.forEach {
+                FilterChip(selected = grouping == it, onClick = { onGrouping(it) }, label = { Text(it.label) })
+            }
+            Spacer(Modifier.weight(1f))
+            FilledTonalIconToggleButton(checked = !columns, onCheckedChange = { onColumns(false) }) {
+                Icon(Icons.AutoMirrored.Filled.ViewList, contentDescription = "List view")
+            }
+            FilledTonalIconToggleButton(checked = columns, onCheckedChange = { onColumns(true) }) {
+                Icon(Icons.Filled.ViewWeek, contentDescription = "Column view")
+            }
+        }
+    }
+}
+
+@Composable
+internal fun GroupTitle(title: String, cards: List<DeckCardItem>) {
+    Text(
+        "$title (${cards.sumOf { it.quantity }})",
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.primary,
+        maxLines = 1,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp),
+    )
+}
+
+private val COLUMN_WIDTH = 150.dp
+private val CARD_HEIGHT = COLUMN_WIDTH * 88f / 63f
+/** How much of a covered card still shows: its name. */
+private val VISIBLE_STRIP = 34.dp
+
+/** Stacks of overlapping cards side by side. Each stack scrolls by itself. */
+@Composable
+internal fun DeckColumns(groups: List<Pair<String, List<DeckCardItem>>>, onOpenCard: (String) -> Unit) {
+    LazyRow(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        items(groups, key = { it.first }) { (title, cards) ->
+            Column(Modifier.width(COLUMN_WIDTH).fillMaxHeight()) {
+                Text(
+                    "$title (${cards.sumOf { it.quantity }})",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(VISIBLE_STRIP - CARD_HEIGHT),
+                    contentPadding = PaddingValues(bottom = 24.dp),
+                ) {
+                    items(cards, key = { "${it.card.id} ${it.foil}" }) { StackedCard(it, onClick = { onOpenCard(it.card.id) }) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StackedCard(item: DeckCardItem, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(8.dp)
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .aspectRatio(63f / 88f)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+            .clickable(onClick = onClick)
+            .semantics(mergeDescendants = true) {},
+    ) {
+        // Covered by the picture once that loads.
+        Text(
+            item.card.name,
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp),
+        )
+        AsyncImage(
+            item.card.imageUrls.firstOrNull(),
+            contentDescription = null,
+            modifier = Modifier.fillMaxSize().then(if (item.foil) Modifier.border(2.dp, FoilBrush, shape) else Modifier),
+        )
+        if (item.quantity > 1) {
+            Text(
+                "×${item.quantity}",
+                style = MaterialTheme.typography.labelLarge,
+                color = OnInk,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(5.dp)
+                    .background(Ink, RoundedCornerShape(6.dp))
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                    .semantics { contentDescription = "${item.quantity} copies" },
+            )
+        }
+    }
+}

@@ -202,6 +202,8 @@ class DataTest {
                 "INSERT INTO collection VALUES ('a', 0, 1), ('b', 0, 5)",
                 "INSERT INTO deck_cards VALUES (1, 'a', 0, 2, 0), (2, 'a', 0, 1, 0), (1, 'b', 0, 2, 0), (1, 'c', 1, 1, 1)",
                 "INSERT INTO session_cards VALUES (1, 1, 'c', 1, 0, 0, NULL, 1), (2, 1, 'c', 0, 0, 0, NULL, NULL)",
+                "DROP TABLE decks",
+                "CREATE TABLE decks (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL, createdAt INTEGER NOT NULL, format TEXT)",
                 "PRAGMA user_version = 5",
             ).forEach(db::execSQL)
         }
@@ -236,6 +238,8 @@ class DataTest {
                 "DROP INDEX index_cards_setCode",
                 "DROP TABLE folders", "DROP TABLE folder_cards", "DROP TABLE card_sets",
                 "DROP TABLE sessions", "DROP TABLE session_cards",
+                "DROP TABLE decks",
+                "CREATE TABLE decks (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL, createdAt INTEGER NOT NULL, format TEXT)",
                 "PRAGMA user_version = 3",
             ).forEach(db::execSQL)
         }

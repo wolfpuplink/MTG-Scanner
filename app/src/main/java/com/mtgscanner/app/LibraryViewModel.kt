@@ -1,5 +1,12 @@
 package com.mtgscanner.app
 
+import com.mtgscanner.app.data.DeckIdeas
+import android.content.Context
+import com.mtgscanner.app.data.Card
+import com.mtgscanner.app.data.DeckGrouping
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import com.mtgscanner.app.data.db.Filing
 import com.mtgscanner.app.data.db.FolderSummary
 import com.mtgscanner.app.data.db.SessionCardItem
@@ -141,6 +148,71 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         throw e
     } catch (e: Exception) {
         Result.failure(e)
+    }
+
+    /** Works out brackets that are missing or over a week old, as the official lists change. */
+    fun updateBrackets() {
+        if (bracketJob?.isActive == true) return
+        bracketJob = viewModelScope.launch {
+            val tried = mutableSetOf<Long>()
+            while (true) {
+                val due = System.currentTimeMillis() - 7 * 24 * 60 * 60 * 1000L
+                val next = repo.decks.first().find {
+                    it.id !in tried && it.format == DeckFormat.COMMANDER.key && it.cardCount > 0 &&
+                        (it.bracket == null || (it.bracketAt ?: 0) < due)
+                } ?: break
+                tried += next.id
+                updateBracket(next.id)
+            }
+        }
+    }
+    private var bracketJob: Job? = null
+
+    suspend fun updateBracket(deckId: Long) {
+        try {
+            repo.updateBracket(deckId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The badge just stays away until the next try.
+        }
+    }
+
+    // The latest suggestions, for one deck at a time.
+    private var ideasDeck: Pair<Long, List<String>>? = null
+    private var ideasJob: Job? = null
+    private val _ideas = MutableStateFlow(DeckIdeas())
+    val ideas = _ideas.asStateFlow()
+
+    /** Loads suggestions, unless they're already here for this deck and commander. */
+    fun loadIdeas(deckId: Long, commanders: List<String>, again: Boolean = false) {
+        if (!again && ideasDeck == deckId to commanders) return
+        ideasDeck = deckId to commanders
+        ideasJob?.cancel()
+        _ideas.value = DeckIdeas()
+        ideasJob = viewModelScope.launch { repo.deckIdeas(deckId).collect { _ideas.value = it } }
+    }
+
+    /** Saves a card that was only suggested, so its page can open. */
+    suspend fun saveCard(card: Card) = repo.saveVersion(card)
+
+    // How decks are shown, the same for every deck.
+    private val prefs = app.getSharedPreferences("deck_view", Context.MODE_PRIVATE)
+    private val _deckColumns = MutableStateFlow(prefs.getBoolean("columns", false))
+    val deckColumns = _deckColumns.asStateFlow()
+    private val _deckGrouping = MutableStateFlow(
+        DeckGrouping.entries.find { it.name == prefs.getString("grouping", null) } ?: DeckGrouping.TYPE
+    )
+    val deckGrouping = _deckGrouping.asStateFlow()
+
+    fun setDeckColumns(on: Boolean) {
+        _deckColumns.value = on
+        prefs.edit().putBoolean("columns", on).apply()
+    }
+
+    fun setDeckGrouping(by: DeckGrouping) {
+        _deckGrouping.value = by
+        prefs.edit().putString("grouping", by.name).apply()
     }
 
     fun deleteDeck(id: Long) = launch { repo.deleteDeck(id) }

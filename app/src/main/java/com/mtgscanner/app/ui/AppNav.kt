@@ -41,6 +41,7 @@ private object Routes {
     const val SCAN_PACK = "pack/{id}/scan"
     const val CARD = "card/{id}"
     const val DECK = "deck/{id}"
+    const val DECK_IDEAS = "deck/{id}/ideas"
     const val DECK_CHECK = "deck/{id}/check"
     const val SET = "set/{id}"
     const val FOLDER = "folder/{id}"
@@ -56,6 +57,7 @@ private object Routes {
     fun folder(id: Long) = "folder/$id"
     fun folderAdd(id: Long) = "folder/$id/add"
     fun session(id: Long) = "session/$id"
+    fun deckIdeas(id: Long) = "deck/$id/ideas"
     fun deckCheck(id: Long) = "deck/$id/check"
 }
 
@@ -203,7 +205,11 @@ fun AppNav(
                     onBack = { nav.popBackStack() },
                     onOpenCard = openCard,
                     onCheck = { nav.navigate(Routes.deckCheck(deckId)) },
+                    onIdeas = { nav.navigate(Routes.deckIdeas(deckId)) },
                 )
+            }
+            composable(Routes.DECK_IDEAS, arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
+                DeckIdeasScreen(entry.arguments?.getLong("id") ?: 0L, library, onBack = { nav.popBackStack() }, openCard)
             }
             composable(Routes.DECK_CHECK, arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
                 DeckCheckScreen(

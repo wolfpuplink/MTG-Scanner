@@ -1,5 +1,8 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.delay
+import com.mtgscanner.app.data.deckGroups
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.runtime.mutableIntStateOf
@@ -263,6 +266,7 @@ fun CollectionScreen(
 @Composable
 fun DecksScreen(library: LibraryViewModel, onOpenDeck: (Long) -> Unit) {
     val decks by library.decks.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { library.updateBrackets() }
     var creating by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -316,6 +320,7 @@ fun DeckDetailScreen(
     onBack: () -> Unit,
     onOpenCard: (String) -> Unit,
     onCheck: () -> Unit,
+    onIdeas: () -> Unit,
 ) {
     val context = LocalContext.current
     val deckFlow = remember(deckId) { library.deck(deckId) }
@@ -353,33 +358,47 @@ fun DeckDetailScreen(
     ) { padding ->
         Column(Modifier.padding(padding)) {
             val format = DeckFormat.of(deck?.format)
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                FormatPicker(format, onPick = { library.setDeckFormat(deckId, it) })
-                if (format != null && !cards.isNullOrEmpty()) Button(onClick = onCheck) { Text("Check deck") }
-            }
             val list = cards
+            val columns by library.deckColumns.collectAsStateWithLifecycle()
+            val grouping by library.deckGrouping.collectAsStateWithLifecycle()
+            val header = @Composable {
+                DeckHeader(
+                    list.orEmpty(), format, deck?.bracket, columns, grouping,
+                    onFormat = { library.setDeckFormat(deckId, it) },
+                    onColumns = library::setDeckColumns,
+                    onGrouping = library::setDeckGrouping,
+                    onCheck = onCheck,
+                    onIdeas = onIdeas,
+                )
+            }
+            // Works out the bracket once the deck has stopped changing.
+            LaunchedEffect(list, format, deck?.bracket) {
+                if (format == DeckFormat.COMMANDER && deck?.bracket == null && !list.isNullOrEmpty()) {
+                    delay(2_500)
+                    library.updateBracket(deckId)
+                }
+            }
             when {
                 list == null -> Loading()
-                list.isEmpty() -> EmptyState(
-                    "This deck is empty",
-                    "On the Scan tab, choose this deck under “To” and scan your cards. Or use “Add to deck…” on any card’s page.",
-                )
-                else -> {
-                    val value = list.sumOf { (it.card.eurValue(it.foil) ?: 0.0) * it.quantity }
-                    val count = list.sumOf { it.quantity }
-                    ValuePanel(value, if (count == 1) "1 card" else "$count cards")
-                    if (format?.hasCommander == true && list.none { it.commander }) {
-                        SummaryLine("Tap a star to choose your commander.")
-                    }
-                    LazyColumn {
-                        items(list, key = { "${it.card.id} ${it.foil}" }) { item ->
+                list.isEmpty() -> {
+                    header()
+                    EmptyState(
+                        "This deck is empty",
+                        "On the Scan tab, choose this deck under “To” and scan your cards. Or use “Add to deck…” on any card’s page.",
+                    )
+                }
+                columns -> {
+                    header()
+                    DeckColumns(remember(list, grouping) { deckGroups(list, grouping) }, onOpenCard)
+                }
+                else -> LazyColumn {
+                    item { header() }
+                    deckGroups(list, grouping).forEach { (title, group) ->
+                        item(key = title) { GroupTitle(title, group) }
+                        items(group, key = { "${it.card.id} ${it.foil}" }) { item ->
                             CardRow(
                                 item.card,
-                                (if (item.commander) "Commander · " else "") + item.card.setLine(),
+                                item.card.setLine(),
                                 onClick = { onOpenCard(item.card.id) },
                                 price = item.card.eurValue(item.foil),
                                 foil = item.foil,
@@ -441,11 +460,19 @@ private fun DeckTile(deck: DeckSummary, onClick: () -> Unit) {
             "created ${dateFormat.format(Date(deck.createdAt))}",
         ).joinToString(" · "),
         deck.coverUrl, deck.coverArtist, onClick,
+        badge = deck.bracket?.takeIf { deck.format == DeckFormat.COMMANDER.key }?.let { "Bracket $it" },
     )
 }
 
 @Composable
-internal fun ArtTile(title: String, subtitle: String, artUrl: String?, artist: String?, onClick: () -> Unit) {
+internal fun ArtTile(
+    title: String,
+    subtitle: String,
+    artUrl: String?,
+    artist: String?,
+    onClick: () -> Unit,
+    badge: String? = null,
+) {
     Box(
         Modifier
             .fillMaxWidth()
@@ -473,6 +500,7 @@ internal fun ArtTile(title: String, subtitle: String, artUrl: String?, artist: S
                 color = OnInk.copy(alpha = 0.85f),
             )
         }
+        badge?.let { FoilTag(it, Modifier.align(Alignment.TopStart).padding(10.dp), large = true) }
         // Scryfall asks for the artist to be named wherever cropped art is shown.
         artist?.let {
             Text(
@@ -490,7 +518,7 @@ internal fun ArtTile(title: String, subtitle: String, artUrl: String?, artist: S
 }
 
 @Composable
-private fun FormatPicker(format: DeckFormat?, onPick: (DeckFormat?) -> Unit) {
+internal fun FormatPicker(format: DeckFormat?, onPick: (DeckFormat?) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         OutlinedButton(onClick = { open = true }) {

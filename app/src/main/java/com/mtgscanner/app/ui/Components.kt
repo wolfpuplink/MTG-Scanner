@@ -120,12 +120,14 @@ fun CardThumb(card: Card, width: Dp, foil: Boolean = false) {
 }
 
 @Composable
-fun FoilTag() {
+fun FoilTag(text: String = "Foil", modifier: Modifier = Modifier, large: Boolean = false) {
     Text(
-        "Foil",
-        style = MaterialTheme.typography.labelSmall,
+        text,
+        style = if (large) MaterialTheme.typography.labelLarge else MaterialTheme.typography.labelSmall,
         color = Ink,
-        modifier = Modifier.background(FoilBrush, RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
+        modifier = modifier
+            .background(FoilBrush, RoundedCornerShape(if (large) 8.dp else 5.dp))
+            .padding(horizontal = if (large) 10.dp else 6.dp, vertical = if (large) 4.dp else 1.dp),
     )
 }
 

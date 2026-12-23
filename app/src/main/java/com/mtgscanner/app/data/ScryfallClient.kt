@@ -148,6 +148,17 @@ class ScryfallClient {
         }
     }
 
+    /** The first page of cards matching a search, most played on EDHREC first. */
+    suspend fun mostPlayed(query: String): List<Card> {
+        val url = BASE.newBuilder()
+            .addPathSegments("cards/search")
+            .addQueryParameter("q", query)
+            .addQueryParameter("order", "edhrec")
+            .build()
+        val data = get(url)?.optJSONArray("data") ?: return emptyList()
+        return (0 until data.length()).map { parseCard(data.getJSONObject(it)) }
+    }
+
     /** Exact printing lookup by set code + collector number. */
     suspend fun bySetAndNumber(setCode: String, collectorNumber: String): Card? {
         val url = BASE.newBuilder()

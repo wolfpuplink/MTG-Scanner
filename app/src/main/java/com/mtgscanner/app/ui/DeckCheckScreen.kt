@@ -46,6 +46,7 @@ import com.mtgscanner.app.data.DeckStats
 import com.mtgscanner.app.data.SpellbookReport
 import com.mtgscanner.app.data.edhrecUrl
 import com.mtgscanner.app.data.eurValue
+import com.mtgscanner.app.data.manaSymbols
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -166,6 +167,18 @@ private fun StatsSection(check: DeckCheck) {
                 "average mana value ${String.format(Locale.UK, "%.2f", stats.averageManaValue)} · ${formatEur(value)}"
         )
         Text(stats.types.joinToString(" · ") { (type, count) -> "$type $count" })
+        val size = check.cards.sumOf { it.quantity }
+        if (size >= 40) {
+            Text("About ${String.format(Locale.UK, "%.1f", 7.0 * stats.lands / size)} lands in an opening hand of seven")
+        }
+        val symbols = manaSymbols(check.cards)
+        if (symbols.isNotEmpty()) {
+            Text("Colours in mana costs", style = MaterialTheme.typography.labelLarge)
+            ManaText(symbols.joinToString("     ") { (colour, n) -> "{$colour} $n" }, MaterialTheme.typography.bodyLarge)
+        }
+        val dearest = check.cards.sortedByDescending { it.card.eurValue(it.foil) ?: 0.0 }.take(3)
+        Text("Most valuable", style = MaterialTheme.typography.labelLarge)
+        dearest.forEach { Text("${it.card.name} · ${it.card.eurValue(it.foil)?.let(::formatEur) ?: "no price"}") }
         Text("Mana curve, lands left out", style = MaterialTheme.typography.labelLarge)
         ManaCurve(stats)
     }
