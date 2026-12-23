@@ -17,10 +17,11 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 import androidx.room.ColumnInfo
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
 /** A specific printing of a card. Also stored locally as the cache behind history, collection and decks. */
-@Entity(tableName = "cards")
+@Entity(tableName = "cards", indices = [Index("setCode")])
 data class Card(
     @PrimaryKey val id: String,
     val name: String,
@@ -126,6 +127,25 @@ class ScryfallClient {
         }
         if (found.isNotEmpty()) synchronized(recentPrintings) { recentPrintings[name] = found }
         return found
+    }
+
+    /** Every paper card in a set, all versions included. Empty if Scryfall doesn't know the set. */
+    suspend fun setCards(setCode: String): List<Printing> {
+        val found = mutableListOf<Printing>()
+        var page = 1
+        while (true) {
+            val url = BASE.newBuilder()
+                .addPathSegments("cards/search")
+                .addQueryParameter("q", "e:${setCode.lowercase()} game:paper")
+                .addQueryParameter("unique", "prints")
+                .addQueryParameter("order", "set")
+                .addQueryParameter("page", "${page++}")
+                .build()
+            val result = get(url) ?: return found
+            val data = result.getJSONArray("data")
+            (0 until data.length()).mapTo(found) { parsePrinting(data.getJSONObject(it)) }
+            if (!result.optBoolean("has_more")) return found
+        }
     }
 
     /** Exact printing lookup by set code + collector number. */

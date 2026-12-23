@@ -1,5 +1,6 @@
 package com.mtgscanner.app.ui
 
+import com.mtgscanner.app.AddTarget
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
@@ -79,6 +80,7 @@ fun CardDetailScreen(
     library: LibraryViewModel,
     onBack: () -> Unit,
     onOpenDeck: (Long) -> Unit,
+    onOpenFolder: (Long) -> Unit,
     /** Shows another version of the card in place of this one. */
     onShowVersion: (String) -> Unit,
 ) {
@@ -87,9 +89,13 @@ fun CardDetailScreen(
     val ownedFlow = remember(cardId) { library.owned(cardId) }
     val inDecksFlow = remember(cardId) { library.decksForCard(cardId) }
 
+    val inFoldersFlow = remember(cardId) { library.foldersForCard(cardId) }
+
     val card by cardFlow.collectAsStateWithLifecycle(initialValue = null)
     val owned by ownedFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     val inDecks by inDecksFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val inFolders by inFoldersFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val allFolders by library.folders.collectAsStateWithLifecycle()
     val cardmarketId = card?.cardmarketId
     val guideFlow = remember(cardmarketId) { cardmarketId?.let(library::price) ?: flowOf(null) }
     val guide by guideFlow.collectAsStateWithLifecycle(initialValue = null)
@@ -97,6 +103,7 @@ fun CardDetailScreen(
 
     var refreshing by remember { mutableStateOf(false) }
     var showAddToDeck by remember { mutableStateOf(false) }
+    var showAddToFolder by remember { mutableStateOf(false) }
     var choosingVersion by remember { mutableStateOf(false) }
     var moving by remember { mutableStateOf<Pair<Printing, List<Copy>>?>(null) }
     val scope = rememberCoroutineScope()
@@ -170,6 +177,14 @@ fun CardDetailScreen(
                             onChange = { library.changeCollection(cardId, o.foil, it) },
                         )
                     }
+                    inFolders.forEach { f ->
+                        CopiesRow(
+                            "in ${f.name}", f.foil, f.quantity, c.foilOnly,
+                            onFoil = { library.setFoil(Place.InFolder(f.folderId), cardId, it) },
+                            onChange = { library.changeFolder(f.folderId, cardId, f.foil, it) },
+                            onOpen = { onOpenFolder(f.folderId) },
+                        )
+                    }
                     inDecks.forEach { d ->
                         CopiesRow(
                             d.name, d.foil, d.quantity, c.foilOnly,
@@ -186,6 +201,9 @@ fun CardDetailScreen(
                         )
                     }
 
+                    OutlinedButton(onClick = { showAddToFolder = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Add to folder…")
+                    }
                     OutlinedButton(onClick = { showAddToDeck = true }, modifier = Modifier.fillMaxWidth()) {
                         Text("Add to deck…")
                     }
@@ -254,6 +272,23 @@ fun CardDetailScreen(
         )
     }
 
+    if (showAddToFolder) {
+        // Files a copy that's already owned if there is one, foil only when that's all there is.
+        val foil = card?.foilOnly == true || (owned.isNotEmpty() && owned.all { it.foil })
+        fun done() {
+            showAddToFolder = false
+            Toast.makeText(context, "Added to folder", Toast.LENGTH_SHORT).show()
+        }
+        DestinationDialog(
+            title = "Add to folder",
+            collection = false,
+            folders = allFolders.orEmpty(),
+            decks = null,
+            onPick = { (it as? AddTarget.InFolder)?.let { f -> library.changeFolder(f.id, cardId, foil, 1) }; done() },
+            onNewFolder = { library.addToNewFolder(it, cardId, foil); done() },
+            onDismiss = { showAddToFolder = false },
+        )
+    }
     if (showAddToDeck) {
         AddToDeckDialog(
             decks = allDecks.orEmpty(),

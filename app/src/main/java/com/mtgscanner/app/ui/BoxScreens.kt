@@ -96,7 +96,7 @@ fun BoxesScreen(vm: BoxesViewModel, onNewBox: () -> Unit, onOpenBox: (Long) -> U
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = onNewBox,
-                icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                icon = { Icon(Icons.Filled.Add, contentDescription = "Open a box") },
                 text = { Text("Open a box") },
             )
         },
@@ -466,7 +466,7 @@ fun PackDetailScreen(
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = onScan,
-                icon = { Icon(Icons.Filled.CameraAlt, contentDescription = null) },
+                icon = { Icon(Icons.Filled.CameraAlt, contentDescription = "Scan cards") },
                 text = { Text("Scan cards") },
             )
         },

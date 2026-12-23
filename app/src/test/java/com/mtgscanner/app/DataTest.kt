@@ -211,6 +211,9 @@ class DataTest {
                 "CREATE INDEX index_deck_cards_cardId ON deck_cards (cardId)",
                 "INSERT INTO collection VALUES ('a', 3), ('b', 2)",
                 "INSERT INTO deck_cards VALUES (7, 'b', 1, 1)",
+                "DROP INDEX index_cards_setCode",
+                "DROP TABLE folders", "DROP TABLE folder_cards", "DROP TABLE card_sets",
+                "DROP TABLE sessions", "DROP TABLE session_cards",
                 "PRAGMA user_version = 3",
             ).forEach(db::execSQL)
         }

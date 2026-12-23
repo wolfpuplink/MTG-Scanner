@@ -8,11 +8,14 @@ Android app that photographs a Magic: The Gathering card, reads it on-device wit
 - **Pack scanning** — open a folder, tap *Scan cards* and show each card to the camera. Cards are filed as they are recognised, with a running value, a Foil switch, Undo and *Next pack*. They join your collection too.
 - **Cardmarket prices** — trend, lowest and 30-day average, normal and foil.
 - **Scan** — hold the card in the frame and it is recognised automatically (Auto scan), or turn Auto scan off and tap the shutter. Torch toggle and manual name search included.
-- **Add to** — choose your collection or a deck on the Scan screen and every scan goes straight there while the camera stays open, with Undo.
+- **Scan sessions** — cards you scan are kept together as a session. Tap *Review* on the Scan screen, or open it later from History, and move all of it, or the cards you tick, to your collection, a folder or a deck. A session ends when you've moved all of it, tap *End session*, or leave a gap of three hours.
+- **To** — choose your collection, a folder or a deck on the Scan screen and every scan goes straight there while the camera stays open, with Undo. *Just look up* opens the card's page instead.
 - **Valuable card sound** — in Settings (the gear on the Scan screen), pick an amount and any notification sound on your phone. It plays when a scanned card is worth that much or more.
 - **History** — every scan or search, newest first; one tap adds a card to your collection.
 - **Versions and foils** — *Version* on the scan message, or *Change version* on a card's page, lists every printing with its picture and price. *Foil* marks a copy as foil, in your collection, decks and packs, and values it at the foil price.
 - **Collection** — quantities, total card count and approximate value (Cardmarket), name filter, export as CSV.
+- **Set completion** — how much of each set you own, which cards are missing and roughly what they'd cost, counting each card once or every version. Card lists are downloaded once per set, then work offline.
+- **Folders** — sort your collection into binders or boxes. A copy is in one folder at a time and still counts in the collection.
 - **Decks** — create, rename and delete decks; add cards from any card page; export the decklist in the `4 Lightning Bolt (M10) 146` format that Moxfield, Archidekt and MTG Arena import.
 - **Deck formats and commanders** — choose a format, then star your commander, or two that can pair (partners, backgrounds, Doctor's companions). *Check deck* reports legality, stats and, for Commander, the bracket, Game Changers and combos.
 - **Card page** — image (tap to flip double-faced cards), rules text, set, rarity, Cardmarket and USD prices with a refresh button, and your copies in the collection and each deck.
@@ -39,7 +42,7 @@ Requires Android 8.0 (API 26)+.
 ## Notes
 
 - Prices come from Cardmarket's public [daily price guide](https://www.cardmarket.com/en/Magic/Data/Price-Guide), matched by Cardmarket product id. The app refreshes it once a day on Wi-Fi, or whenever you tap refresh on the Boxes tab. Until the first download, or for a card the guide lacks, it shows the Cardmarket price that Scryfall republishes. Cardmarket prices are in euros.
-- The Collection tab doesn't record foils, so it values cards at the non-foil price; pack folders do.
+- Set completion counts the collection, not decks. When you move a session to a deck you can choose to count its cards in the collection too.
 - Pack counts come from [MTGJSON's sealed product data](https://github.com/mtgjson/mtg-sealed-content) (MIT). When new sets come out, run `tools/build_box_catalog.py` to refresh the list.
 - Every push to `main` publishes a release. Releases are signed with the `SIGNING_KEY` Actions secret, a base64 PKCS12 file. Keep a backup: phones refuse updates signed with any other key.
 - The bracket is the lowest whose card limits the deck fits under the [official rules of 14 December 2026](https://magic.wizards.com/en/news/announcements/commander-brackets-beta-update-december-14-2026). Game Changers and bans come from Scryfall and stay current; if Wizards changes the limits or the fast-mana category, update `CommanderBracket.kt`.

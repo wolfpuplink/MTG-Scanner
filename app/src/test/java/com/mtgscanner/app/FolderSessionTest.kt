@@ -1,0 +1,172 @@
+package com.mtgscanner.app
+
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.mtgscanner.app.data.Card
+import com.mtgscanner.app.data.Place
+import com.mtgscanner.app.data.Repository
+import com.mtgscanner.app.data.ScryfallClient
+import com.mtgscanner.app.data.costToFinish
+import com.mtgscanner.app.data.db.CardSet
+import com.mtgscanner.app.data.db.Filing
+import com.mtgscanner.app.data.db.MtgDatabase
+import com.mtgscanner.app.data.db.SetProgress
+import com.mtgscanner.app.data.needsDownload
+import com.mtgscanner.app.data.parseCard
+import com.mtgscanner.app.data.setSlots
+import com.mtgscanner.app.ui.percent
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.time.LocalDate
+import java.time.ZoneOffset
+
+/** Folders, scan sessions and set completion. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = android.app.Application::class)
+class FolderSessionTest {
+
+    private lateinit var db: MtgDatabase
+    private lateinit var repo: Repository
+    private val bear = card("bear", "Bear", "1", "2.00")
+    private val bearAlt = card("bear-alt", "Bear", "300", "9.00")
+    private val elf = card("elf", "Elf", "2", "0.50")
+    private val ox = card("ox", "Ox", "10", "3.00")
+
+    @Before fun open() = runBlocking {
+        db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), MtgDatabase::class.java)
+            .allowMainThreadQueries().build()
+        repo = Repository(db, ScryfallClient())
+        db.dao().upsertCards(listOf(bear, bearAlt, elf, ox))
+    }
+
+    @After fun close() = db.close()
+
+    private fun card(id: String, name: String, number: String, eur: String): Card = parseCard(
+        JSONObject().put("id", id).put("name", name).put("set", "tst").put("set_name", "Test")
+            .put("collector_number", number).put("rarity", "rare").put("prices", JSONObject().put("eur", eur))
+    )
+
+    private suspend fun owned(id: String) = repo.observeOwned(id).first().associate { it.foil to it.quantity }
+    private suspend fun folder(id: Long) = repo.observeFolderCards(id).first().map { Triple(it.card.id, it.foil, it.quantity) }
+    private suspend fun deck(id: Long) = repo.observeDeckCards(id).first().map { it.card.id to it.quantity }
+
+    @Test fun `folders hold copies from the collection`() = runBlocking {
+        val a = repo.createFolder("Trades")
+        val b = repo.createFolder("Binder")
+        repo.changeCollection("bear", false, 3)
+        repo.changeFolder(a, "bear", false, 1)
+        repo.changeFolder(b, "bear", false, 1)
+        assertEquals("filing uses copies already owned", mapOf(false to 3), owned("bear"))
+        assertEquals(listOf(1), repo.outsideFolders.first().map { it.quantity })
+
+        repo.addToFolder(a, repo.outsideFolders.first())
+        assertEquals(emptyList<Any>(), repo.outsideFolders.first())
+        repo.changeFolder(a, "bear", false, 1)
+        assertEquals("one more than owned is a new copy", mapOf(false to 4), owned("bear"))
+        assertEquals(listOf("Binder" to 1, "Trades" to 3), repo.folders.first().map { it.name to it.cardCount })
+        assertEquals(6.0, repo.folders.first().last().value, 0.001)
+
+        repo.changeCollection("bear", false, -3)
+        assertEquals("folders never hold more than is owned", 1, folder(a).sumOf { it.third } + folder(b).sumOf { it.third })
+        repo.deleteFolder(a)
+        repo.deleteFolder(b)
+        assertEquals("cards outlive their folder", mapOf(false to 1), owned("bear"))
+    }
+
+    @Test fun `corrected cards stay in their folder`() = runBlocking {
+        val a = repo.createFolder("Binder")
+        repo.changeFolder(a, "bear", false, 1)
+        assertEquals(listOf(Place.InFolder(a)), repo.copies("bear").map { it.place })
+        repo.replaceCopy(Place.InFolder(a), "bear", false, "bear", true)
+        repo.replaceCopy(Place.Collection, "bear", true, "bear-alt", true)
+        assertEquals(listOf(Triple("bear-alt", true, 1)), folder(a))
+        assertEquals(mapOf(true to 1) to emptyMap<Boolean, Int>(), owned("bear-alt") to owned("bear"))
+    }
+
+    @Test fun `a session moves in one go`() = runBlocking {
+        val ids = listOf(bear, bear, elf).map { repo.addToSession(it, Filing()) }
+        val summary = repo.sessions.first().single()
+        assertEquals(listOf(3, 3), listOf(summary.cardCount, summary.unfiled))
+        assertEquals(4.5, summary.value, 0.001)
+        assertTrue(summary.isOpen())
+        assertFalse(summary.isOpen(summary.lastScanAt + 4 * 3_600_000))
+        assertEquals("unsorted scans aren't owned yet", emptyMap<Boolean, Int>(), owned("bear"))
+
+        val folder = repo.createFolder("Binder")
+        val deck = repo.createDeck("Elves")
+        repo.moveSessionCards(ids, Filing(owned = true, folderId = folder))
+        assertEquals(listOf(Triple("bear", false, 2), Triple("elf", false, 1)), folder(folder))
+        assertEquals(mapOf(false to 2), owned("bear"))
+
+        repo.moveSessionCards(ids, Filing(owned = true, deckId = deck))
+        assertEquals(emptyList<Any>(), folder(folder))
+        assertEquals(listOf("bear" to 2, "elf" to 1), deck(deck))
+        assertEquals(mapOf(false to 2), owned("bear"))
+
+        repo.moveSessionCards(ids.take(1), Filing(owned = true))
+        assertEquals(listOf("bear" to 1, "elf" to 1), deck(deck))
+        repo.moveSessionCards(ids.drop(1), Filing(deckId = deck))
+        assertEquals(mapOf(false to 1) to emptyMap<Boolean, Int>(), owned("bear") to owned("elf"))
+
+        repo.removeFromSession(ids[2])
+        assertEquals(listOf("bear" to 1), deck(deck))
+        assertEquals(0, repo.sessions.first().single().unfiled)
+
+        repo.finishSession(summary.session.id)
+        repo.addToSession(ox, Filing())
+        assertEquals(listOf(1, 2), repo.sessions.first().map { it.cardCount })
+        repo.deleteDeck(deck)
+        assertEquals("its cards need a home again", listOf(1, 1), repo.sessions.first().map { it.unfiled })
+    }
+
+    @Test fun `a session follows later changes`() = runBlocking {
+        val id = repo.addToSession(bear, Filing(owned = true))
+        repo.replaceCopy(Place.Collection, "bear", false, "bear", true)
+        val mine = repo.createFolder("Mine")
+        repo.changeFolder(mine, "bear", true, 1)
+        val other = repo.createFolder("Other")
+        repo.moveSessionCards(listOf(id), Filing(owned = true, folderId = other))
+        assertEquals("one foil copy, in one folder", mapOf(true to 1), owned("bear"))
+        assertEquals(emptyList<Any>() to listOf(Triple("bear", true, 1)), folder(mine) to folder(other))
+
+        repo.replaceCopy(Place.InSession(id), "bear", true, "bear-alt", false)
+        assertEquals(listOf(Triple("bear-alt", false, 1)), folder(other))
+        assertEquals("bear-alt", repo.observeSessionCards(repo.sessions.first().single().session.id).first().single().card.id)
+    }
+
+    @Test fun `set completion`() = runBlocking {
+        repo.changeCollection("bear-alt", true, 2)
+        db.dao().upsertSet(CardSet("TST", "2024-02-09", cards = 3, versions = 4, fetchedAt = 1))
+        val set = repo.sets.first().single()
+        assertEquals(listOf(1, 3), listOf(set.ownedCards, set.totalCards))
+
+        val cards = repo.observeSetCards("TST").first()
+        val byName = setSlots(cards, everyVersion = false)
+        assertEquals(listOf("bear-alt" to 2, "elf" to 0, "ox" to 0), byName.map { it.card.id to it.quantity })
+        assertEquals(3.5, costToFinish(cards, everyVersion = false), 0.001)
+        assertEquals(listOf("bear", "elf", "ox", "bear-alt"), setSlots(cards, everyVersion = true).map { it.card.id })
+        assertEquals(5.5, costToFinish(cards, everyVersion = true), 0.001)
+        assertEquals(listOf("0%", "<1%", "99%", "100%"), listOf(percent(0, 9), percent(1, 300), percent(299, 300), percent(3, 3)))
+    }
+
+    @Test fun `new sets are checked again until they settle`() {
+        val now = LocalDate.of(2026, 12, 23).atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
+        fun due(released: String, daysAgo: Long?) = SetProgress(
+            "TST", "Test", 1, 0.0, released, 3, daysAgo?.let { now - it * 86_400_000 },
+        ).needsDownload(now)
+        assertTrue(due("2026-12-01", null))
+        assertFalse(due("2026-12-01", 1))
+        assertTrue(due("2026-12-01", 5))
+        assertFalse(due("2020-01-01", 400))
+    }
+}

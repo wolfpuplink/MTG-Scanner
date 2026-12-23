@@ -162,7 +162,7 @@ class VersionTest {
                     Column {
                         Column(Modifier.padding(16.dp)) {
                             AddedBanner(
-                                UiState.Added(versions[1].card, Place.InDeck(1), "Elves", 1, foil = true, sure = false),
+                                UiState.Added(versions[1].card, Place.InDeck(1), "Elves", "1 in deck", foil = true, sure = false),
                                 onFoil = { tapped += "foil $it" }, onVersion = { tapped += "version" }, onUndo = {}, onView = {},
                             )
                         }

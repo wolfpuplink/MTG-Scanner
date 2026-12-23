@@ -1,5 +1,12 @@
 package com.mtgscanner.app
 
+import com.mtgscanner.app.data.db.Filing
+import com.mtgscanner.app.data.db.FolderSummary
+import com.mtgscanner.app.data.db.SessionCardItem
+import com.mtgscanner.app.data.db.SessionSummary
+import com.mtgscanner.app.data.db.SetProgress
+import com.mtgscanner.app.data.needsDownload
+import kotlinx.coroutines.flow.first
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -65,6 +72,60 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         val id = repo.createDeck(name)
         repo.changeDeck(id, cardId, foil, quantity)
     }
+
+    // Folders
+    val folders: StateFlow<List<FolderSummary>?> =
+        repo.folders.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    val outsideFolders = repo.outsideFolders
+    fun folder(id: Long) = repo.observeFolder(id)
+    fun folderCards(id: Long) = repo.observeFolderCards(id)
+    fun foldersForCard(cardId: String) = repo.observeFoldersForCard(cardId)
+    fun changeFolder(folderId: Long, cardId: String, foil: Boolean, delta: Int) =
+        launch { repo.changeFolder(folderId, cardId, foil, delta) }
+    fun addToFolder(folderId: Long, cards: List<CardWithQuantity>) = launch { repo.addToFolder(folderId, cards) }
+    fun addToNewFolder(name: String, cardId: String, foil: Boolean) =
+        launch { repo.changeFolder(repo.createFolder(name), cardId, foil, 1) }
+    fun createFolder(name: String, onCreated: (Long) -> Unit) {
+        viewModelScope.launch { onCreated(repo.createFolder(name)) }
+    }
+    fun renameFolder(id: Long, name: String) = launch { if (name.isNotBlank()) repo.renameFolder(id, name) }
+    fun deleteFolder(id: Long) = launch { repo.deleteFolder(id) }
+
+    // Sets
+    val sets: StateFlow<List<SetProgress>?> =
+        repo.sets.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    fun set(code: String) = repo.observeSet(code)
+    suspend fun hasSet(code: String) = repo.observeSet(code).first() != null
+    fun setCards(code: String) = repo.observeSetCards(code)
+
+    /** Downloads one set's card list. Returns false if it couldn't. */
+    suspend fun downloadSet(code: String): Boolean =
+        try { repo.downloadSet(code) } catch (e: IOException) { false }
+
+    /** Downloads the lists that are missing or out of date. Returns false if any couldn't be. */
+    suspend fun downloadSets(): Boolean {
+        var ok = true
+        repo.sets.first().filter { it.needsDownload() }.forEach { if (!downloadSet(it.code)) ok = false }
+        return ok
+    }
+
+    // Scan sessions
+    val sessions: StateFlow<List<SessionSummary>?> =
+        repo.sessions.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    fun sessionCards(id: Long) = repo.observeSessionCards(id)
+    fun setSessionFoil(card: SessionCardItem, foil: Boolean) =
+        launch { repo.replaceCopy(Place.InSession(card.sessionCardId), card.card.id, card.foil, card.card.id, foil) }
+    fun removeFromSession(ids: Collection<Long>) = launch { ids.forEach { repo.removeFromSession(it) } }
+    fun finishSession(id: Long) = launch { repo.finishSession(id) }
+    fun deleteSession(id: Long) = launch { repo.deleteSession(id) }
+
+    /** Moves cards and, once a whole session has been dealt with, ends it. */
+    fun moveSession(sessionId: Long, ids: Collection<Long>, to: Filing, whole: Boolean) = launch {
+        repo.moveSessionCards(ids, to)
+        if (whole) repo.finishSession(sessionId)
+    }
+    suspend fun newDeck(name: String): Long = repo.createDeck(name)
+    suspend fun newFolder(name: String): Long = repo.createFolder(name)
 
     fun createDeck(name: String, onCreated: (Long) -> Unit) {
         viewModelScope.launch { onCreated(repo.createDeck(name)) }

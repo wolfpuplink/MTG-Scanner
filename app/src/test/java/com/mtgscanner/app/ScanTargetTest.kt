@@ -91,9 +91,9 @@ class ScanTargetTest {
         waitForTarget(elves)
 
         val first = scan(card("Llanowar Elves")) as UiState.Added
-        assertEquals("Elves" to 1, first.deckName to first.count)
+        assertEquals("Elves" to "1 in deck", first.into to first.tally)
         val second = scan(card("Llanowar Elves")) as UiState.Added
-        assertEquals(2, second.count)
+        assertEquals("2 in deck", second.tally)
         assertEquals(listOf("Llanowar Elves" to 2), deckCards(id))
         assertEquals("a deck scan leaves the collection alone", 0, owned("Llanowar Elves"))
 
@@ -108,6 +108,9 @@ class ScanTargetTest {
         runBlocking { repo.renameDeck(id, "New") }
         waitForTarget(AddTarget.InDeck(id, "New"))
         runBlocking { repo.deleteDeck(id) }
+        waitForTarget(AddTarget.Session)
+        assertTrue(scan(card("Bear")) is UiState.Added)
+        vm.setAddTarget(AddTarget.None)
         waitForTarget(AddTarget.None)
         assertTrue(scan(card("Bear")) is UiState.Result)
     }
@@ -159,14 +162,14 @@ class ScanTargetTest {
                     if (settings) SettingsScreen(app.valueAlert, onBack = {})
                     else Box(Modifier.background(Color.Black).padding(16.dp)) {
                         ScanControls(
-                            autoScan = true, onAutoScan = {}, target = target, decks = decks,
-                            onPickTarget = vm::setAddTarget, onNewDeck = {}, onOpenSettings = { settings = true },
+                            autoScan = true, onAutoScan = {}, target = target, decks = decks, folders = emptyList(),
+                            onPickTarget = vm::setAddTarget, onNewDeck = {}, onNewFolder = {}, onOpenSettings = { settings = true },
                         )
                     }
                 }
             }
         }
-        compose.onNodeWithText("Add to…").performClick()
+        compose.onNodeWithText("To: Session").performClick()
         compose.waitUntilAtLeastOneExists(hasText("New deck…"), 10_000)
         compose.onNodeWithText("Atraxa, Praetors' Voice superfriends").performClick()
         compose.waitUntilAtLeastOneExists(hasText("To: Atraxa, Praetors' Voice superfriends"), 10_000)
