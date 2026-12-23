@@ -192,12 +192,50 @@ class DataTest {
         upgraded.close()
     }
 
+    /** Takes out what version 8 added to cards. This SQLite can't drop a column, so the table is rebuilt. */
+    private fun removeCardTags(db: SQLiteDatabase) {
+        val create = db.rawQuery("SELECT sql FROM sqlite_master WHERE name = 'cards'", null).use { it.moveToFirst(); it.getString(0) }
+        assertTrue(create.contains("`oracleId` TEXT, "))
+        db.execSQL("ALTER TABLE cards RENAME TO cards_new")
+        db.execSQL(create.replace("`oracleId` TEXT, ", ""))
+        val columns = db.rawQuery("SELECT * FROM cards LIMIT 0", null).use { it.columnNames.joinToString() }
+        db.execSQL("INSERT INTO cards SELECT $columns FROM cards_new")
+        db.execSQL("DROP TABLE cards_new")
+        db.execSQL("CREATE INDEX index_cards_setCode ON cards (setCode)")
+        db.execSQL("DROP TABLE card_tags")
+    }
+
+    @Test fun `version 7 decks and cards survive gaining tags`() = runBlocking {
+        val now = MtgDatabase.create(context)
+        val old = Repository(now, ScryfallClient())
+        old.recordScan(card("a", cardmarketId = 1))
+        now.close()
+        SQLiteDatabase.openDatabase(context.getDatabasePath(MtgDatabase.NAME).path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            removeCardTags(db)
+            listOf(
+                "DROP TABLE decks",
+                """CREATE TABLE decks (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL,
+                   createdAt INTEGER NOT NULL, format TEXT, bracket INTEGER, bracketAt INTEGER)""",
+                "INSERT INTO decks VALUES (1, 'Elves', 5, 'commander', 3, 9)",
+                "INSERT INTO collection VALUES ('a', 0, 2)",
+                "PRAGMA user_version = 7",
+            ).forEach(db::execSQL)
+        }
+        val upgraded = MtgDatabase.create(context)
+        val deck = upgraded.dao().observeDecks().first().single()
+        assertEquals(listOf("Elves", "commander", 3, emptyList<String>()), listOf(deck.name, deck.format, deck.bracket, deck.tags))
+        assertEquals(2, upgraded.dao().observeCollection().first().single().quantity)
+        assertEquals(listOf("a"), upgraded.dao().cardsWithoutOracleId())
+        upgraded.close()
+    }
+
     @Test fun `version 5 decks join the collection without counting twice`() = runBlocking {
         val now = MtgDatabase.create(context)
         val old = Repository(now, ScryfallClient())
         listOf("a", "b", "c").forEach { old.recordScan(card(it, cardmarketId = 1)) }
         now.close()
         SQLiteDatabase.openDatabase(context.getDatabasePath(MtgDatabase.NAME).path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            removeCardTags(db)
             listOf(
                 "INSERT INTO collection VALUES ('a', 0, 1), ('b', 0, 5)",
                 "INSERT INTO deck_cards VALUES (1, 'a', 0, 2, 0), (2, 'a', 0, 1, 0), (1, 'b', 0, 2, 0), (1, 'c', 1, 1, 1)",
@@ -227,6 +265,7 @@ class DataTest {
         old.setFoil(old.addToPack(pack, old.observeCard("a").first()!!), true)
         now.close()
         SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            removeCardTags(db)
             listOf(
                 "DROP TABLE collection", "DROP TABLE deck_cards",
                 "CREATE TABLE collection (cardId TEXT NOT NULL, quantity INTEGER NOT NULL, PRIMARY KEY(cardId))",

@@ -1,5 +1,11 @@
 package com.mtgscanner.app
 
+import com.mtgscanner.app.data.CardFilter
+import com.mtgscanner.app.data.CardTag
+import com.mtgscanner.app.data.cardTags
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import com.mtgscanner.app.data.DeckIdeas
 import android.content.Context
 import com.mtgscanner.app.data.Card
@@ -43,6 +49,24 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         repo.collection.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val decks: StateFlow<List<DeckSummary>?> =
         repo.decks.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    // Tags
+    private val tagUpdater = (app as MtgApp).tagUpdater
+    val tagStatus = tagUpdater.status
+    fun updateTags() = tagUpdater.update()
+
+    /** What each card in the collection does, by card id. */
+    val cardTags: StateFlow<Map<String, List<CardTag>>> =
+        combine(repo.collection, repo.storedTags) { cards, stored ->
+            cards.map { it.card }.distinctBy { it.id }.associate { it.id to cardTags(it, stored[it.id]) }
+        }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+    fun tagsFor(cardId: String) = repo.observeTags(cardId)
+    fun setDeckTags(id: Long, tags: List<String>) = launch { repo.setDeckTags(id, tags) }
+
+    /** Kept while the app runs, so opening a card doesn't reset it. */
+    private val _filter = MutableStateFlow(CardFilter())
+    val filter = _filter.asStateFlow()
+    fun setFilter(filter: CardFilter) { _filter.value = filter }
 
     fun card(id: String) = repo.observeCard(id)
     fun owned(cardId: String) = repo.observeOwned(cardId)

@@ -1,5 +1,6 @@
 package com.mtgscanner.app.data
 
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
@@ -53,6 +54,8 @@ data class Card(
     /** "format:legality" pairs. Null on cards saved before the app tracked formats. */
     val legalities: String? = null,
     @ColumnInfo(defaultValue = "0") val gameChanger: Boolean = false,
+    /** Shared by every version of a card. Null on cards saved before the app tracked tags. */
+    val oracleId: String? = null,
 )
 
 /** Smaller image for lists. Scryfall image URLs differ only by the size folder. */
@@ -185,6 +188,19 @@ class ScryfallClient {
         (0 until (data?.length() ?: 0)).map { parseCard(data!!.getJSONObject(it)) }
     }
 
+    /** Downloads the community's tags for every card, as gzipped JSON lines. */
+    suspend fun downloadTags(target: File) {
+        val url = BASE.newBuilder().addPathSegments("bulk-data/oracle-tags").build()
+        val file = get(url)?.str("jsonl_download_uri") ?: throw IOException("Scryfall has no tag file")
+        withContext(Dispatchers.IO) {
+            http.newCall(Request.Builder().url(file).build()).execute().use { response ->
+                if (!response.isSuccessful) throw IOException("Scryfall returned HTTP ${response.code}")
+                val body = response.body ?: throw IOException("Scryfall sent an empty file")
+                target.outputStream().use { body.byteStream().copyTo(it) }
+            }
+        }
+    }
+
     private suspend fun get(url: HttpUrl): JSONObject? = fetch(Request.Builder().url(url).build())
 
     /** Returns parsed JSON, or null if not found or a bad query. Throws on network errors, 5xx and when rate limited. */
@@ -265,5 +281,6 @@ internal fun parseCard(o: JSONObject): Card {
         colorIdentity = o.optJSONArray("color_identity")?.let { a -> (0 until a.length()).joinToString("") { a.getString(it) } },
         legalities = o.optJSONObject("legalities")?.let { l -> l.keys().asSequence().joinToString(",") { "$it:${l.getString(it)}" } },
         gameChanger = o.optBoolean("game_changer"),
+        oracleId = field("oracle_id", "\n")?.substringBefore("\n"),
     )
 }

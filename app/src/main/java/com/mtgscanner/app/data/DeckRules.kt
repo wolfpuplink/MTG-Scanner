@@ -120,7 +120,7 @@ data class DeckStats(
     val types: List<Pair<String, Int>>,
 )
 
-private val TYPES = listOf("Creature", "Planeswalker", "Battle", "Instant", "Sorcery", "Artifact", "Enchantment", "Land")
+internal val TYPES = listOf("Creature", "Planeswalker", "Battle", "Instant", "Sorcery", "Artifact", "Enchantment", "Land")
 
 /** The first type that fits, so each card counts once. A front-face land is always a land. */
 val Card.mainType: String
@@ -150,6 +150,12 @@ fun manaSymbols(cards: List<DeckCardItem>): List<Pair<Char, Int>> = "WUBRG".map 
         Regex("\\{[^}]*$colour[^}]*\\}").findAll(item.card.manaCost.orEmpty()).count() * item.quantity
     }
 }.filter { it.second > 0 }
+
+/** The commander's colours, or failing that every colour in the deck, in WUBRG order. */
+fun deckColours(cards: List<DeckCardItem>): String {
+    val identity = cards.filter { it.commander }.ifEmpty { cards }.flatMap { it.card.colorIdentity.orEmpty().toList() }.toSet()
+    return "WUBRG".filter { it in identity }
+}
 
 fun deckStats(cards: List<DeckCardItem>): DeckStats {
     val spells = cards.filter { it.card.mainType != "Land" }

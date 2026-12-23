@@ -13,6 +13,7 @@ class MtgApp : Application(), ImageLoaderFactory {
     val repository by lazy { Repository(MtgDatabase.create(this), scryfall) }
     val valueAlert by lazy { ValueAlert(this) }
     val updater by lazy { Updater(this) }
+    val tagUpdater by lazy { TagUpdater(this, repository) }
     val priceUpdater by lazy { PriceUpdater(this, repository) }
 
     /**

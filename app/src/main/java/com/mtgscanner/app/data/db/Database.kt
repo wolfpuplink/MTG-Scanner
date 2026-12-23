@@ -51,7 +51,13 @@ data class Deck(
     /** Estimated Commander bracket. Null when it hasn't been worked out since the deck last changed. */
     val bracket: Int? = null,
     val bracketAt: Long? = null,
+    /** What the deck is about, in its owner's words. */
+    @ColumnInfo(defaultValue = "") val tags: List<String> = emptyList(),
 )
+
+/** What a card does, as comma-separated [com.mtgscanner.app.data.CardTag] names. */
+@Entity(tableName = "card_tags")
+data class CardTags(@PrimaryKey val oracleId: String, val tags: String)
 
 @Entity(tableName = "deck_cards", primaryKeys = ["deckId", "cardId", "foil"], indices = [Index("cardId")])
 data class DeckCard(
@@ -251,6 +257,8 @@ data class DeckCardItem(
     val commander: Boolean,
 )
 
+data class StoredTags(val cardId: String, val tags: String)
+
 data class DeckSummary(
     val id: Long,
     val name: String,
@@ -258,6 +266,7 @@ data class DeckSummary(
     val format: String?,
     val bracket: Int?,
     val bracketAt: Long?,
+    val tags: List<String>,
     val cardCount: Int,
     /** Pictures of the commander, or of the dearest card when there's none. One per line, as cards store them. */
     val coverImages: String?,
@@ -560,7 +569,7 @@ interface MtgDao {
 
     // Decks
     @Query(
-        """SELECT d.id, d.name, d.createdAt, d.format, d.bracket, d.bracketAt, COALESCE(SUM(dc.quantity), 0) AS cardCount,
+        """SELECT d.id, d.name, d.createdAt, d.format, d.bracket, d.bracketAt, d.tags, COALESCE(SUM(dc.quantity), 0) AS cardCount,
            cover.imageUrls AS coverImages, cover.artist AS coverArtist
            FROM decks d LEFT JOIN deck_cards dc ON dc.deckId = d.id
            LEFT JOIN cards cover ON cover.id = (
@@ -596,6 +605,27 @@ interface MtgDao {
 
     @Query("UPDATE decks SET bracket = :bracket, bracketAt = :at WHERE id = :id")
     suspend fun setBracket(id: Long, bracket: Int?, at: Long?)
+
+    @Query("UPDATE decks SET tags = :tags WHERE id = :id") suspend fun setDeckTags(id: Long, tags: List<String>)
+
+    // Card tags
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertTags(tags: List<CardTags>)
+    @Query("DELETE FROM card_tags") suspend fun clearTags()
+
+    @Query(
+        """SELECT c.id AS cardId, t.tags FROM cards c JOIN card_tags t ON t.oracleId = c.oracleId
+           WHERE c.id IN (SELECT cardId FROM collection UNION SELECT cardId FROM deck_cards)"""
+    )
+    fun observeTags(): Flow<List<StoredTags>>
+
+    @Query("SELECT t.tags FROM cards c JOIN card_tags t ON t.oracleId = c.oracleId WHERE c.id = :cardId")
+    fun observeTags(cardId: String): Flow<String?>
+
+    @Query(
+        """SELECT id FROM cards WHERE oracleId IS NULL AND
+           id IN (SELECT cardId FROM collection UNION SELECT cardId FROM deck_cards)"""
+    )
+    suspend fun cardsWithoutOracleId(): List<String>
 
     @Query("SELECT * FROM deck_cards") suspend fun getAllDeckCards(): List<DeckCard>
 
@@ -635,8 +665,9 @@ class Converters {
         Card::class, HistoryEntry::class, CollectionEntry::class, Deck::class, DeckCard::class,
         BoosterBox::class, Pack::class, PackCard::class, CardmarketPrice::class,
         Folder::class, FolderCard::class, CardSet::class, ScanSession::class, SessionCard::class,
+        CardTags::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = false,
 )
 @TypeConverters(Converters::class)
@@ -646,10 +677,21 @@ abstract class MtgDatabase : RoomDatabase() {
     companion object {
         fun create(context: Context): MtgDatabase =
             Room.databaseBuilder(context, MtgDatabase::class.java, NAME)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                .addMigrations(
+                    MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
+                )
                 .build()
 
         const val NAME = "mtg.db"
+
+        /** Version 8 adds tags to cards and decks. */
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE cards ADD COLUMN oracleId TEXT")
+                db.execSQL("ALTER TABLE decks ADD COLUMN tags TEXT NOT NULL DEFAULT ''")
+                db.execSQL("CREATE TABLE card_tags (oracleId TEXT NOT NULL PRIMARY KEY, tags TEXT NOT NULL)")
+            }
+        }
 
         /** Version 7 remembers each deck's bracket. */
         val MIGRATION_6_7 = object : Migration(6, 7) {

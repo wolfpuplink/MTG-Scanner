@@ -1,5 +1,8 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import com.mtgscanner.app.data.cardTags
 import com.mtgscanner.app.AddTarget
 import android.content.Intent
 import android.net.Uri
@@ -73,7 +76,7 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 import androidx.compose.material3.Card as M3Card
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun CardDetailScreen(
     cardId: String,
@@ -95,6 +98,8 @@ fun CardDetailScreen(
     val owned by ownedFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     val inDecks by inDecksFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     val inFolders by inFoldersFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val tagsFlow = remember(cardId) { library.tagsFor(cardId) }
+    val storedTags by tagsFlow.collectAsStateWithLifecycle(initialValue = null)
     val allFolders by library.folders.collectAsStateWithLifecycle()
     val cardmarketId = card?.cardmarketId
     val guideFlow = remember(cardmarketId) { cardmarketId?.let(library::price) ?: flowOf(null) }
@@ -159,6 +164,11 @@ fun CardDetailScreen(
                 Text("${c.setCode} #${c.collectorNumber} · Change version")
             }
             CardText(c)
+            val tags = cardTags(c, storedTags)
+            if (tags.isNotEmpty()) FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) { tags.forEach { TagPill(it.label) } }
 
             // Your copies
             M3Card(Modifier.fillMaxWidth()) {
