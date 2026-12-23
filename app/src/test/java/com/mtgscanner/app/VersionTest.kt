@@ -7,7 +7,7 @@ import android.graphics.Canvas
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
+import com.mtgscanner.app.ui.AppTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -157,7 +157,7 @@ class VersionTest {
     @Test fun `banner and version list`() {
         val tapped = mutableListOf<String>()
         compose.setContent {
-            MaterialTheme {
+            AppTheme {
                 Surface {
                     Column {
                         Column(Modifier.padding(16.dp)) {

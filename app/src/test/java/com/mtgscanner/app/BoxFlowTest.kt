@@ -3,11 +3,12 @@ package com.mtgscanner.app
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.activity.ComponentActivity
-import androidx.compose.material3.MaterialTheme
+import com.mtgscanner.app.ui.AppTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -50,7 +51,7 @@ class BoxFlowTest {
         startMlKit(app)
         val models = viewModels(compose.activity)
         compose.setContent {
-            MaterialTheme {
+            AppTheme {
                 Surface {
                     AppNav(
                         scanner = models[ScannerViewModel::class.java],
@@ -78,8 +79,8 @@ class BoxFlowTest {
         compose.waitUntilAtLeastOneExists(hasText(product), 10_000)
         compose.onNodeWithText(product).performClick()
 
-        compose.waitUntilAtLeastOneExists(hasText("0 of 12 packs opened", substring = true), 10_000)
-        compose.waitUntilAtLeastOneExists(hasText("Pack 12"), 10_000)
+        compose.waitUntilAtLeastOneExists(hasText("0 of 12 packs opened · 0 cards"), 10_000)
+        compose.waitUntilAtLeastOneExists(hasContentDescription("Pack 12"), 10_000)
 
         // Stand in for the camera: file a card the way the scanner does.
         runBlocking {
@@ -94,13 +95,13 @@ class BoxFlowTest {
             )
             app.repository.addToPack(packId, app.repository.recordScan(card))
         }
-        compose.waitUntilAtLeastOneExists(hasText("1 of 12 packs opened · 1 card · €0.38"), 10_000)
+        compose.waitUntilAtLeastOneExists(hasText("1 of 12 packs opened · 1 card"), 10_000)
         shot("2-pack-folders")
 
-        compose.onNodeWithText("Pack 1").performClick()
+        compose.onNodeWithContentDescription("Pack 1").performClick()
         compose.waitUntilAtLeastOneExists(hasText("Expedited Inheritance"), 10_000)
         compose.onNodeWithText("Foil").performClick()
-        compose.waitUntilAtLeastOneExists(hasText("1 card · €0.43"), 10_000)
+        compose.waitUntilAtLeastOneExists(hasText("€0.43"), 10_000)
         shot("3-pack")
 
         compose.onNodeWithContentDescription("Remove Expedited Inheritance").performClick()

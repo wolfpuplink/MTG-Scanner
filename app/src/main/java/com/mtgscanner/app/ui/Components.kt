@@ -25,8 +25,16 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -47,35 +55,29 @@ fun shareText(context: Context, subject: String, text: String) {
     context.startActivity(Intent.createChooser(send, subject))
 }
 
-/** One card in a list: thumbnail, name, set line, optional trailing controls. */
+/** One card in a list: thumbnail, name, set line, price, optional trailing controls. */
 @Composable
 fun CardRow(
     card: Card,
     subtitle: String,
     onClick: () -> Unit,
+    price: Double? = null,
+    foil: Boolean = false,
     trailing: @Composable () -> Unit = {},
 ) {
     Row(
         Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(start = 16.dp, end = 12.dp, top = 7.dp, bottom = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AsyncImage(
-            model = card.thumbUrl,
-            contentDescription = null,
-            modifier = Modifier
-                .width(44.dp)
-                .height(61.dp)
-                .clip(RoundedCornerShape(4.dp)),
-        )
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
+        CardThumb(card, 52.dp, foil)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(
                 card.name,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
+                style = MaterialTheme.typography.titleMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -86,13 +88,79 @@ fun CardRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                price?.let {
+                    Text(
+                        formatEur(it),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.secondary,
+                    )
+                }
+                if (foil) FoilTag()
+            }
         }
         trailing()
     }
 }
 
-fun Card.setLine(foil: Boolean): String =
-    "$setCode #$collectorNumber" + (if (foil) " · Foil" else "") + (eurValue(foil)?.let { " · " + formatEur(it) } ?: "")
+/** Card picture for lists. Foils get a shimmering edge. */
+@Composable
+fun CardThumb(card: Card, width: Dp, foil: Boolean = false) {
+    val shape = RoundedCornerShape(width / 13)
+    AsyncImage(
+        model = card.thumbUrl,
+        contentDescription = null,
+        modifier = Modifier
+            .width(width)
+            .aspectRatio(63f / 88f)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .then(if (foil) Modifier.border(2.dp, FoilBrush, shape) else Modifier),
+    )
+}
+
+@Composable
+fun FoilTag() {
+    Text(
+        "Foil",
+        style = MaterialTheme.typography.labelSmall,
+        color = Ink,
+        modifier = Modifier.background(FoilBrush, RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
+    )
+}
+
+/** The headline of a screen: what it's all worth. [progress] draws a shimmering bar. */
+@Composable
+fun ValuePanel(value: Double, caption: String, note: String? = null, progress: Float? = null) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .clip(MaterialTheme.shapes.large)
+            .background(InkBrush)
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+    ) {
+        Text(formatEur(value), style = MaterialTheme.typography.displaySmall, color = OnInk)
+        Text(caption, style = MaterialTheme.typography.bodyMedium, color = OnInk.copy(alpha = 0.8f))
+        note?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = OnInk.copy(alpha = 0.8f)) }
+        progress?.let {
+            Spacer(Modifier.height(12.dp))
+            FoilProgress(it, track = OnInk.copy(alpha = 0.16f))
+        }
+    }
+}
+
+@Composable
+fun FoilProgress(progress: Float, track: Color = MaterialTheme.colorScheme.surfaceVariant) {
+    Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(track)) {
+        // The colours span the whole track, so more of them appear as it fills.
+        Box(Modifier.fillMaxSize().drawBehind {
+            drawRect(Brush.horizontalGradient(FoilColors), size = size.copy(width = size.width * progress.coerceIn(0f, 1f)))
+        })
+    }
+}
+
+fun Card.setLine(): String = "$setCode #$collectorNumber"
 
 @Composable
 fun QuantityStepper(quantity: Int, onChange: (delta: Int) -> Unit, minimum: Int = 0) {
@@ -116,7 +184,15 @@ fun QuantityStepper(quantity: Int, onChange: (delta: Int) -> Unit, minimum: Int 
 fun EmptyState(title: String, body: String) {
     Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+            // Two sleeved cards, fanned.
+            Box(Modifier.padding(bottom = 16.dp).size(96.dp, 84.dp), contentAlignment = Alignment.Center) {
+                val card = Modifier.size(50.dp, 70.dp)
+                Box(card.graphicsLayer { rotationZ = -12f; translationX = -14.dp.toPx() }
+                    .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(6.dp)))
+                Box(card.graphicsLayer { rotationZ = 8f; translationX = 12.dp.toPx() }
+                    .background(FoilBrush, RoundedCornerShape(6.dp)))
+            }
+            Text(title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
             Text(
                 body,
                 style = MaterialTheme.typography.bodyMedium,

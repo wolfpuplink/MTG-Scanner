@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A foil card caught in the scanner's frame. Everything sits inside the 66dp safe circle. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M32,41 V34 a4,4 0 0 1 4,-4 H43 M65,30 H72 a4,4 0 0 1 4,4 V41 M76,67 V74 a4,4 0 0 1 -4,4 H65 M43,78 H36 a4,4 0 0 1 -4,-4 V67" android:strokeColor="#F2FBF9" android:strokeWidth="2.6" android:strokeLineCap="round" />
+    <group android:rotation="9" android:pivotX="54" android:pivotY="54">
+        <path android:pathData="M43.5,36 h21 a2.5,2.5 0 0 1 2.5,2.5 v31 a2.5,2.5 0 0 1 -2.5,2.5 h-21 a2.5,2.5 0 0 1 -2.5,-2.5 v-31 a2.5,2.5 0 0 1 2.5,-2.5 z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="41" android:startY="36" android:endX="67" android:endY="72">
+                    <item android:offset="0" android:color="#7FE7D0" />
+                    <item android:offset="0.28" android:color="#8CC8FF" />
+                    <item android:offset="0.52" android:color="#C6A8FF" />
+                    <item android:offset="0.76" android:color="#FFB0D0" />
+                    <item android:offset="1" android:color="#FFD9A0" />
+                </gradient>
+            </aapt:attr>
+        </path>
+        <path android:fillColor="#10252B" android:pathData="M45.2,39 h17.6 a1.2,1.2 0 0 1 1.2,1.2 v16.6 a1.2,1.2 0 0 1 -1.2,1.2 h-17.6 a1.2,1.2 0 0 1 -1.2,-1.2 v-16.6 a1.2,1.2 0 0 1 1.2,-1.2 z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M54,40.5 C54.8,46 56.5,47.7 62,48.5 C56.5,49.3 54.8,51 54,56.5 C53.2,51 51.5,49.3 46,48.5 C51.5,47.7 53.2,46 54,40.5 Z" />
+        <path android:pathData="M45.5,62.2 H62.5 M45.5,66.6 H57" android:strokeColor="#10252B" android:strokeWidth="1.8" android:strokeLineCap="round" />
+    </group>
+</vector>

@@ -5,7 +5,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.activity.ComponentActivity
-import androidx.compose.material3.MaterialTheme
+import com.mtgscanner.app.ui.AppTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -179,7 +179,7 @@ class DeckTest {
             (1..7).flatMap { mv -> List(8 - mv) { item(card("Spell $mv-$it", identity = "U", manaValue = mv.toDouble())) } }
         val report = none.copy(combos = listOf(combo(two = true)))
         compose.setContent {
-            MaterialTheme {
+            AppTheme {
                 Surface {
                     DeckCheckContent(
                         DeckCheck(

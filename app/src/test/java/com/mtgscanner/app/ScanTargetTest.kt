@@ -8,7 +8,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
+import com.mtgscanner.app.ui.AppTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -154,7 +154,7 @@ class ScanTargetTest {
             val target by vm.addTarget.collectAsState()
             val decks by vm.decks.collectAsState(emptyList())
             var settings by remember { mutableStateOf(false) }
-            MaterialTheme {
+            AppTheme {
                 Surface {
                     if (settings) SettingsScreen(app.valueAlert, onBack = {})
                     else Box(Modifier.background(Color.Black).padding(16.dp)) {

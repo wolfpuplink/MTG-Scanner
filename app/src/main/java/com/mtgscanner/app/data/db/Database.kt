@@ -141,7 +141,13 @@ data class DeckSummary(
     val createdAt: Long,
     val format: String?,
     val cardCount: Int,
-)
+    /** Pictures of the commander, or of the dearest card when there's none. One per line, as cards store them. */
+    val coverImages: String?,
+    val coverArtist: String?,
+) {
+    /** Just the artwork. Scryfall image URLs differ only by the size folder. */
+    val coverUrl: String? get() = coverImages?.lines()?.first()?.ifEmpty { null }?.replace("/normal/", "/art_crop/")
+}
 
 data class DeckQuantity(
     val deckId: Long,
@@ -314,8 +320,12 @@ interface MtgDao {
 
     // Decks
     @Query(
-        """SELECT d.id, d.name, d.createdAt, d.format, COALESCE(SUM(dc.quantity), 0) AS cardCount
+        """SELECT d.id, d.name, d.createdAt, d.format, COALESCE(SUM(dc.quantity), 0) AS cardCount,
+           cover.imageUrls AS coverImages, cover.artist AS coverArtist
            FROM decks d LEFT JOIN deck_cards dc ON dc.deckId = d.id
+           LEFT JOIN cards cover ON cover.id = (
+               SELECT c.id FROM deck_cards x JOIN cards c ON c.id = x.cardId WHERE x.deckId = d.id
+               ORDER BY x.commander DESC, CAST(COALESCE(c.priceEur, c.priceEurFoil) AS REAL) DESC, c.name LIMIT 1)
            GROUP BY d.id ORDER BY d.createdAt DESC"""
     )
     fun observeDecks(): Flow<List<DeckSummary>>
