@@ -203,6 +203,32 @@ class DataTest {
         db.execSQL("DROP TABLE cards_new")
         db.execSQL("CREATE INDEX index_cards_setCode ON cards (setCode)")
         db.execSQL("DROP TABLE card_tags")
+        removeWanted(db)
+    }
+
+    /** Puts deck_cards back to how versions 4 to 8 had it. */
+    private fun removeWanted(db: SQLiteDatabase) = listOf(
+        "DROP TABLE deck_cards",
+        """CREATE TABLE deck_cards (deckId INTEGER NOT NULL, cardId TEXT NOT NULL, foil INTEGER NOT NULL,
+           quantity INTEGER NOT NULL, commander INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(deckId, cardId, foil))""",
+        "CREATE INDEX index_deck_cards_cardId ON deck_cards (cardId)",
+    ).forEach(db::execSQL)
+
+    @Test fun `version 8 decks own all their cards`() = runBlocking {
+        val now = MtgDatabase.create(context)
+        val old = Repository(now, ScryfallClient())
+        old.recordScan(card("a", cardmarketId = 1))
+        val deck = old.createDeck("Elves")
+        now.close()
+        SQLiteDatabase.openDatabase(context.getDatabasePath(MtgDatabase.NAME).path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            removeWanted(db)
+            db.execSQL("INSERT INTO deck_cards VALUES ($deck, 'a', 1, 3, 1)")
+            db.execSQL("PRAGMA user_version = 8")
+        }
+        val upgraded = MtgDatabase.create(context)
+        val item = upgraded.dao().observeDeckCards(deck).first().single()
+        assertEquals(listOf(true, 3, true, 0), listOf(item.foil, item.quantity, item.commander, item.wanted))
+        upgraded.close()
     }
 
     @Test fun `version 7 decks and cards survive gaining tags`() = runBlocking {

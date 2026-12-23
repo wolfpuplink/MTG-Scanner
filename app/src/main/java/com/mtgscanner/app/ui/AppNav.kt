@@ -41,6 +41,7 @@ private object Routes {
     const val SCAN_PACK = "pack/{id}/scan"
     const val CARD = "card/{id}"
     const val DECK = "deck/{id}"
+    const val DECK_IMPORT = "decks/import"
     const val DECK_IDEAS = "deck/{id}/ideas"
     const val DECK_CHECK = "deck/{id}/check"
     const val SET = "set/{id}"
@@ -186,7 +187,14 @@ fun AppNav(
             composable(Routes.SESSION, arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
                 SessionScreen(entry.arguments?.getLong("id") ?: 0L, library, onBack = { nav.popBackStack() }, openCard)
             }
-            composable(Routes.DECKS) { DecksScreen(library, onOpenDeck = openDeck) }
+            composable(Routes.DECKS) { DecksScreen(library, onOpenDeck = openDeck, onImport = { nav.navigate(Routes.DECK_IMPORT) }) }
+            composable(Routes.DECK_IMPORT) {
+                DeckImportScreen(
+                    library,
+                    onBack = { nav.popBackStack() },
+                    onImported = { nav.navigate(Routes.deck(it)) { popUpTo(Routes.DECKS) } },
+                )
+            }
             composable(Routes.CARD, arguments = listOf(navArgument("id") { type = NavType.StringType })) { entry ->
                 CardDetailScreen(
                     cardId = entry.arguments?.getString("id").orEmpty(),

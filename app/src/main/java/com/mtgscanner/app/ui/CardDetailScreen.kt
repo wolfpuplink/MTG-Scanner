@@ -197,7 +197,7 @@ fun CardDetailScreen(
                     }
                     inDecks.forEach { d ->
                         CopiesRow(
-                            d.name, d.foil, d.quantity, c.foilOnly,
+                            d.name + if (d.wanted > 0) " (${d.wanted} missing)" else "", d.foil, d.quantity, c.foilOnly,
                             onFoil = { library.setFoil(Place.InDeck(d.deckId), cardId, it) },
                             onChange = { library.changeDeck(d.deckId, cardId, d.foil, it) },
                             onOpen = { onOpenDeck(d.deckId) },

@@ -19,6 +19,8 @@ Android app that photographs a Magic: The Gathering card, reads it on-device wit
 - **Set completion** — how much of each set you own, which cards are missing and roughly what they'd cost, counting each card once or every version. Card lists are downloaded once per set, then work offline.
 - **Folders** — sort your collection into binders or boxes. A copy is in one folder at a time and still counts in the collection.
 - **Decks** — create, rename and delete decks; add cards from any card page; export the decklist in the `4 Lightning Bolt (M10) 146` format that Moxfield, Archidekt and MTG Arena import.
+- **Import a decklist** — paste a list from Moxfield, Archidekt, MTG Arena and the like. The app uses copies you own that no other deck needs, and marks the rest as missing, with what they cost.
+- **Missing cards** — see, share and tick off what a deck still needs. Scanning a missing card into the deck ticks it off too.
 - **Deck formats and commanders** — choose a format, then star your commander, or two that can pair (partners, backgrounds, Doctor's companions). *Check deck* reports legality, stats and, for Commander, the bracket, Game Changers and combos.
 - **Bracket badge** — Commander decks show their estimated bracket on the Decks tab and on their own page. It is worked out again after the deck changes.
 - **List and column views** — see a deck as a list or as stacks of overlapping cards, grouped by type or mana value. Tap a heading to fold its cards away.
@@ -48,7 +50,7 @@ Requires Android 8.0 (API 26)+.
 ## Notes
 
 - Prices come from Cardmarket's public [daily price guide](https://www.cardmarket.com/en/Magic/Data/Price-Guide), matched by Cardmarket product id. The app refreshes it once a day on Wi-Fi, or whenever you tap refresh on the Boxes tab. Until the first download, or for a card the guide lacks, it shows the Cardmarket price that Scryfall republishes. Cardmarket prices are in euros.
-- Cards in decks and folders are part of the collection. Adding a card to a deck uses a copy you own that isn't in another deck, or adds one to the collection. Taking it out of the deck leaves it in the collection.
+- Cards in decks and folders are part of the collection. Adding a card to a deck uses a copy you own that isn't in another deck, or adds one to the collection. Taking it out of the deck leaves it in the collection. Missing cards in an imported deck are the exception: they join the collection once you mark them as got or scan them in.
 - Pack counts come from [MTGJSON's sealed product data](https://github.com/mtgjson/mtg-sealed-content) (MIT). When new sets come out, run `tools/build_box_catalog.py` to refresh the list.
 - Every push to `main` publishes a release. Releases are signed with the `SIGNING_KEY` Actions secret, a base64 PKCS12 file. Keep a backup: phones refuse updates signed with any other key.
 - Card tags come from Scryfall's community tagging project, downloaded about once a month on Wi-Fi (6 MB). It has no tag for cards that make tokens only once, so the app finds those by their text. Colour filters use colour identity.

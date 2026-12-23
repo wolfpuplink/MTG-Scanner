@@ -66,6 +66,8 @@ data class DeckCard(
     val foil: Boolean,
     val quantity: Int,
     @ColumnInfo(defaultValue = "0") val commander: Boolean = false,
+    /** How many of [quantity] are still to be got. The rest are in the collection. */
+    @ColumnInfo(defaultValue = "0") val wanted: Int = 0,
 )
 
 /** An opened booster box, or a run of loose boosters. Holds one folder per pack. */
@@ -255,6 +257,8 @@ data class DeckCardItem(
     val foil: Boolean,
     val quantity: Int,
     val commander: Boolean,
+    /** How many of [quantity] aren't owned yet. */
+    val wanted: Int = 0,
 )
 
 data class StoredTags(val cardId: String, val tags: String)
@@ -268,6 +272,7 @@ data class DeckSummary(
     val bracketAt: Long?,
     val tags: List<String>,
     val cardCount: Int,
+    val wanted: Int,
     /** Pictures of the commander, or of the dearest card when there's none. One per line, as cards store them. */
     val coverImages: String?,
     val coverArtist: String?,
@@ -280,6 +285,7 @@ data class DeckQuantity(
     val name: String,
     val foil: Boolean,
     val quantity: Int,
+    val wanted: Int,
 )
 
 data class FinishQuantity(val foil: Boolean, val quantity: Int)
@@ -570,7 +576,7 @@ interface MtgDao {
     // Decks
     @Query(
         """SELECT d.id, d.name, d.createdAt, d.format, d.bracket, d.bracketAt, d.tags, COALESCE(SUM(dc.quantity), 0) AS cardCount,
-           cover.imageUrls AS coverImages, cover.artist AS coverArtist
+           COALESCE(SUM(dc.wanted), 0) AS wanted, cover.imageUrls AS coverImages, cover.artist AS coverArtist
            FROM decks d LEFT JOIN deck_cards dc ON dc.deckId = d.id
            LEFT JOIN cards cover ON cover.id = (
                SELECT c.id FROM deck_cards x JOIN cards c ON c.id = x.cardId WHERE x.deckId = d.id
@@ -595,7 +601,7 @@ interface MtgDao {
     }
 
     @Query(
-        """SELECT c.*, dc.foil, dc.quantity, dc.commander FROM deck_cards dc
+        """SELECT c.*, dc.foil, dc.quantity, dc.commander, dc.wanted FROM deck_cards dc
            JOIN cards c ON c.id = dc.cardId WHERE dc.deckId = :deckId
            ORDER BY dc.commander DESC, c.name, c.setCode, c.collectorNumber, dc.foil"""
     )
@@ -628,6 +634,11 @@ interface MtgDao {
     suspend fun cardsWithoutOracleId(): List<String>
 
     @Query("SELECT * FROM deck_cards") suspend fun getAllDeckCards(): List<DeckCard>
+    @Query("SELECT * FROM deck_cards") fun observeAllDeckCards(): Flow<List<DeckCard>>
+
+    /** Every card that's owned or in a deck. */
+    @Query("SELECT * FROM cards WHERE id IN (SELECT cardId FROM collection UNION SELECT cardId FROM deck_cards)")
+    fun observeKeptCards(): Flow<List<Card>>
 
     @Query("UPDATE deck_cards SET commander = 0 WHERE deckId = :deckId") suspend fun clearCommanders(deckId: Long)
 
@@ -635,7 +646,7 @@ interface MtgDao {
     suspend fun setCommander(deckId: Long, cardId: String, foil: Boolean)
 
     @Query(
-        """SELECT d.id AS deckId, d.name, dc.foil, dc.quantity FROM deck_cards dc
+        """SELECT d.id AS deckId, d.name, dc.foil, dc.quantity, dc.wanted FROM deck_cards dc
            JOIN decks d ON d.id = dc.deckId WHERE dc.cardId = :cardId ORDER BY d.name, dc.foil"""
     )
     fun observeDecksForCard(cardId: String): Flow<List<DeckQuantity>>
@@ -667,7 +678,7 @@ class Converters {
         Folder::class, FolderCard::class, CardSet::class, ScanSession::class, SessionCard::class,
         CardTags::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = false,
 )
 @TypeConverters(Converters::class)
@@ -679,10 +690,17 @@ abstract class MtgDatabase : RoomDatabase() {
             Room.databaseBuilder(context, MtgDatabase::class.java, NAME)
                 .addMigrations(
                     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
+                    MIGRATION_8_9,
                 )
                 .build()
 
         const val NAME = "mtg.db"
+
+        /** Version 9 lets decks list cards that aren't owned yet. */
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) =
+                db.execSQL("ALTER TABLE deck_cards ADD COLUMN wanted INTEGER NOT NULL DEFAULT 0")
+        }
 
         /** Version 8 adds tags to cards and decks. */
         val MIGRATION_7_8 = object : Migration(7, 8) {
