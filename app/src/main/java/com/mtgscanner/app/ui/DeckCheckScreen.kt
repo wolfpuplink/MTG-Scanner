@@ -160,7 +160,7 @@ private fun ComboRow(combo: Combo, onClick: () -> Unit) {
 private fun StatsSection(check: DeckCheck) {
     val stats = check.stats
     Section("Stats") {
-        val value = check.cards.sumOf { (it.card.eurValue ?: 0.0) * it.quantity }
+        val value = check.cards.sumOf { (it.card.eurValue(it.foil) ?: 0.0) * it.quantity }
         Text(
             "${check.cards.sumOf { it.quantity }} cards · ${stats.lands} lands · " +
                 "average mana value ${String.format(Locale.UK, "%.2f", stats.averageManaValue)} · ${formatEur(value)}"

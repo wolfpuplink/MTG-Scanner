@@ -101,16 +101,18 @@ class DataTest {
         assertEquals(4.0, box.value, 0.001)
 
         repo.setFoil(first, true)
+        assertEquals("the collection copy turns foil too", listOf(false to 1, true to 1),
+            repo.observeOwned("a").first().map { it.foil to it.quantity })
         assertEquals(8.25, repo.observePack(packId).first()!!.value, 0.001)
 
         repo.removeFromPack(first)
         box = repo.boxes.first().single()
         assertEquals(1, box.cardCount)
-        assertEquals(1, repo.observeCollectionQuantity("a").first())
+        assertEquals(1, repo.ownedCount("a"))
 
         repo.deleteBox(boxId)
         assertTrue(repo.boxes.first().isEmpty())
-        assertEquals("collection survives", 1, repo.observeCollectionQuantity("a").first())
+        assertEquals("collection survives", 1, repo.ownedCount("a"))
     }
 
     // ---------- Prices ----------
@@ -185,7 +187,41 @@ class DataTest {
         val upgraded = MtgDatabase.create(context)
         val item = upgraded.dao().observeCollection().first().single()
         assertEquals("Old card" to 3, item.card.name to item.quantity)
+        assertEquals(false, item.foil)
         assertTrue(upgraded.dao().observeBoxes().first().isEmpty())
+        upgraded.close()
+    }
+
+    @Test fun `version 3 keeps commanders and splits off foils already marked in packs`() = runBlocking {
+        // Build today's database, then put the two changed tables back to how version 3 had them.
+        val name = MtgDatabase.NAME
+        val now = MtgDatabase.create(context)
+        val old = Repository(now, ScryfallClient())
+        listOf("a", "b").forEach { old.recordScan(card(it, cardmarketId = 1)) }
+        val box = old.createBox("Box", null, null, 1, 0)
+        val pack = old.observePacks(box).first().single().pack.id
+        old.setFoil(old.addToPack(pack, old.observeCard("a").first()!!), true)
+        now.close()
+        SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            listOf(
+                "DROP TABLE collection", "DROP TABLE deck_cards",
+                "CREATE TABLE collection (cardId TEXT NOT NULL, quantity INTEGER NOT NULL, PRIMARY KEY(cardId))",
+                """CREATE TABLE deck_cards (deckId INTEGER NOT NULL, cardId TEXT NOT NULL, quantity INTEGER NOT NULL,
+                   commander INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(deckId, cardId))""",
+                "CREATE INDEX index_deck_cards_cardId ON deck_cards (cardId)",
+                "INSERT INTO collection VALUES ('a', 3), ('b', 2)",
+                "INSERT INTO deck_cards VALUES (7, 'b', 1, 1)",
+                "PRAGMA user_version = 3",
+            ).forEach(db::execSQL)
+        }
+        val upgraded = MtgDatabase.create(context)
+        assertEquals(
+            listOf(Triple("a", false, 2), Triple("a", true, 1), Triple("b", false, 2)),
+            upgraded.dao().observeCollection().first().map { Triple(it.card.id, it.foil, it.quantity) }
+                .sortedBy { it.first + it.second },
+        )
+        val deckCard = upgraded.dao().observeDeckCards(7).first().single()
+        assertEquals(Triple("b", 1, true), Triple(deckCard.card.id, deckCard.quantity, deckCard.commander))
         upgraded.close()
     }
 }

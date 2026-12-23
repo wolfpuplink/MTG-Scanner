@@ -109,7 +109,7 @@ fun HistoryScreen(library: LibraryViewModel, onOpenCard: (String) -> Unit) {
                             onClick = { onOpenCard(item.card.id) },
                         ) {
                             IconButton(onClick = {
-                                library.changeCollection(item.card.id, 1)
+                                library.changeCollection(item.card.id, item.card.foilOnly, 1)
                                 Toast.makeText(context, "Added ${item.card.name} to collection", Toast.LENGTH_SHORT).show()
                             }) {
                                 Icon(Icons.Filled.AddCircleOutline, contentDescription = "Add to collection")
@@ -180,11 +180,14 @@ fun CollectionScreen(library: LibraryViewModel, onOpenCard: (String) -> Unit) {
                         )
                     }
                     val shown = if (filter.isBlank()) all else all.filter { it.card.name.contains(filter.trim(), ignoreCase = true) }
-                    SummaryLine("${totalCount(all)} cards · ${all.size} unique · ≈ ${formatEur(totalEur(all))}")
+                    SummaryLine("${totalCount(all)} cards · ${all.distinctBy { it.card.id }.size} unique · ≈ ${formatEur(totalEur(all))}")
                     LazyColumn {
-                        items(shown, key = { it.card.id }) { item ->
-                            CardRow(item.card, item.card.setLine(), onClick = { onOpenCard(item.card.id) }) {
-                                QuantityStepper(item.quantity, onChange = { library.changeCollection(item.card.id, it) })
+                        items(shown, key = { "${it.card.id} ${it.foil}" }) { item ->
+                            CardRow(item.card, item.card.setLine(item.foil), onClick = { onOpenCard(item.card.id) }) {
+                                QuantityStepper(
+                                    item.quantity,
+                                    onChange = { library.changeCollection(item.card.id, item.foil, it) },
+                                )
                             }
                         }
                     }
@@ -319,20 +322,20 @@ fun DeckDetailScreen(
                     "On the Scan tab, choose this deck under “Add to” and scan your cards. Or use “Add to deck…” on any card’s page.",
                 )
                 else -> {
-                    val value = list.sumOf { (it.card.eurValue ?: 0.0) * it.quantity }
+                    val value = list.sumOf { (it.card.eurValue(it.foil) ?: 0.0) * it.quantity }
                     SummaryLine("${list.sumOf { it.quantity }} cards · ≈ ${formatEur(value)}")
                     if (format?.hasCommander == true && list.none { it.commander }) {
                         SummaryLine("Tap a star to choose your commander.")
                     }
                     LazyColumn {
-                        items(list, key = { it.card.id }) { item ->
+                        items(list, key = { "${it.card.id} ${it.foil}" }) { item ->
                             CardRow(
                                 item.card,
-                                (if (item.commander) "Commander · " else "") + item.card.setLine(),
+                                (if (item.commander) "Commander · " else "") + item.card.setLine(item.foil),
                                 onClick = { onOpenCard(item.card.id) },
                             ) {
                                 if (item.commander || (format != null && item.card.canBeCommander(format))) {
-                                    IconButton(onClick = { library.toggleCommander(deckId, item.card.id) }) {
+                                    IconButton(onClick = { library.toggleCommander(deckId, item.card.id, item.foil) }) {
                                         Icon(
                                             if (item.commander) Icons.Filled.Star else Icons.Outlined.StarBorder,
                                             contentDescription = if (item.commander) "Remove ${item.card.name} as commander"
@@ -341,7 +344,10 @@ fun DeckDetailScreen(
                                         )
                                     }
                                 }
-                                QuantityStepper(item.quantity, onChange = { library.changeDeck(deckId, item.card.id, it) })
+                                QuantityStepper(
+                                    item.quantity,
+                                    onChange = { library.changeDeck(deckId, item.card.id, item.foil, it) },
+                                )
                             }
                         }
                     }

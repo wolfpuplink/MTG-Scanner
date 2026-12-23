@@ -6,6 +6,9 @@ import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.mtgscanner.app.data.Card
+import com.mtgscanner.app.data.Place
+import com.mtgscanner.app.data.Printing
+import com.mtgscanner.app.data.eurValue
 import com.mtgscanner.app.data.db.PackTarget
 import com.mtgscanner.app.scan.CardScanner
 import com.mtgscanner.app.scan.ParsedCard
@@ -20,6 +23,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.io.IOException
 
 /** Where ordinary scanning puts each card. */
 sealed interface AddTarget {
@@ -34,10 +38,18 @@ sealed interface UiState {
     data object Working : UiState
     /** Card identified: open its page. */
     data class Result(val card: Card) : UiState
-    /** Card identified and added to the chosen place, which now holds [count] copies. */
-    data class Added(val card: Card, val count: Int, val target: AddTarget) : UiState
-    /** Pack mode: card identified and filed in the pack's folder. */
-    data class AddedToPack(val card: Card, val packCardId: Long, val foil: Boolean) : UiState
+    /** Card identified and filed in [place]. */
+    data class Added(
+        val card: Card,
+        val place: Place,
+        /** Deck name, or null for the collection or a pack. */
+        val deckName: String?,
+        /** Copies of the card now kept there. Null for packs. */
+        val count: Int?,
+        val foil: Boolean = card.foilOnly,
+        /** False when the exact version is a guess. */
+        val sure: Boolean = true,
+    ) : UiState
     /** Manual scan found nothing: show a dialog. */
     data class NotFound(val readText: List<String>) : UiState
     /** Auto scan found nothing: show a short, non-blocking message. */
@@ -90,14 +102,50 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
         packId = id
     }
 
-    fun setFoil(added: UiState.AddedToPack, foil: Boolean) {
-        _state.compareAndSet(added, added.copy(foil = foil))
-        if (foil) alert.onMarkedFoil(added.card)
-        viewModelScope.launch { repo.setFoil(added.packCardId, foil) }
+    // ---------- Correcting the card just added ----------
+
+    fun setFoil(added: UiState.Added, foil: Boolean) = correct(added, added.copy(foil = foil))
+
+    private fun correct(old: UiState.Added, new: UiState.Added) {
+        if (!_state.compareAndSet(old, new)) return
+        alert.onCorrected(old.card.eurValue(old.foil), new.card.eurValue(new.foil))
+        viewModelScope.launch { repo.replaceCopy(old.place, old.card.id, old.foil, new.card.id, new.foil) }
     }
 
-    fun undoAdd(added: UiState.AddedToPack) {
-        viewModelScope.launch { repo.removeFromPack(added.packCardId) }
+    /** The card whose version is being chosen. Scanning waits meanwhile. */
+    private val _choosing = MutableStateFlow<UiState.Added?>(null)
+    val choosing = _choosing.asStateFlow()
+
+    fun chooseVersion(added: UiState.Added) {
+        _choosing.value = added
+    }
+
+    fun cancelVersion() {
+        _choosing.value = null
+    }
+
+    /** Every version of a card, or null if they couldn't be loaded. */
+    suspend fun versions(cardName: String): List<Printing>? =
+        try { repo.printings(cardName) } catch (e: IOException) { null }
+
+    fun setVersion(version: Printing) {
+        val old = _choosing.value ?: return
+        _choosing.value = null
+        viewModelScope.launch {
+            val card = repo.saveVersion(version.card)
+            if (card.id != old.card.id) repo.correctHistory(old.card.id, card.id)
+            correct(old, old.copy(card = card, foil = version.finish(old.foil), sure = true))
+        }
+    }
+
+    fun undoAdd(added: UiState.Added) {
+        viewModelScope.launch {
+            when (val place = added.place) {
+                Place.Collection -> repo.changeCollection(added.card.id, added.foil, -1)
+                is Place.InDeck -> repo.changeDeck(place.deckId, added.card.id, added.foil, -1)
+                is Place.InPack -> repo.removeFromPack(place.packCardId)
+            }
+        }
         dismiss(added)
     }
 
@@ -112,7 +160,7 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onCaptured(bitmap: Bitmap) = launchLookup { pack ->
         when (val r = scanner.scan(bitmap, pack?.setCode)) {
-            is ScanOutcome.Found -> handleFound(r.card, pack)
+            is ScanOutcome.Found -> handleFound(r.card, pack, r.sure)
             is ScanOutcome.NotFound -> UiState.NotFound(r.readText)
         }
     }
@@ -125,6 +173,9 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Name read in the previous frame, waiting for a second matching frame. */
     @Volatile private var pendingName: String? = null
+    /** Small print read so far on the card in view, and from how many frames. */
+    private var pendingInfo = emptyList<String>()
+    private var pendingFrames = 0
     /** The card (or failed read) most recently looked up. Ignored until it leaves the frame. */
     @Volatile private var lastHandledName: String? = null
     private var framesWithoutName = 0
@@ -133,7 +184,8 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
     /** True when the camera should bother reading frames. */
     fun wantsFrames(): Boolean {
         val s = _state.value
-        return _autoScan.value && (s is UiState.Idle || s is UiState.Added || s is UiState.AddedToPack || s is UiState.Hint)
+        return _autoScan.value && _choosing.value == null &&
+            (s is UiState.Idle || s is UiState.Added || s is UiState.Hint)
     }
 
     fun readBlocking(bitmap: Bitmap): ParsedCard = scanner.readBlocking(bitmap)
@@ -158,7 +210,16 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
         // Only act once two consecutive frames agree, which filters out blurry misreads.
         val previous = pendingName
         pendingName = name
-        if (previous == null || similarity(previous, name) < 0.8) return
+        if (previous == null || similarity(previous, name) < 0.8) {
+            pendingInfo = parsed.info
+            pendingFrames = 1
+            return
+        }
+        // Different frames catch different bits of the small print, so put them together.
+        val combined = parsed.withInfo(pendingInfo)
+        pendingInfo = combined.info
+        // Without a set code and number, look a little longer before settling for less.
+        if (++pendingFrames < MAX_FRAMES && (combined.setCode == null || combined.collectorNumber == null)) return
 
         val now = SystemClock.elapsedRealtime()
         if (now - lastAutoLookupAt < 1_500) return
@@ -168,10 +229,10 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
 
         _state.value = UiState.Working
         launchLookup { pack ->
-            when (val r = scanner.lookup(parsed, pack?.setCode)) {
+            when (val r = scanner.lookup(combined, pack?.setCode)) {
                 is ScanOutcome.Found -> {
                     lastHandledName = normaliseName(r.card.name)
-                    handleFound(r.card, pack)
+                    handleFound(r.card, pack, r.sure)
                 }
                 is ScanOutcome.NotFound ->
                     UiState.Hint("Couldn't match “${parsed.nameCandidates.first()}”. Hold steady, or use search.")
@@ -186,31 +247,26 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
         _state.value = UiState.Working
         launchLookup { pack ->
             val card = pack?.setCode?.let { repo.scryfall.named(name.trim(), it) } ?: repo.scryfall.named(name.trim())
-            card?.let { handleFound(it, pack) }
+            card?.let { handleFound(it, pack, sure = false) }
                 ?: UiState.NotFound(listOf(name.trim()))
         }
     }
 
-    internal suspend fun handleFound(found: Card, pack: PackTarget?): UiState {
+    internal suspend fun handleFound(found: Card, pack: PackTarget?, sure: Boolean): UiState {
         val card = repo.recordScan(found)
         alert.onScanned(card)
         val target = addTarget.value
         return when {
-            pack != null -> UiState.AddedToPack(card, repo.addToPack(pack.packId, card), card.foilOnly)
-            target is AddTarget.Collection -> UiState.Added(card, repo.changeCollection(card.id, 1), target)
-            target is AddTarget.InDeck -> UiState.Added(card, repo.changeDeck(target.id, card.id, 1), target)
+            pack != null ->
+                UiState.Added(card, Place.InPack(repo.addToPack(pack.packId, card)), null, null, sure = sure)
+            target is AddTarget.Collection ->
+                UiState.Added(card, Place.Collection, null, repo.changeCollection(card.id, card.foilOnly, 1), sure = sure)
+            target is AddTarget.InDeck -> UiState.Added(
+                card, Place.InDeck(target.id), target.name,
+                repo.changeDeck(target.id, card.id, card.foilOnly, 1), sure = sure,
+            )
             else -> UiState.Result(card)
         }
-    }
-
-    fun undoAdd(added: UiState.Added) {
-        viewModelScope.launch {
-            when (val target = added.target) {
-                is AddTarget.InDeck -> repo.changeDeck(target.id, added.card.id, -1)
-                else -> repo.changeCollection(added.card.id, -1)
-            }
-        }
-        dismiss(added)
     }
 
     /** Clears a banner, unless something newer has replaced it. */
@@ -238,5 +294,10 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         scanner.close()
+    }
+
+    private companion object {
+        /** Most frames to read before looking a card up. They're about a third of a second apart. */
+        const val MAX_FRAMES = 5
     }
 }

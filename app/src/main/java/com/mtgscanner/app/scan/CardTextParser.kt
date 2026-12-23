@@ -5,11 +5,17 @@ import com.google.mlkit.vision.text.Text
 data class ParsedCard(
     /** Possible card names, best guess first. */
     val nameCandidates: List<String>,
+    /** Every line read near the bottom edge, in capitals. */
+    val info: List<String>,
+) {
     /** Set code from the bottom-left info line, e.g. "MKM". */
-    val setCode: String?,
+    val setCode: String? = CardTextParser.setCode(info)
     /** Collector number from the bottom-left info line, leading zeros removed. */
-    val collectorNumber: String?,
-)
+    val collectorNumber: String? = CardTextParser.collectorNumber(info)
+
+    /** Adds what other looks at the same card read. */
+    fun withInfo(more: List<String>) = copy(info = (info + more).distinct())
+}
 
 /**
  * Pulls the useful bits out of OCR text from a cropped, upright photo of a card.
@@ -20,8 +26,9 @@ data class ParsedCard(
  */
 object CardTextParser {
 
-    private val setLine = Regex("""\b([A-Z0-9]{3,5})\s*[•·*.\-+]\s*(EN|ES|FR|DE|IT|PT|JA|JP|KO|RU|ZHS|ZHT|PH)\b""")
-    private val numberWithTotal = Regex("""\b0*(\d{1,4})\s*/\s*\d{1,4}\b""")
+    private val setLine = Regex("""\b([A-Z0-9]{3,5})\s*[•·*.\-+★☆]\s*(EN|ES|FR|DE|IT|PT|JA|JP|KO|RU|ZHS|ZHT|PH)\b""")
+    // The total needs two digits, or a creature's "3/3" would count as a collector number.
+    private val numberWithTotal = Regex("""\b0*(\d{1,4})\s*/\s*\d{2,4}\b""")
     private val numberThenRarity = Regex("""\b0*(\d{1,4})\s+[CURMSTLP]\b""")
     private val rarityThenNumber = Regex("""\b[CURMSTLP]\s+0*(\d{1,4})\b""")
 
@@ -35,18 +42,20 @@ object CardTextParser {
             .filter { it.boundingBox!!.top > imageHeight * 0.80 }
             .map { it.text.uppercase() }
 
-        val setCode = bottomLines.firstNotNullOfOrNull { setLine.find(it)?.groupValues?.get(1) }
-        val number = bottomLines.firstNotNullOfOrNull { line ->
-            (numberWithTotal.find(line) ?: numberThenRarity.find(line) ?: rarityThenNumber.find(line))
-                ?.groupValues?.get(1)
-        }
-
         val topNames = lines
             .filter { it.boundingBox!!.top < imageHeight * 0.18 }
             .mapNotNull { clean(it.text) }
         val names = topNames.ifEmpty { lines.take(3).mapNotNull { clean(it.text) } }
 
-        return ParsedCard(expand(names.distinct().take(2)), setCode, number)
+        return ParsedCard(expand(names.distinct().take(2)), bottomLines)
+    }
+
+    internal fun setCode(info: List<String>): String? =
+        info.firstNotNullOfOrNull { setLine.find(it)?.groupValues?.get(1) }
+
+    internal fun collectorNumber(info: List<String>): String? = info.firstNotNullOfOrNull { line ->
+        (numberWithTotal.find(line) ?: numberThenRarity.find(line) ?: rarityThenNumber.find(line))
+            ?.groupValues?.get(1)
     }
 
     /** Strips mana symbols and OCR junk, keeping letters, spaces, apostrophes, commas and hyphens. */

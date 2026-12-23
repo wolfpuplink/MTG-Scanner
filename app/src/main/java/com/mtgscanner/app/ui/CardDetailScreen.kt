@@ -28,6 +28,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -44,10 +45,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -59,8 +62,12 @@ import coil.request.ImageRequest
 import com.mtgscanner.app.LibraryViewModel
 import com.mtgscanner.app.data.Card
 import com.mtgscanner.app.data.CardmarketClient
+import com.mtgscanner.app.data.Copy
+import com.mtgscanner.app.data.Place
+import com.mtgscanner.app.data.Printing
 import com.mtgscanner.app.data.db.DeckSummary
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import java.util.Locale
 import androidx.compose.material3.Card as M3Card
 
@@ -71,14 +78,16 @@ fun CardDetailScreen(
     library: LibraryViewModel,
     onBack: () -> Unit,
     onOpenDeck: (Long) -> Unit,
+    /** Shows another version of the card in place of this one. */
+    onShowVersion: (String) -> Unit,
 ) {
     val context = LocalContext.current
     val cardFlow = remember(cardId) { library.card(cardId) }
-    val ownedFlow = remember(cardId) { library.collectionQuantity(cardId) }
+    val ownedFlow = remember(cardId) { library.owned(cardId) }
     val inDecksFlow = remember(cardId) { library.decksForCard(cardId) }
 
     val card by cardFlow.collectAsStateWithLifecycle(initialValue = null)
-    val owned by ownedFlow.collectAsStateWithLifecycle(initialValue = null)
+    val owned by ownedFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     val inDecks by inDecksFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     val cardmarketId = card?.cardmarketId
     val guideFlow = remember(cardmarketId) { cardmarketId?.let(library::price) ?: flowOf(null) }
@@ -87,6 +96,9 @@ fun CardDetailScreen(
 
     var refreshing by remember { mutableStateOf(false) }
     var showAddToDeck by remember { mutableStateOf(false) }
+    var choosingVersion by remember { mutableStateOf(false) }
+    var moving by remember { mutableStateOf<Pair<Printing, List<Copy>>?>(null) }
+    val scope = rememberCoroutineScope()
 
     Scaffold(
         topBar = {
@@ -135,33 +147,42 @@ fun CardDetailScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             CardImage(c)
+            OutlinedButton(onClick = { choosingVersion = true }, modifier = Modifier.fillMaxWidth()) {
+                Text("${c.setCode} #${c.collectorNumber} · Change version")
+            }
             CardText(c)
 
             // Your copies
             M3Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Your copies", style = MaterialTheme.typography.titleMedium)
-                    val ownedCount = owned ?: 0
-                    if (ownedCount == 0) {
-                        Button(onClick = { library.changeCollection(cardId, 1) }, modifier = Modifier.fillMaxWidth()) {
-                            Text("Add to collection")
-                        }
-                    } else {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Collection", modifier = Modifier.weight(1f))
-                            QuantityStepper(ownedCount, onChange = { library.changeCollection(cardId, it) })
-                        }
+                    if (owned.isEmpty()) {
+                        Button(
+                            onClick = { library.changeCollection(cardId, c.foilOnly, 1) },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text("Add to collection") }
                     }
-
+                    owned.forEach { o ->
+                        CopiesRow(
+                            "Collection", o.foil, o.quantity, c.foilOnly,
+                            onFoil = { library.setFoil(Place.Collection, cardId, it) },
+                            onChange = { library.changeCollection(cardId, o.foil, it) },
+                        )
+                    }
                     inDecks.forEach { d ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                d.name,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.weight(1f).clickable { onOpenDeck(d.deckId) },
-                            )
-                            QuantityStepper(d.quantity, onChange = { library.changeDeck(d.deckId, cardId, it) })
-                        }
+                        CopiesRow(
+                            d.name, d.foil, d.quantity, c.foilOnly,
+                            onFoil = { library.setFoil(Place.InDeck(d.deckId), cardId, it) },
+                            onChange = { library.changeDeck(d.deckId, cardId, d.foil, it) },
+                            onOpen = { onOpenDeck(d.deckId) },
+                        )
+                    }
+                    if ((owned.map { it.quantity } + inDecks.map { it.quantity }).any { it > 1 }) {
+                        Text(
+                            "Foil changes one copy at a time.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
 
                     OutlinedButton(onClick = { showAddToDeck = true }, modifier = Modifier.fillMaxWidth()) {
@@ -202,22 +223,102 @@ fun CardDetailScreen(
         }
     }
 
+    val current = card
+    if (choosingVersion && current != null) {
+        VersionPicker(
+            current,
+            load = library::versions,
+            onPick = { version ->
+                choosingVersion = false
+                if (version.card.id != cardId) scope.launch {
+                    val copies = library.prepareVersion(cardId, version)
+                    if (copies.isEmpty()) onShowVersion(version.card.id) else moving = version to copies
+                }
+            },
+            onDismiss = { choosingVersion = false },
+        )
+    }
+    moving?.let { (version, copies) ->
+        MoveCopyDialog(
+            version, copies,
+            onMove = { copy ->
+                moving = null
+                scope.launch {
+                    library.replaceVersion(copy, cardId, version)
+                    onShowVersion(version.card.id)
+                }
+            },
+            onJustShow = { moving = null; onShowVersion(version.card.id) },
+            onDismiss = { moving = null },
+        )
+    }
+
     if (showAddToDeck) {
         AddToDeckDialog(
             decks = allDecks.orEmpty(),
             onPick = { deckId, qty ->
-                library.changeDeck(deckId, cardId, qty)
+                library.changeDeck(deckId, cardId, card?.foilOnly == true, qty)
                 showAddToDeck = false
                 Toast.makeText(context, "Added to deck", Toast.LENGTH_SHORT).show()
             },
             onCreate = { name, qty ->
-                library.addToNewDeck(name, cardId, qty)
+                library.addToNewDeck(name, cardId, card?.foilOnly == true, qty)
                 showAddToDeck = false
                 Toast.makeText(context, "Deck created", Toast.LENGTH_SHORT).show()
             },
             onDismiss = { showAddToDeck = false },
         )
     }
+}
+
+/** Copies of one finish in one place. */
+@Composable
+private fun CopiesRow(
+    label: String,
+    foil: Boolean,
+    quantity: Int,
+    foilOnly: Boolean,
+    onFoil: (Boolean) -> Unit,
+    onChange: (Int) -> Unit,
+    onOpen: (() -> Unit)? = null,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            label,
+            color = if (onOpen != null) MaterialTheme.colorScheme.primary else Color.Unspecified,
+            modifier = Modifier.weight(1f).clickable(enabled = onOpen != null) { onOpen?.invoke() },
+        )
+        FilterChip(selected = foil, onClick = { onFoil(!foil) }, enabled = !foilOnly, label = { Text("Foil") })
+        QuantityStepper(quantity, onChange)
+    }
+}
+
+/** Asks which copy was filed as the wrong version. */
+@Composable
+internal fun MoveCopyDialog(
+    version: Printing,
+    copies: List<Copy>,
+    onMove: (Copy) -> Unit,
+    onJustShow: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Which copy is ${version.card.setCode} #${version.card.collectorNumber}?") },
+        text = {
+            LazyColumn {
+                items(copies) { copy ->
+                    Text(
+                        copy.label + if (copy.foil) " · Foil" else "",
+                        modifier = Modifier.fillMaxWidth().clickable { onMove(copy) }.padding(vertical = 14.dp),
+                    )
+                    HorizontalDivider()
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onJustShow) { Text("None, just show it") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable

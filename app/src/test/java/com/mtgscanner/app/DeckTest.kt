@@ -45,7 +45,7 @@ private fun card(
     legalities = "commander:$legality,vintage:$legality,modern:$legality", gameChanger = gameChanger,
 )
 
-private fun item(card: Card, quantity: Int = 1, commander: Boolean = false) = DeckCardItem(card, quantity, commander)
+private fun item(card: Card, quantity: Int = 1, commander: Boolean = false) = DeckCardItem(card, false, quantity, commander)
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [34], qualifiers = "w411dp-h1500dp-xhdpi")
@@ -95,16 +95,16 @@ class DeckTest {
         val a = card("A", "Legendary Creature — Elf", "Partner")
         val b = card("B", "Legendary Creature — Orc", "Partner")
         val deck = repo.createDeck("Deck")
-        listOf(a, b, legend).forEach { repo.recordScan(it); repo.changeDeck(deck, it.id, 1) }
+        listOf(a, b, legend).forEach { repo.recordScan(it); repo.changeDeck(deck, it.id, false, 1) }
         suspend fun commanders() = repo.observeDeckCards(deck).first().filter { it.commander }.map { it.card.name }
 
         repo.setDeckFormat(deck, DeckFormat.COMMANDER)
-        repo.toggleCommander(deck, "A")
-        repo.toggleCommander(deck, "B")
+        repo.toggleCommander(deck, "A", false)
+        repo.toggleCommander(deck, "B", false)
         assertEquals(listOf("A", "B"), commanders())
-        repo.changeDeck(deck, "A", 1)
+        repo.changeDeck(deck, "A", false, 1)
         assertEquals(listOf("A", "B"), commanders())
-        repo.toggleCommander(deck, "Boss")
+        repo.toggleCommander(deck, "Boss", false)
         assertEquals(listOf("Boss"), commanders())
         repo.setDeckFormat(deck, DeckFormat.MODERN)
         assertEquals(emptyList<String>(), commanders())
