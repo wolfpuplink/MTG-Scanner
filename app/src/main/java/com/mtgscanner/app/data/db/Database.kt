@@ -179,6 +179,14 @@ data class PlayedGame(
     val opponents: String,
 )
 
+/** What the account knows about a row. [com.mtgscanner.app.sync.SyncStore] explains and fills it. */
+@Entity(tableName = "sync_records")
+data class SyncRecord(@PrimaryKey val key: String, val localId: Long?, val value: String?, val base: String?, val at: Long)
+
+/** The account this phone last matched. Has one row at most. */
+@Entity(tableName = "sync_account")
+data class SyncAccount(@PrimaryKey val id: Int, val uid: String, val revisions: String)
+
 /** Where a scanned card is kept. Nowhere yet by default. */
 data class Filing(
     val owned: Boolean = false,
@@ -371,6 +379,13 @@ interface MtgDao {
     fun observeCard(id: String): Flow<Card?>
 
     @Query("SELECT * FROM cards WHERE id = :id") suspend fun getCard(id: String): Card?
+    /** Cards that came with an account, but whose details haven't been downloaded. */
+    @Query(
+        """SELECT cardId FROM (SELECT cardId FROM collection UNION SELECT cardId FROM deck_cards UNION SELECT cardId FROM pack_cards
+           UNION SELECT cardId FROM session_cards UNION SELECT cardId FROM history) WHERE cardId NOT IN (SELECT id FROM cards)"""
+    )
+    suspend fun cardsWithoutDetails(): List<String>
+
     /** Skips cards that are only here as part of a set's list. */
     @Query(
         """SELECT id FROM cards WHERE cardmarketId IS NULL AND id IN (SELECT cardId FROM history
@@ -574,7 +589,7 @@ interface MtgDao {
         """SELECT s.*, COUNT(pc.id) AS cardCount,
            SUM(pc.owned = 0) AS unfiled, MAX(pc.scannedAt) AS lastScanAt, $PACK_CARD_VALUE AS value
            FROM sessions s JOIN session_cards pc ON pc.sessionId = s.id JOIN cards c ON c.id = pc.cardId
-           GROUP BY s.id ORDER BY s.id DESC"""
+           GROUP BY s.id ORDER BY s.startedAt DESC, s.id DESC"""
     )
     fun observeSessions(): Flow<List<SessionSummary>>
 
@@ -753,9 +768,9 @@ class Converters {
         BoosterBox::class, Pack::class, PackCard::class, CardmarketPrice::class,
         Folder::class, FolderCard::class, CardSet::class, ScanSession::class, SessionCard::class, PlayedGame::class,
         PlayerProfile::class,
-        CardTags::class,
+        CardTags::class, SyncRecord::class, SyncAccount::class,
     ],
-    version = 11,
+    version = 12,
     exportSchema = false,
 )
 @TypeConverters(Converters::class)
@@ -767,11 +782,20 @@ abstract class MtgDatabase : RoomDatabase() {
             Room.databaseBuilder(context, MtgDatabase::class.java, NAME)
                 .addMigrations(
                     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
-                    MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
+                    MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12,
                 )
                 .build()
 
         const val NAME = "mtg.db"
+
+        /** Version 12 keeps track of what is saved to an account. */
+        val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) = listOf(
+                """CREATE TABLE sync_records (`key` TEXT NOT NULL PRIMARY KEY, localId INTEGER, value TEXT, base TEXT,
+                   at INTEGER NOT NULL)""",
+                "CREATE TABLE sync_account (id INTEGER NOT NULL PRIMARY KEY, uid TEXT NOT NULL, revisions TEXT NOT NULL)",
+            ).forEach(db::execSQL)
+        }
 
         /** Version 11 adds players, and lets a result belong to a player, a deck or both. */
         val MIGRATION_10_11 = object : Migration(10, 11) {

@@ -1,5 +1,12 @@
 package com.mtgscanner.app.data
 
+import com.mtgscanner.app.sync.Kind
+import com.mtgscanner.app.sync.SyncStore
+import androidx.room.InvalidationTracker
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.buffer
+import kotlinx.coroutines.flow.callbackFlow
 import com.mtgscanner.app.data.db.PlayerProfile
 import com.mtgscanner.app.data.db.FilledSlot
 import com.mtgscanner.app.data.db.PlayedGame
@@ -26,6 +33,7 @@ import com.mtgscanner.app.data.db.ScanSession
 import com.mtgscanner.app.data.db.SessionCard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import okio.buffer
@@ -63,6 +71,34 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
     private suspend fun saveCard(card: Card) = db.withTransaction {
         dao.upsertCard(card)
         dao.applyPrices(card.id)
+    }
+
+    // Account
+    val syncStore = SyncStore(db)
+    /** Emits whenever something that's saved to the account may have changed. */
+    fun syncChanges(): Flow<Unit> = callbackFlow {
+        val observer = object : InvalidationTracker.Observer(Kind.entries.map { it.table }.toTypedArray()) {
+            override fun onInvalidated(tables: Set<String>) { trySend(Unit) }
+        }
+        db.invalidationTracker.addObserver(observer)
+        awaitClose { db.invalidationTracker.removeObserver(observer) }
+    }.buffer(Channel.CONFLATED).flowOn(Dispatchers.IO)
+
+    private val unknownCards = HashSet<String>()
+
+    /** Gets the details of cards that came with the account, which only holds their ids. [onLeft] hears how many are left. */
+    suspend fun downloadMissingCards(onLeft: (Int) -> Unit) {
+        // Asking once is enough for a card that Scryfall doesn't have.
+        val missing = dao.cardsWithoutDetails() - unknownCards
+        missing.chunked(75).forEachIndexed { i, batch ->
+            onLeft(missing.size - i * 75)
+            val cards = scryfall.byIds(batch)
+            unknownCards += batch - cards.map { it.id }.toSet()
+            db.withTransaction {
+                dao.upsertCards(cards)
+                cards.forEach { dao.applyPrices(it.id) }
+            }
+        }
     }
 
     // Cardmarket prices

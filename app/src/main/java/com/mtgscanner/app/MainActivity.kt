@@ -50,6 +50,17 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    // Fetches what other devices saved, and sends what's new here before the app is left.
+    override fun onStart() {
+        super.onStart()
+        (application as MtgApp).account.syncNow()
+    }
+
+    override fun onStop() {
+        (application as MtgApp).account.syncNow()
+        super.onStop()
+    }
 }
 
 @Composable
@@ -83,6 +94,7 @@ private fun App(
         library = library,
         boxes = boxes,
         game = game,
+        account = (context.applicationContext as MtgApp).account,
         valueAlert = (context.applicationContext as MtgApp).valueAlert,
         onCheckUpdates = { updater.checkNow { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } },
         hasCamera = hasCamera,

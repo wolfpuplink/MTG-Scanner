@@ -7,10 +7,12 @@ import com.mtgscanner.app.data.Repository
 import com.mtgscanner.app.data.ScryfallClient
 import com.mtgscanner.app.data.db.MtgDatabase
 import okhttp3.OkHttpClient
+import java.io.File
 
 class MtgApp : Application(), ImageLoaderFactory {
     val scryfall by lazy { ScryfallClient() }
     val repository by lazy { Repository(MtgDatabase.create(this), scryfall) }
+    val account by lazy { AccountManager(this, repository, File(filesDir, "account")) }
     val valueAlert by lazy { ValueAlert(this) }
     val updater by lazy { Updater(this) }
     val tagUpdater by lazy { TagUpdater(this, repository) }

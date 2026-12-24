@@ -217,8 +217,9 @@ class DataTest {
         ).forEach(db::execSQL)
     }
 
-    /** Takes out what versions 10 and 11 added. */
+    /** Takes out what versions 10 to 12 added. */
     private fun removeResults(db: SQLiteDatabase) = listOf(
+        "DROP TABLE sync_records", "DROP TABLE sync_account",
         "DROP TABLE players", "DROP TABLE played_games", "DROP TABLE session_cards",
         """CREATE TABLE session_cards (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, sessionId INTEGER NOT NULL,
            cardId TEXT NOT NULL, foil INTEGER NOT NULL, scannedAt INTEGER NOT NULL, owned INTEGER NOT NULL,
@@ -227,12 +228,26 @@ class DataTest {
         "CREATE INDEX index_session_cards_cardId ON session_cards (cardId)",
     ).forEach(db::execSQL)
 
+    @Test fun `version 11 can start saving to an account`() = runBlocking {
+        val now = MtgDatabase.create(context)
+        Repository(now, ScryfallClient()).createDeck("Elves")
+        now.close()
+        SQLiteDatabase.openDatabase(context.getDatabasePath(MtgDatabase.NAME).path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            listOf("DROP TABLE sync_records", "DROP TABLE sync_account", "PRAGMA user_version = 11").forEach(db::execSQL)
+        }
+        val upgraded = MtgDatabase.create(context)
+        val state = Repository(upgraded, ScryfallClient()).syncStore.read()
+        assertEquals(listOf(1, true, null), listOf(state.records.size, state.changed, state.synced))
+        upgraded.close()
+    }
+
     @Test fun `version 10 results survive gaining players`() = runBlocking {
         val now = MtgDatabase.create(context)
         val deck = Repository(now, ScryfallClient()).createDeck("Elves")
         now.close()
         SQLiteDatabase.openDatabase(context.getDatabasePath(MtgDatabase.NAME).path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
             listOf(
+                "DROP TABLE sync_records", "DROP TABLE sync_account",
                 "DROP TABLE players", "DROP TABLE played_games",
                 """CREATE TABLE deck_results (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, deckId INTEGER NOT NULL,
                    playedAt INTEGER NOT NULL, result TEXT NOT NULL, opponents TEXT NOT NULL)""",
