@@ -21,16 +21,39 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         // A game that can't be read is no reason to keep the app from opening.
         prefs.getString("game", null)?.let { runCatching { LifeGame.fromJson(it) }.getOrNull() }
     )
+    /** The user's own game. A friend's game that they joined is in [SharedGame]. */
     val game = _game.asStateFlow()
+
+    init {
+        // What friends count on their phones.
+        viewModelScope.launch {
+            friends.game.state.collect { s -> if (s?.mine == true && s.game != null && s.game != _game.value) set(s.game) }
+        }
+    }
 
     private fun set(game: LifeGame) {
         _game.value = game
         prefs.edit { putString("game", game.toJson()) }
     }
 
-    fun change(edit: LifeGame.() -> LifeGame) { _game.value?.let { set(it.edit()) } }
+    fun change(edit: LifeGame.() -> LifeGame) {
+        val shared = friends.game
+        if (shared.state.value?.mine == true) {
+            shared.change(edit)
+            shared.state.value?.game?.let(::set)
+        } else _game.value?.let { set(it.edit()) }
+    }
 
-    fun start(seats: List<Seat>, startingLife: Int) = set(LifeGame.newGame(seats, startingLife, System.currentTimeMillis()))
+    fun start(seats: List<Seat>, startingLife: Int) {
+        set(LifeGame.newGame(seats, startingLife, System.currentTimeMillis()))
+        friends.startGame(_game.value!!)
+    }
+
+    /** New names and decks, and perhaps friends who joined later, for the game that's going on. */
+    fun changeSeats(seats: List<Seat>) {
+        change { withSeats(seats) }
+        _game.value?.let(friends::startGame)
+    }
 
     fun reset() = change { reset(System.currentTimeMillis()) }
 

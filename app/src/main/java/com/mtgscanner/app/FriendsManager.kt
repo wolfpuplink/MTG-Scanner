@@ -5,6 +5,7 @@ import androidx.core.content.edit
 import com.mtgscanner.app.data.Card
 import com.mtgscanner.app.data.FriendOutcome
 import com.mtgscanner.app.data.GameResult
+import com.mtgscanner.app.data.LifeGame
 import com.mtgscanner.app.data.Repository
 import com.mtgscanner.app.sync.AccountException
 import com.mtgscanner.app.sync.ConflictException
@@ -37,9 +38,13 @@ import java.io.IOException
 import java.security.SecureRandom
 
 /** How friends see the user. */
-data class Profile(val name: String, val code: String, val shares: Set<Share>)
+data class Profile(val name: String, val code: String)
 
-data class Friend(val uid: String, val name: String, val accepted: Boolean, /** They asked the user. */ val askedMe: Boolean)
+data class Friend(
+    val uid: String, val name: String, val accepted: Boolean, /** They asked the user. */ val askedMe: Boolean,
+    /** What the user lets them see. */
+    val shares: Set<Share> = emptySet(),
+)
 
 /** A friend's game that can be joined. [joined] once the user has a seat, with [myDeck] if they chose one. */
 data class OpenTable(val host: String, val id: String, val hostName: String, val joined: Boolean, val myDeck: String?)
@@ -82,23 +87,24 @@ class FriendsManager(
     /** An account on its way out, which isn't to get a new profile. */
     private var deleted: String? = null
 
+    val game = SharedGame(firebase, prefs, scope, login)
+
     // ---------- Friends ----------
 
     fun refresh() = act(quiet = true) { load(it) }
 
-    fun saveProfile(name: String, shares: Set<Share>) = act {
+    fun setName(name: String) = act {
         load(it)
         val code = _state.value.profile?.code ?: return@act
         val clean = name.trim().take(MAX_FRIEND_NAME)
         firebase.write(
             it,
             listOf(
-                Write("profiles/${it.uid}", mapOf("name" to clean, "shares" to shares.text()), exists = true, partly = true),
+                Write("profiles/${it.uid}", mapOf("name" to clean), exists = true, partly = true),
                 Write("codes/$code", mapOf("name" to clean), exists = true, partly = true),
             ),
         )
         load(it)
-        publish(it)
     }
 
     /** The name given when registering, for the profile that is made after it. */
@@ -115,7 +121,7 @@ class FriendsManager(
                     login,
                     listOf(
                         Write("codes/$code", mapOf("uid" to login.uid, "name" to name), exists = false),
-                        Write("profiles/${login.uid}", mapOf("name" to name, "code" to code, "shares" to Share.entries.toSet().text()), exists = false),
+                        Write("profiles/${login.uid}", mapOf("name" to name, "code" to code, PER_FRIEND to true), exists = false),
                     ),
                 )
             } catch (e: ConflictException) {
@@ -126,13 +132,11 @@ class FriendsManager(
         throw IOException("No code was free")
     }
 
-    fun setSharing(share: Share, on: Boolean) = act {
+    /** Lets one friend see something, or no longer. */
+    fun setSharing(uid: String, share: Share, on: Boolean) = act {
         load(it)
-        val shares = _state.value.profile?.shares ?: return@act
-        firebase.write(
-            it,
-            listOf(Write("profiles/${it.uid}", mapOf("shares" to (if (on) shares + share else shares - share).text()), exists = true, partly = true)),
-        )
+        val shares = _state.value.friends.find { f -> f.uid == uid && f.accepted }?.shares ?: return@act
+        firebase.write(it, listOf(sharing(it, uid, if (on) shares + share else shares - share)))
         load(it)
         publish(it)
     }
@@ -166,10 +170,14 @@ class FriendsManager(
     fun remove(uid: String) = act {
         firebase.write(
             it,
-            listOf(Write(pair(it.uid, uid), null), Write("tables/$uid/seats/${it.uid}", null), Write("tables/${it.uid}/seats/$uid", null)),
+            listOf(Write(pair(it.uid, uid), null), Write("shares/${it.uid}/with/$uid", null), Write("shares/$uid/with/${it.uid}", null), Write("tables/$uid/seats/${it.uid}", null), Write("tables/${it.uid}/seats/$uid", null)),
         )
         load(it)
+        publish(it)
     }
+
+    private fun sharing(login: Login, uid: String, shares: Set<Share>) =
+        Write("shares/${login.uid}/with/$uid", Share.entries.associate { it.path to (it in shares) })
 
     private fun acceptance(login: Login, uid: String) = Write(pair(login.uid, uid), mapOf("accepted" to true), exists = true, partly = true)
     private fun pair(a: String, b: String) = "friends/" + listOf(a, b).sorted().joinToString("_")
@@ -186,23 +194,43 @@ class FriendsManager(
         // The rules look up each friendship, and allow only so many at a time.
         val names = pairs.chunked(AT_ONCE).flatMap { some -> firebase.read(login, some.map { "profiles/${it.other()}" }) }
             .mapNotNull { p -> p?.let { it.name to it.text("name") } }.toMap()
-        val friends = pairs.map { p ->
-            Friend(p.other(), names[p.other()] ?: "Someone", p.fields["accepted"] == true, askedMe = p.text("from") != me)
-        }.sortedBy { it.name.lowercase() }
-        val tables = friends.filter { it.accepted }.chunked(AT_ONCE).flatMap { some ->
-            val found = firebase.read(login, some.map { "tables/${it.uid}" } + some.map { "tables/${it.uid}/seats/$me" })
-            some.mapIndexedNotNull { i, friend ->
-                val table = found[i]?.takeIf { System.currentTimeMillis() - (it.text("openedAt").toLongOrNull() ?: 0) < TABLE_MS }
-                val seat = found[some.size + i]?.takeIf { it.text("table") == table?.text("id") }
-                table?.let { OpenTable(friend.uid, it.text("id"), friend.name, seat != null, seat?.text("deckName")?.ifEmpty { null }) }
-            }
+        val shares = firebase.find(login, "shares/$me/with")
+            .associate { it.name to Share.entries.filter { s -> it.fields[s.path] == true }.toSet() }.toMutableMap()
+        if (profile.fields[PER_FRIEND] != true) {
+            // Everyone used to see the same, so those who are friends already carry on seeing it.
+            val before = profile.text("shares").split(",").mapNotNull { s -> Share.entries.find { it.path == s } }.toSet()
+            val old = pairs.filter { it.fields["accepted"] == true && it.other() !in shares }.map { it.other() }
+            firebase.write(
+                login, old.map { sharing(login, it, before) } + Write("profiles/$me", mapOf(PER_FRIEND to true), exists = true, partly = true),
+            )
+            old.forEach { shares[it] = before }
         }
-        show(login) { it.copy(profile = profile.toProfile(), friends = friends, tables = tables) }
+        val friends = pairs.map { p ->
+            Friend(
+                p.other(), names[p.other()] ?: "Someone", p.fields["accepted"] == true, askedMe = p.text("from") != me,
+                shares[p.other()].orEmpty(),
+            )
+        }.sortedBy { it.name.lowercase() }
+        val tables = openTables(login, friends)
+        show(login) { it.copy(profile = Profile(profile.text("name"), profile.text("code")), friends = friends, tables = tables) }
     }
 
-    private fun Document.toProfile() =
-        Profile(text("name"), text("code"), text("shares").split(",").mapNotNull { s -> Share.entries.find { it.path == s } }.toSet())
-    private fun Set<Share>.text() = joinToString(",") { it.path }
+    /** Looks only for games to join, which is quicker than [refresh]. */
+    fun refreshTables() = act(quiet = true) {
+        if (_state.value.profile == null) return@act load(it)
+        val tables = openTables(it, _state.value.friends)
+        show(it) { s -> s.copy(tables = tables) }
+    }
+
+    private suspend fun openTables(login: Login, friends: List<Friend>): List<OpenTable> =
+        friends.filter { it.accepted }.chunked(AT_ONCE).flatMap { some ->
+            val open = some.zip(firebase.read(login, some.map { "tables/${it.uid}" })).mapNotNull { (f, t) -> t?.takeIf { !it.expired() }?.let { f to it } }
+            val seats = firebase.read(login, open.map { (friend, _) -> "tables/${friend.uid}/seats/${login.uid}" })
+            open.zip(seats) { (friend, table), seat ->
+                val mine = seat?.takeIf { it.text("table") == table.text("id") }
+                OpenTable(friend.uid, table.text("id"), friend.name, mine != null, mine?.text("deckName")?.ifEmpty { null })
+            }
+        }
 
     /** Unless the user has logged out in the meantime. */
     private fun show(login: Login, change: (FriendsState) -> FriendsState) {
@@ -214,7 +242,7 @@ class FriendsManager(
     /** Brings the shared copies up to date. The profile remembers what they hold, whichever phone sent them. */
     private suspend fun publish(login: Login) {
         val profile = firebase.read(login, listOf("profiles/${login.uid}")).single() ?: return
-        val shares = profile.toProfile().shares
+        val shares = _state.value.friends.filter { it.accepted }.flatMap { it.shares }.toSet()
         val records = if (shares.isEmpty()) emptyMap() else repo.syncStore.read().records
         Share.entries.forEach { share ->
             val field = "${share.path}Hash"
@@ -265,11 +293,13 @@ class FriendsManager(
                 ),
             ),
         )
+        game.join(table.host, table.hostName, table.id, deck?.name)
         load(it)
     }
 
-    fun leave(table: OpenTable) = act {
-        firebase.write(it, listOf(Write("tables/${table.host}/seats/${it.uid}", null)))
+    fun leave(host: String) = act {
+        if (game.state.value?.let { g -> !g.mine && g.host == host } == true) game.leave()
+        firebase.write(it, listOf(Write("tables/$host/seats/${it.uid}", null)))
         load(it)
     }
 
@@ -298,11 +328,21 @@ class FriendsManager(
         show(it) { s -> s.copy(hosting = s.hosting?.let { h -> h.copy(guests = h.guests.filter { g -> g.uid != uid }) }) }
     }
 
+    /** The game appears on the phones of the friends in it, and nobody else can join any more. */
+    fun startGame(started: LifeGame) {
+        if (started.seats.any { it.friendId != null }) game.host(started, _state.value.hosting?.id) else if (game.state.value?.mine == true) game.leave()
+        closeTable()
+    }
+
     /** Nobody can join any more. Those who did stay in the game. */
     fun closeTable() {
         if (_state.value.hosting == null) return
         _state.update { it.copy(hosting = null) }
         act(quiet = true) {
+            // Friends look for the game once the table is gone, so it has to be there first.
+            game.sync()
+            // Without a connection the table stays, and friends still find the game once it gets there.
+            if (game.state.value?.let { g -> g.mine && g.offline } == true) return@act
             if (_state.value.hosting != null) return@act
             val seats = firebase.find(it, "tables/${it.uid}/seats")
             firebase.write(it, seats.map { s -> Write(s.path, null) } + Write("tables/${it.uid}", null))
@@ -365,7 +405,7 @@ class FriendsManager(
         publish(it)
     }
 
-    fun forget() { _state.value = FriendsState() }
+    fun forget() { _state.value = FriendsState(); game.forget() }
 
     suspend fun deleteData(login: Login) = lock.withLock {
         deleted = login.uid
@@ -376,7 +416,9 @@ class FriendsManager(
             val others = pairs.flatMap { (it.fields["users"] as? List<*>).orEmpty() }.filter { it != me }
             val paths = pairs.map { it.path } + others.map { "tables/$it/seats/$me" } + listOfNotNull(code?.let { "codes/$it" }) +
                 (firebase.find(login, "inbox/$me/results") + firebase.find(login, "tables/$me/seats")).map { it.path } +
-                Share.entries.map { "shares/$me/kinds/${it.path}" } + "tables/$me" + "profiles/$me"
+                Share.entries.map { "shares/$me/kinds/${it.path}" } +
+                (others + firebase.find(login, "shares/$me/with").map { it.name }).distinct().map { "shares/$me/with/$it" } +
+                others.map { "shares/$it/with/$me" } + "games/$me" + "tables/$me" + "profiles/$me"
             paths.chunked(400).forEach { some -> firebase.write(login, some.map { Write(it, null) }) }
         } catch (e: NotAllowedException) {
             // Without the rules for friends, nothing of the kind has been saved.
@@ -413,13 +455,13 @@ class FriendsManager(
     }
 
     private companion object {
+        /** Marks a profile whose owner chooses what to share with each friend. */
+        const val PER_FRIEND = "perFriend"
         /** Leaves out letters and digits that look alike. */
         const val CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
         const val CODE_LENGTH = 8
         const val CODE_TRIES = 3
         const val AT_ONCE = 10
-        /** A game nobody started is no longer shown after this. */
-        const val TABLE_MS = 2 * 60 * 60 * 1000L
         /** Firestore's documents hold a mebibyte. */
         const val MAX_SHARE = 1_000_000
         const val MAX_DECK_NAME = 60
@@ -429,3 +471,7 @@ class FriendsManager(
 }
 
 const val MAX_FRIEND_NAME = 20
+
+/** A game nobody started is no longer shown after this. */
+private const val TABLE_MS = 2 * 60 * 60 * 1000L
+internal fun Document.expired() = System.currentTimeMillis() - (text("openedAt").toLongOrNull() ?: 0) >= TABLE_MS

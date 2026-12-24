@@ -56,6 +56,9 @@ class AccountManager(
     private val lock = Mutex()
     private var waiting: Job? = null
     val friends = FriendsManager(repo, firebase, context.getSharedPreferences("friends", Context.MODE_PRIVATE), scope) { login }
+    val uid get() = login?.uid
+    /** The game that friends count along with, on either side. */
+    val game get() = friends.game
 
     @Volatile private var login: Login? = prefs.getString("uid", null)?.let {
         Login(it, prefs.getString("email", null).orEmpty(), prefs.getString("refreshToken", null).orEmpty())

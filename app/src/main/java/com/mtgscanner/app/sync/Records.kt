@@ -129,7 +129,7 @@ private fun addUp(kind: Kind, key: String, base: String?, local: Record?, remote
     return Record(kind.record(row).second, newest.at)
 }
 
-/** Drops what's left of things that are gone, and copies in folders beyond those owned. */
+/** Drops what's left of things that are gone, and copies in folders beyond those owned and not in a deck. */
 private fun tidy(records: HashMap<String, Record>): Records {
     Kind.entries.filter { it.refs.isNotEmpty() }.forEach { kind ->
         // Collected first, as records change along the way.
@@ -151,10 +151,17 @@ private fun tidy(records: HashMap<String, Record>): Records {
             else if (changed) records[key] = record.copy(value = kind.record(row).second)
         }
     }
+    // Copies in a deck aren't in a folder too.
+    val used = HashMap<List<String>, Long>()
+    records.filterKeys { Kind.of(it) == Kind.DECK_CARD }.forEach { (key, record) ->
+        val row = Kind.DECK_CARD.row(key, record.value)
+        used.merge(key.split("|").drop(2), (row[3] as Number).toLong() - (row[4] as Number).toLong(), Long::plus)
+    }
     records.filterKeys { Kind.of(it) == Kind.FOLDER_CARD }.entries.groupBy { it.key.split("|").drop(2) }.forEach { (card, held) ->
         fun quantity(kind: Kind, key: String, value: String) = (kind.row(key, value).last() as Number).toLong()
         val ownKey = "${Kind.COLLECTION.prefix}|${card.joinToString("|")}"
-        var free = records[ownKey]?.let { quantity(Kind.COLLECTION, ownKey, it.value) } ?: 0
+        val owned = records[ownKey]?.let { quantity(Kind.COLLECTION, ownKey, it.value) } ?: 0
+        var free = (owned - (used[card] ?: 0)).coerceAtLeast(0)
         held.sortedBy { it.key }.forEach { (key, record) ->
             val here = quantity(Kind.FOLDER_CARD, key, record.value)
             val kept = minOf(here, free)

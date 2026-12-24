@@ -575,7 +575,7 @@ private fun AddToMenu(
     onNewFolder: (String) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
-    var naming by remember { mutableStateOf<String?>(null) } // "deck" or "folder"
+    var naming by remember { mutableStateOf<String?>(null) } // "deck" or "box"
     Box {
         TextButton(onClick = { open = true }) {
             Text(
@@ -603,9 +603,9 @@ private fun AddToMenu(
             HorizontalDivider()
             option("Collection") { onPick(AddTarget.Collection) }
             folders.forEach { folder ->
-                option("Folder: ${folder.name}") { onPick(AddTarget.InFolder(folder.id, folder.name)) }
+                option("Box: ${folder.name}") { onPick(AddTarget.InFolder(folder.id, folder.name)) }
             }
-            option("New folder…") { naming = "folder" }
+            option("New box…") { naming = "box" }
             HorizontalDivider()
             decks.forEach { deck -> option(deck.name) { onPick(AddTarget.InDeck(deck.id, deck.name)) } }
             option("New deck…") { naming = "deck" }
@@ -618,7 +618,7 @@ private fun AddToMenu(
             confirmLabel = "Create",
             onConfirm = { naming = null; if (kind == "deck") onNewDeck(it) else onNewFolder(it) },
             onDismiss = { naming = null },
-            fieldLabel = if (kind == "deck") "Deck name" else "Folder name",
+            fieldLabel = if (kind == "deck") "Deck name" else "Box name",
         )
     }
 }

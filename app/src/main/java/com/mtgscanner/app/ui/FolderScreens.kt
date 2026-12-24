@@ -1,6 +1,18 @@
 package com.mtgscanner.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.mtgscanner.app.AddTarget
+import com.mtgscanner.app.data.CardFilter
+import com.mtgscanner.app.data.db.artUrl
+import com.mtgscanner.app.data.matchesText
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -40,28 +52,147 @@ import com.mtgscanner.app.data.eurValue
 import com.mtgscanner.app.data.totalCount
 import com.mtgscanner.app.data.totalEur
 
-/** The Folders part of the Collection tab. */
+/** The boxes that fill themselves. */
+enum class Pile(val title: String) { ALL("All cards"), UNSORTED("Unsorted"), DECKS("In Decks") }
+
+/** Every card of the collection by where it is: unsorted, in a deck, or in one of the user's own boxes. */
 @Composable
-internal fun FolderList(library: LibraryViewModel, onOpenFolder: (Long) -> Unit) {
+internal fun BoxList(library: LibraryViewModel, all: List<CardWithQuantity>, onOpenFolder: (Long) -> Unit, onOpenPile: (Pile) -> Unit) {
     val folders by library.folders.collectAsStateWithLifecycle()
-    val list = folders
-    when {
-        list == null -> Loading()
-        list.isEmpty() -> EmptyState(
-            "No folders yet",
-            "Make one for each binder or box you keep cards in. Cards in folders still count in your collection.",
-        )
-        else -> LazyColumn(
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 96.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            items(list, key = { it.id }) { f ->
-                ArtTile(
-                    f.name, "${cardCount(f.cardCount)} · ${formatEur(f.value)}", f.coverUrl, f.coverArtist,
-                    onClick = { onOpenFolder(f.id) },
-                )
+    val unsorted by library.unsorted.collectAsStateWithLifecycle()
+    val inDecks by library.inDecks.collectAsStateWithLifecycle()
+    val boxes = folders ?: return Loading()
+    val loose = unsorted ?: return Loading()
+    val used = inDecks ?: return Loading()
+    ValuePanel(totalEur(all), "${cardCount(totalCount(all))} · ${all.distinctBy { it.card.id }.size} different")
+    LazyColumn(
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (all.isNotEmpty()) item(key = "all") {
+            TextButton(onClick = { onOpenPile(Pile.ALL) }) { Text("See all cards in one list") }
+        }
+        item(key = "unsorted") { PileTile(Pile.UNSORTED, loose, onOpenPile) }
+        item(key = "decks") { PileTile(Pile.DECKS, used, onOpenPile) }
+        items(boxes, key = { it.id }) { f ->
+            ArtTile(
+                f.name, "${cardCount(f.cardCount)} · ${formatEur(f.value)}", f.coverUrl, f.coverArtist,
+                onClick = { onOpenFolder(f.id) },
+            )
+        }
+        if (all.isEmpty()) item(key = "hint") {
+            Text("Scan some cards, then move the session here. New cards start in Unsorted.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun PileTile(pile: Pile, cards: List<CardWithQuantity>, onOpen: (Pile) -> Unit) {
+    val dearest = remember(cards) { cards.maxByOrNull { it.card.eurValue(it.foil) ?: 0.0 }?.card }
+    ArtTile(
+        pile.title, "${cardCount(totalCount(cards))} · ${formatEur(totalEur(cards))}", artUrl(dearest?.imageUrls?.firstOrNull()), dearest?.artist,
+        onClick = { onOpen(pile) },
+    )
+}
+
+/** The cards of a box that fills itself. Unsorted ones can be picked and put in a box together. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PileScreen(pile: Pile, library: LibraryViewModel, onBack: () -> Unit, onOpenCard: (String) -> Unit) {
+    val cards by when (pile) {
+        Pile.ALL -> library.collection
+        Pile.UNSORTED -> library.unsorted
+        Pile.DECKS -> library.inDecks
+    }.collectAsStateWithLifecycle()
+    val folders by library.folders.collectAsStateWithLifecycle()
+    val tags by library.cardTags.collectAsStateWithLifecycle()
+    val tagStatus by library.tagStatus.collectAsStateWithLifecycle()
+    var text by rememberSaveable { mutableStateOf("") }
+    var filter by remember { mutableStateOf(CardFilter()) }
+    var filtering by remember { mutableStateOf(false) }
+    // Null unless cards are being picked.
+    var picked by remember { mutableStateOf<Set<String>?>(null) }
+    var moving by remember { mutableStateOf(false) }
+    fun key(item: CardWithQuantity) = "${item.card.id} ${item.foil}"
+    val all = cards
+    val shown = remember(all, text, filter, tags) {
+        all.orEmpty().filter { it.card.matchesText(text) && filter.matches(it, tags[it.card.id].orEmpty()) }
+    }
+    val chosen = all.orEmpty().filter { key(it) in picked.orEmpty() }
+    BackHandler(picked != null) { picked = null }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(if (picked != null) "Choose cards" else pile.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                navigationIcon = { BackButton { if (picked != null) picked = null else onBack() } },
+                actions = {
+                    val now = picked
+                    if (now != null) {
+                        val keys = shown.map(::key).toSet()
+                        val every = now.containsAll(keys)
+                        TextButton(onClick = { picked = if (every) now - keys else now + keys }) { Text(if (every) "Select none" else "Select all") }
+                    } else if (pile == Pile.UNSORTED && !all.isNullOrEmpty()) TextButton(onClick = { picked = emptySet() }) { Text("Sort") }
+                    if (!all.isNullOrEmpty()) IconButton(onClick = { filtering = true }) {
+                        BadgedBox(badge = { if (filter.count > 0) Badge { Text("${filter.count}") } }) {
+                            Icon(Icons.Filled.FilterList, contentDescription = "Filter")
+                        }
+                    }
+                },
+            )
+        },
+        bottomBar = {
+            if (chosen.isNotEmpty()) Button(
+                onClick = { moving = true }, modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp),
+            ) { Text("Put ${cardCount(totalCount(chosen))} in a box…") }
+        },
+    ) { padding ->
+        Column(Modifier.padding(padding)) {
+            when {
+                all == null -> Loading()
+                all.isEmpty() -> when (pile) {
+                    Pile.UNSORTED -> EmptyState("Nothing to sort", "Every card in your collection is in a box or a deck.")
+                    Pile.DECKS -> EmptyState("No cards in decks", "Cards you put in a deck show up here, and leave the box they were in.")
+                    Pile.ALL -> EmptyState("Your collection is empty", "Scan some cards, then move the session to your collection.")
+                }
+                else -> {
+                    ValuePanel(totalEur(shown), "${cardCount(totalCount(shown))} · ${shown.distinctBy { it.card.id }.size} different")
+                    OutlinedTextField(
+                        text, { text = it }, singleLine = true, placeholder = { Text("Name or type, such as Elf") },
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
+                    LazyColumn {
+                        items(shown, key = ::key) { item ->
+                            fun toggle() { picked = picked?.let { if (key(item) in it) it - key(item) else it + key(item) } }
+                            CardRow(
+                                item.card, item.card.setLine() + if (picked != null && item.quantity > 1) " · ×${item.quantity}" else "",
+                                onClick = { if (picked != null) toggle() else onOpenCard(item.card.id) },
+                                price = item.card.eurValue(item.foil), foil = item.foil, tags = tags[item.card.id].orEmpty(),
+                            ) {
+                                when {
+                                    picked != null -> Checkbox(
+                                        key(item) in picked.orEmpty(), onCheckedChange = { toggle() },
+                                        modifier = Modifier.semantics { contentDescription = "Select ${item.card.name}" },
+                                    )
+                                    // Taking one out here would leave the deck with a card that isn't owned.
+                                    pile == Pile.DECKS -> Text("×${item.quantity}", style = MaterialTheme.typography.titleMedium)
+                                    else -> QuantityStepper(item.quantity, onChange = { library.changeCollection(item.card.id, item.foil, it) })
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
+    }
+    if (moving) DestinationDialog(
+        title = "Put ${cardCount(totalCount(chosen))} in", collection = false, folders = folders.orEmpty(), decks = null,
+        onPick = { (it as? AddTarget.InFolder)?.let { f -> library.addToFolder(f.id, chosen) }; moving = false; picked = null },
+        onNewFolder = { name -> library.createFolder(name) { library.addToFolder(it, chosen) }; moving = false; picked = null },
+        onDismiss = { moving = false },
+    )
+    if (filtering) ModalBottomSheet(onDismissRequest = { filtering = false }) {
+        FilterContent(filter, totalCount(shown), tagStatus, onChange = { filter = it }, onDownloadTags = library::updateTags)
     }
 }
 
@@ -92,10 +223,10 @@ fun FolderScreen(
                 },
                 actions = {
                     IconButton(onClick = { renaming = true }) {
-                        Icon(Icons.Filled.Edit, contentDescription = "Rename folder")
+                        Icon(Icons.Filled.Edit, contentDescription = "Rename box")
                     }
                     IconButton(onClick = { confirmDelete = true }) {
-                        Icon(Icons.Filled.Delete, contentDescription = "Delete folder")
+                        Icon(Icons.Filled.Delete, contentDescription = "Delete box")
                     }
                 },
             )
@@ -113,8 +244,8 @@ fun FolderScreen(
             when {
                 list == null -> Loading()
                 list.isEmpty() -> EmptyState(
-                    "This folder is empty",
-                    "Tap “Add cards” to choose from your collection, or pick this folder under “To” on the Scan tab.",
+                    "This box is empty",
+                    "Tap “Add cards” to choose from your unsorted cards, or pick this box under “To” on the Scan tab.",
                 )
                 else -> {
                     ValuePanel(totalEur(list), cardCount(totalCount(list)))
@@ -141,18 +272,18 @@ fun FolderScreen(
 
     if (renaming) {
         NameDialog(
-            title = "Rename folder",
+            title = "Rename box",
             initial = folder?.name.orEmpty(),
             confirmLabel = "Save",
             onConfirm = { library.renameFolder(folderId, it); renaming = false },
             onDismiss = { renaming = false },
-            fieldLabel = "Folder name",
+            fieldLabel = "Box name",
         )
     }
     if (confirmDelete) {
         ConfirmDialog(
             title = "Delete “${folder?.name.orEmpty()}”?",
-            body = "The cards stay in your collection.",
+            body = "The cards stay in your collection, under Unsorted.",
             confirmLabel = "Delete",
             onConfirm = { confirmDelete = false; library.deleteFolder(folderId); onBack() },
             onDismiss = { confirmDelete = false },
@@ -160,13 +291,13 @@ fun FolderScreen(
     }
 }
 
-/** Picks cards from the collection that aren't in a folder yet. */
+/** Picks unsorted cards for a box. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddToFolderScreen(folderId: Long, library: LibraryViewModel, onDone: () -> Unit) {
     val folderFlow = remember(folderId) { library.folder(folderId) }
     val folder by folderFlow.collectAsStateWithLifecycle(initialValue = null)
-    val cards by library.outsideFolders.collectAsStateWithLifecycle(initialValue = null)
+    val cards by library.unsorted.collectAsStateWithLifecycle()
     var filter by remember { mutableStateOf("") }
     var picked by remember { mutableStateOf(emptySet<String>()) }
     fun key(item: CardWithQuantity) = "${item.card.id} ${item.foil}"
@@ -212,7 +343,7 @@ fun AddToFolderScreen(folderId: Long, library: LibraryViewModel, onDone: () -> U
                 list == null -> Loading()
                 list.isEmpty() -> EmptyState(
                     "Nothing to add",
-                    "Every card in your collection is already in a folder.",
+                    "Every card in your collection is already in a box or a deck.",
                 )
                 else -> {
                     OutlinedTextField(

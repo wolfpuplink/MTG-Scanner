@@ -87,7 +87,7 @@ internal fun LogInContent(
     var password by remember { mutableStateOf("") }
     val creating = tab == 1
     Text(
-        "An account keeps your collection, decks, folders, boxes, scan sessions, players and results safe online, " +
+        "An account keeps your collection, decks, boxes, scan sessions, players and results safe online, " +
             "and brings them along to any phone you log in on.",
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )

@@ -73,6 +73,15 @@ import androidx.compose.ui.unit.min
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mtgscanner.app.AccountManager
 import com.mtgscanner.app.GameViewModel
+import com.mtgscanner.app.OpenTable
+import com.mtgscanner.app.Shared
+import com.mtgscanner.app.data.db.DeckSummary
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.TopAppBar
 import com.mtgscanner.app.LibraryViewModel
 import com.mtgscanner.app.data.LifeGame
 import com.mtgscanner.app.data.Player
@@ -80,6 +89,8 @@ import com.mtgscanner.app.data.commanderTax
 import kotlinx.coroutines.delay
 
 private const val GUESTS_MS = 4_000L
+private const val TABLES_MS = 10_000L
+private const val SHARED_MS = 3_000L
 
 /** One per seat. */
 internal val SeatColors = FoilColors + Color(0xFFDDEB8A)
@@ -98,6 +109,15 @@ fun GameScreen(
     var setupOf by rememberSaveable { mutableStateOf(game?.startedAt?.takeIf { deckId != null }) }
     var ending by remember { mutableStateOf(false) }
 
+    val shared by account.game.state.collectAsStateWithLifecycle()
+    val theirs = shared?.takeIf { !it.mine }
+    // Often enough that everyone sees the same, without using up the free database.
+    if (shared != null) WhileShown(shared?.table, SHARED_MS, account.game::refresh)
+    if (theirs != null && deckId == null) {
+        JoinedGame(theirs, account, decks.orEmpty(), onBack, onPlaying)
+        return
+    }
+
     val current = game
     if (current == null || current.startedAt == setupOf) {
         // Going back from a change of players returns to the game, unless the deck's page asked for it.
@@ -109,15 +129,17 @@ fun GameScreen(
         val social by friends.state.collectAsStateWithLifecycle()
         val hosting = social.hosting
         if (hosting != null) WhileShown(hosting.id, GUESTS_MS, friends::updateGuests)
+        else if (account.available && deckId == null) WhileShown("tables", TABLES_MS, friends::refreshTables)
         when {
             list == null || people == null -> Loading()
             else -> GameSetup(
                 current, list, people, deckId, library::hasTwoCommanders, library::createPlayer,
                 onBack = if (toGame) ({ setupOf = null }) else onBack.takeIf { deckId != null },
-                onKeep = { seats -> friends.closeTable(); vm.change { withSeats(seats) }; setupOf = null },
-                onStart = { seats, life -> friends.closeTable(); vm.start(seats, life); setupOf = null },
+                onKeep = { seats -> vm.changeSeats(seats); setupOf = null },
+                onStart = { seats, life -> vm.start(seats, life); setupOf = null },
                 friends = if (!account.available) null else FriendsInSetup(
-                    ready = social.friends.any { it.accepted }, guests = hosting?.guests, error = social.error, canJoin = social.tables.map { it.hostName },
+                    ready = social.friends.any { it.accepted }, guests = hosting?.guests, error = social.error, 
+                    tables = if (deckId == null) social.tables else emptyList(), working = social.working, onJoin = friends::join,
                     onOpen = { if (it) friends.openTable() else friends.closeTable() }, onRemove = friends::removeGuest, onFriends = onFriends,
                 ),
             )
@@ -125,14 +147,12 @@ fun GameScreen(
         return
     }
 
-    val view = LocalView.current
-    DisposableEffect(Unit) {
-        view.keepScreenOn = true
-        onPlaying(true)
-        onDispose { view.keepScreenOn = false; onPlaying(false) }
-    }
+    FullScreen(onPlaying)
     BackHandler(onBack = onBack)
-    GameBoard(current, vm::change, onBack = onBack, onPlayers = { setupOf = current.startedAt }, onEnd = { ending = true })
+    GameBoard(
+        current, vm::change, onBack = onBack, onPlayers = { setupOf = current.startedAt }, onEnd = { ending = true },
+        offline = shared?.offline == true,
+    )
     if (ending) ModalBottomSheet(onDismissRequest = { ending = false }) {
         EndGameContent(
             current,
@@ -142,9 +162,62 @@ fun GameScreen(
     }
 }
 
+@Composable
+private fun FullScreen(onPlaying: (Boolean) -> Unit) {
+    val view = LocalView.current
+    DisposableEffect(Unit) {
+        view.keepScreenOn = true
+        onPlaying(true)
+        onDispose { view.keepScreenOn = false; onPlaying(false) }
+    }
+}
+
+/** A friend's game: a wait for it to start, then the same life totals as on their phone. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun JoinedGame(joined: Shared, account: AccountManager, decks: List<DeckSummary>, onBack: () -> Unit, onPlaying: (Boolean) -> Unit) {
+    val game = joined.game
+    val me = remember { account.uid }
+    var leaving by remember { mutableStateOf(false) }
+    if (game != null) {
+        FullScreen(onPlaying)
+        BackHandler(onBack = onBack)
+        GameBoard(
+            game, account.game::change, onBack = onBack, onPlayers = null, onEnd = { leaving = true }, offline = joined.offline,
+            mine = game.seats.indexOfFirst { it.friendId == me }.takeIf { it >= 0 },
+        )
+    } else {
+        var choosing by remember { mutableStateOf(false) }
+        val table = OpenTable(joined.host, joined.table, joined.hostName, joined = true, joined.deckName)
+        val social by account.friends.state.collectAsStateWithLifecycle()
+        Scaffold(topBar = { TopAppBar(title = { Text("Life counter") }, navigationIcon = { MenuButton() }) }) { padding ->
+            Column(Modifier.padding(padding).fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("You're in ${joined.hostName}'s game", style = MaterialTheme.typography.headlineSmall)
+                Text(joined.deckName?.let { "You're playing $it." } ?: "You haven't chosen a deck.")
+                Text("The life totals show up here when ${joined.hostName} starts the game.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (joined.offline) Text("No connection. Trying again…", color = MaterialTheme.colorScheme.error)
+                social.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { choosing = true }, enabled = !social.working) { Text("Change deck") }
+                    TextButton(onClick = { account.friends.leave(joined.host) }) { Text("Leave") }
+                }
+            }
+        }
+        if (choosing) ModalBottomSheet(onDismissRequest = { choosing = false }) {
+            JoinContent(table, decks) { deck -> choosing = false; account.friends.join(table, deck) }
+        }
+    }
+    if (leaving) ConfirmDialog(
+        title = "Leave ${joined.hostName}'s game?",
+        body = "It carries on without your phone, and your result still goes on your deck's record. You can't come back to it by yourself.",
+        confirmLabel = "Leave", onConfirm = { leaving = false; account.friends.leave(joined.host) }, onDismiss = { leaving = false },
+    )
+}
+
 /** Seats in rows of two, facing the sides of the phone. An odd player out sits at the bottom. */
-private fun seatRows(players: Int): List<List<Int>> =
-    if (players == 2) listOf(listOf(0), listOf(1)) else (0 until players).chunked(2)
+private fun seatRows(players: Int, mine: Int?): List<List<Int>> =
+    if (mine != null) (0 until players).minus(mine).chunked(2) + listOf(listOf(mine)) else if (players == 2) listOf(listOf(0), listOf(1)) else (0 until players).chunked(2)
 
 /** How far a seat's panel is turned so its player can read it. */
 internal fun seatRotation(players: Int, seat: Int): Int = when {
@@ -170,21 +243,27 @@ internal fun GameBoard(
     game: LifeGame,
     change: (LifeGame.() -> LifeGame) -> Unit,
     onBack: () -> Unit,
-    onPlayers: () -> Unit,
+    /** Null in a friend's game, which only they can set up and end. */
+    onPlayers: (() -> Unit)?,
     onEnd: () -> Unit,
+    offline: Boolean = false,
+    /** The seat of whoever holds the phone. It's at the bottom, and all of the others face the same way. */
+    mine: Int? = null,
 ) {
+    fun turn(players: Int, seat: Int) = if (mine != null) 0 else seatRotation(players, seat)
     var counting by rememberSaveable { mutableStateOf<Int?>(null) }
     val count = game.players.size
     val colours = seatColours(game.seats).map { SeatColors[it] }
     Box(Modifier.fillMaxSize().background(Ink).safeDrawingPadding()) {
         Column(Modifier.fillMaxSize().padding(4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            seatRows(count).forEachIndexed { i, row ->
-                if (i == 1) Controls(onBack, onPlayers, onEnd)
+            val rows = seatRows(count, mine)
+            rows.forEachIndexed { i, row ->
+                if (i == if (mine != null) rows.lastIndex else 1) Controls(onBack, onPlayers, onEnd, offline)
                 Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     row.forEach { seat ->
                         // A new game starts without the last one's running totals.
                         key(game.startedAt, seat) {
-                            Box(Modifier.weight(1f).fillMaxHeight().clip(MaterialTheme.shapes.medium).turned(seatRotation(count, seat))) {
+                            Box(Modifier.weight(1f).fillMaxHeight().clip(MaterialTheme.shapes.medium).turned(turn(count, seat))) {
                                 LifePanel(
                                     game.players[seat], colours[seat],
                                     onLife = { by -> change { changeLife(seat, by) } },
@@ -198,7 +277,7 @@ internal fun GameBoard(
         }
         counting?.takeIf { it < count }?.let { seat ->
             BackHandler { counting = null }
-            Box(Modifier.fillMaxSize().turned(seatRotation(count, seat))) {
+            Box(Modifier.fillMaxSize().turned(turn(count, seat))) {
                 CountersPanel(game, seat, colours, change, onDone = { counting = null })
             }
         }
@@ -206,11 +285,15 @@ internal fun GameBoard(
 }
 
 @Composable
-private fun Controls(onBack: () -> Unit, onPlayers: () -> Unit, onEnd: () -> Unit) {
+private fun Controls(onBack: () -> Unit, onPlayers: (() -> Unit)?, onEnd: () -> Unit, offline: Boolean) {
     Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
         IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Leave the game for now", tint = OnInk) }
-        TextButton(onClick = onEnd, colors = ButtonDefaults.textButtonColors(contentColor = OnInk)) { Text("End or reset game") }
-        IconButton(onClick = onPlayers) { Icon(Icons.Filled.Group, contentDescription = "Players and decks", tint = OnInk) }
+        TextButton(onClick = onEnd, colors = ButtonDefaults.textButtonColors(contentColor = OnInk)) {
+            Text(if (onPlayers != null) "End or reset game" else "Leave game")
+        }
+        if (offline) Icon(Icons.Filled.CloudOff, contentDescription = "No connection, so other phones may be behind", tint = OnInk)
+        if (onPlayers == null) Spacer(Modifier.width(48.dp))
+        else IconButton(onClick = onPlayers) { Icon(Icons.Filled.Group, contentDescription = "Players and decks", tint = OnInk) }
     }
 }
 

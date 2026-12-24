@@ -1,5 +1,7 @@
 package com.mtgscanner.app
 
+import com.mtgscanner.app.ui.Pile
+import com.mtgscanner.app.ui.PileScreen
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.activity.ComponentActivity
@@ -58,6 +60,7 @@ class SessionFlowTest {
     @Test fun `scan, sort and file`() {
         startMlKit(compose.activity)
         var where by mutableStateOf("history")
+        var pile by mutableStateOf(Pile.ALL)
         val binder = runBlocking { repo.createFolder("Trade binder") }
         val deck = runBlocking { repo.createDeck("Elves") }
         runBlocking {
@@ -72,7 +75,8 @@ class SessionFlowTest {
                         "session" -> SessionScreen(session, library, onBack = {}, onOpenCard = {})
                         "folder" -> FolderScreen(binder, library, {}, {}, onAddCards = { where = "add" })
                         "add" -> AddToFolderScreen(binder, library, onDone = { where = "folder" })
-                        else -> CollectionScreen(library, {}, {}, onOpenFolder = { where = "folder" })
+                        "pile" -> PileScreen(pile, library, onBack = { where = "collection" }, {})
+                        else -> CollectionScreen(library, {}, {}, onOpenFolder = { where = "folder" }, onOpenPile = { pile = it; where = "pile" })
                     }
                 }
             }
@@ -84,16 +88,16 @@ class SessionFlowTest {
         compose.onAllNodesWithText("Foil").onFirst().performClick()
         shot("9-session")
         compose.onNodeWithText("Move 1 selected to…").performClick()
-        await("New folder…")
+        await("New box…")
         compose.onNodeWithText("Elves").performClick()
         await("2 not put away yet")
         assertEquals(listOf("Elf"), runBlocking { repo.observeDeckCards(deck).first().map { it.card.name } })
         assertTrue("part of a session leaves it open", runBlocking { repo.sessions.first().single().isOpen() })
 
         compose.onNodeWithText("Move all 3 to…").performClick()
-        await("New folder…")
+        await("New box…")
         shot("10-move")
-        compose.onNodeWithText("Collection").performClick()
+        compose.onNodeWithText("Collection, unsorted").performClick()
         await("All put away")
         assertEquals(
             listOf("Bear" to false, "Elf" to false, "Ox" to true),
@@ -103,8 +107,28 @@ class SessionFlowTest {
         assertEquals(false, runBlocking { repo.sessions.first().single().isOpen() })
 
         where = "collection"
-        await("Folders")
-        compose.onNodeWithText("Folders").performClick()
+        await("Unsorted")
+        shot("12-boxes")
+        compose.onNodeWithText("Unsorted").performClick()
+        await("Sort")
+        compose.onNodeWithText("Sort").performClick()
+        compose.waitUntilAtLeastOneExists(hasContentDescription("Select Elf"), 10_000)
+        compose.onNodeWithContentDescription("Select Elf").performClick()
+        shot("13-unsorted")
+        compose.onNodeWithText("Put 1 card in a box…").performClick()
+        await("Trade binder")
+        compose.onNodeWithText("Trade binder").performClick()
+        compose.waitUntil(10_000) { runBlocking { repo.unsorted.first().size } == 2 }
+        // Back into the pile, for the box's own way of adding.
+        runBlocking { repo.changeFolder(binder, "Elf", false, -1); repo.changeDeck(deck, "Elf", false, 1) }
+        where = "collection"
+        await("In Decks")
+        compose.onNodeWithText("In Decks").performClick()
+        await("Elf")
+        compose.onNodeWithText("Bear").assertDoesNotExist()
+        runBlocking { repo.changeDeck(deck, "Elf", false, -1) }
+        await("No cards in decks")
+        where = "collection"
         await("Trade binder")
         compose.onNodeWithText("Trade binder").performClick()
         compose.waitUntilAtLeastOneExists(hasContentDescription("Add cards"), 10_000)

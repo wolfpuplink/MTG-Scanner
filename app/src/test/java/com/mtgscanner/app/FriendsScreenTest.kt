@@ -1,5 +1,7 @@
 package com.mtgscanner.app
 
+import androidx.compose.ui.test.hasContentDescription
+import com.mtgscanner.app.ui.GameScreen
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.collectAsState
@@ -14,7 +16,6 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.room.Room
 import com.mtgscanner.app.data.LifeGame
@@ -88,8 +89,6 @@ class FriendsScreenTest {
             val deck = boRepo.createDeck("Burn")
             boRepo.changeDeck(deck, "c1", false, 4)
         }
-        bo.friends.saveProfile("Bo", setOf(Share.DECKS))
-        compose.waitUntil(10_000) { !bo.friends.state.value.working }
         // As when the app is left.
         ann.syncNow()
         bo.syncNow()
@@ -104,14 +103,15 @@ class FriendsScreenTest {
                     val boDecks by decks.collectAsState(emptyList())
                     val annState by ann.friends.state.collectAsState()
                     when (shown) {
-                        "ann" -> FriendsScreen(ann, emptyList(), {}, {}, { opened = it; shown = "friend" })
-                        "bo" -> FriendsScreen(bo, boDecks, {}, {}, { opened = it; shown = "friend of bo" })
+                        "ann" -> FriendsScreen(ann, emptyList(), {}, {}, { opened = it; shown = "friend" }, {})
+                        "bo" -> FriendsScreen(bo, boDecks, {}, {}, { opened = it; shown = "friend of bo" }, { shown = "bo plays" })
+                        "bo plays" -> GameScreen(GameViewModel(compose.activity.application), LibraryViewModel(compose.activity.application), bo, null, {}, {})
                         "friend" -> FriendScreen(opened, ann.friends, {}, {})
                         "friend of bo" -> FriendScreen(opened, bo.friends, {}, {})
                         "life" -> GameSetup(
                             null, emptyList(), emptyList(), null, { false }, { _, _ -> 0 }, null, {}, { seats, _ -> started = seats },
                             FriendsInSetup(
-                                annState.friends.any { it.accepted }, annState.hosting?.guests, annState.error, emptyList(),
+                                annState.friends.any { it.accepted }, annState.hosting?.guests, annState.error, emptyList(), false, { _, _ -> },
                                 { if (it) ann.friends.openTable() else ann.friends.closeTable() }, ann.friends::removeGuest, {},
                             ),
                         )
@@ -129,7 +129,18 @@ class FriendsScreenTest {
         shown = "bo"
         wait("Ann wants to be friends")
         press("Accept")
-        wait("See collection and decks")
+        wait("You share nothing yet")
+        compose.onNodeWithText("Ann").performClick()
+        wait("doesn't share their collection with you")
+        compose.onNodeWithText("My decks").performClick()
+        compose.waitUntil(10_000) { bo.friends.state.value.friends.single().shares == setOf(Share.DECKS) }
+        shown = "ann"
+        wait("You share nothing yet")
+        ann.friends.setSharing(ann.friends.state.value.friends.single().uid, Share.COLLECTION, true)
+        ann.friends.setSharing(ann.friends.state.value.friends.single().uid, Share.DECKS, true)
+        wait("You share your collection and decks")
+        shown = "bo"
+        wait("You share your decks")
         compose.onNodeWithText("Ann").performClick()
         wait("Llanowar Elves")
         compose.onNodeWithText("×3").assertExists()
@@ -138,7 +149,7 @@ class FriendsScreenTest {
         wait("hasn't made any decks")
 
         shown = "ann"
-        wait("See collection and decks")
+        wait("You share your collection and decks")
         compose.onNodeWithText("Bo").performClick()
         wait("doesn't share their collection")
         compose.onNodeWithText("Decks").performClick()
@@ -156,7 +167,9 @@ class FriendsScreenTest {
         press("Join with a deck")
         wait("Which deck are you playing?")
         compose.onNodeWithText("Burn").performClick()
-        wait("You're in, with Burn")
+        // Straight to the life counter, without looking for it.
+        wait("You're in Ann's game")
+        wait("You're playing Burn.")
         shown = "life"
         ann.friends.updateGuests()
         wait("Burn")
@@ -165,8 +178,17 @@ class FriendsScreenTest {
         assertEquals(listOf("Player 1", "Bo", "Player 3", "Player 4"), started!!.map { it.name })
         assertTrue(LifeGame.newGame(started!!, 40, 1).friendOutcomes(0).single().deckId!!.isNotEmpty())
 
-        compose.onNodeWithContentDescription("Take Bo out").performScrollTo().performClick()
-        compose.waitUntil(10_000) { ann.friends.state.value.hosting!!.guests.isEmpty() }
-        compose.onNodeWithText("Player 2").assertExists()
+        ann.friends.startGame(LifeGame.newGame(started!!, 40, 1))
+        shown = "bo plays"
+        compose.waitUntilAtLeastOneExists(hasContentDescription("Bo, 40 life"), 10_000)
+        compose.onNodeWithContentDescription("Player 1, lose life").performClick()
+        compose.onNodeWithContentDescription("Player 1, 39 life").assertExists()
+        compose.waitUntil(10_000) { ann.friends.game.refresh(); ann.friends.game.state.value!!.game!!.players[0].life == 39 }
+        ann.friends.game.change { changeLife(1, -7) }
+        compose.waitUntilAtLeastOneExists(hasContentDescription("Bo, 33 life"), 15_000)
+        compose.onNodeWithText("Leave game").performClick()
+        wait("Leave Ann's game?")
+        compose.onNodeWithText("Leave").performClick()
+        wait("Starting life")
     }
 }

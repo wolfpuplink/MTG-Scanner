@@ -290,7 +290,7 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
             is AddTarget.InDeck ->
                 UiState.Added(card, place, target.name, "${repo.copiesInDeck(target.id, card.id)} in deck", sure = sure)
             is AddTarget.InFolder ->
-                UiState.Added(card, place, target.name, "${repo.copiesInFolder(target.id, card.id)} in folder", sure = sure)
+                UiState.Added(card, place, target.name, "${repo.copiesInFolder(target.id, card.id)} in box", sure = sure)
             AddTarget.Collection -> UiState.Added(card, place, null, "${repo.copiesOwned(card.id)} owned", sure = sure)
             else -> UiState.Added(card, place, null, null, sure = sure)
         }

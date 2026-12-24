@@ -68,6 +68,7 @@ private object Routes {
     const val DECK_IDEAS = "deck/{id}/ideas"
     const val DECK_CHECK = "deck/{id}/check"
     const val SET = "set/{id}"
+    const val PILE = "pile/{pile}"
     const val FOLDER = "folder/{id}"
     const val FOLDER_ADD = "folder/{id}/add"
     const val SESSION = "session/{id}"
@@ -226,7 +227,10 @@ fun AppNav(
                     composable(Routes.SETTINGS) { SettingsScreen(valueAlert, onBack = { nav.popBackStack() }) }
                     composable(Routes.HISTORY) { HistoryScreen(library, openCard, openSession) }
                     composable(Routes.COLLECTION) {
-                        CollectionScreen(library, openCard, onOpenSet = { nav.navigate(Routes.set(it)) }, onOpenFolder = openFolder)
+                        CollectionScreen(library, openCard, onOpenSet = { nav.navigate(Routes.set(it)) }, onOpenFolder = openFolder, onOpenPile = { nav.navigate("pile/${it.name}") })
+                    }
+                    composable(Routes.PILE) { entry ->
+                        PileScreen(Pile.valueOf(entry.arguments?.getString("pile") ?: Pile.ALL.name), library, onBack = { nav.popBackStack() }, openCard)
                     }
                     composable(Routes.SET, arguments = listOf(navArgument("id") { type = NavType.StringType })) { entry ->
                         SetScreen(entry.arguments?.getString("id").orEmpty(), library, onBack = { nav.popBackStack() }, openCard)
@@ -262,7 +266,7 @@ fun AppNav(
                         val decks by library.decks.collectAsStateWithLifecycle()
                         FriendsScreen(
                             account, decks.orEmpty(), onBack = { nav.popBackStack() }, onAccount = { nav.navigate(Routes.ACCOUNT) },
-                            onOpenFriend = { nav.navigate(Routes.friend(it)) },
+                            onOpenFriend = { nav.navigate(Routes.friend(it)) }, onGame = { openTab(Routes.LIFE) },
                         )
                     }
                     composable(Routes.FRIEND) { entry ->

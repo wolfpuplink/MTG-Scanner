@@ -73,7 +73,7 @@ internal fun SessionList(library: LibraryViewModel, onOpenSession: (Long) -> Uni
         list == null -> Loading()
         list.isEmpty() -> EmptyState(
             "No sessions yet",
-            "Cards you scan are kept together as a session, which you can move to a deck, folder or your collection in one go.",
+            "Cards you scan are kept together as a session, which you can move to a deck, box or your collection in one go.",
         )
         else -> LazyColumn(
             contentPadding = PaddingValues(16.dp),
@@ -214,7 +214,7 @@ fun SessionScreen(sessionId: Long, library: LibraryViewModel, onBack: () -> Unit
     if (confirmDelete && picked.isNotEmpty()) {
         ConfirmDialog(
             title = "Remove ${cardCount(picked.size)}?",
-            body = "They're also taken out of the deck, folder or collection this session put them in.",
+            body = "They're also taken out of the deck, box or collection this session put them in.",
             confirmLabel = "Remove",
             onConfirm = { library.removeFromSession(picked); picked = emptySet(); confirmDelete = false },
             onDismiss = { confirmDelete = false },
@@ -222,7 +222,7 @@ fun SessionScreen(sessionId: Long, library: LibraryViewModel, onBack: () -> Unit
     } else if (confirmDelete) {
         ConfirmDialog(
             title = "Delete this session?",
-            body = "Cards you've already put in a deck, folder or your collection stay there. The rest are forgotten.",
+            body = "Cards you've already put in a deck, box or your collection stay there. The rest are forgotten.",
             confirmLabel = "Delete",
             onConfirm = { confirmDelete = false; library.deleteSession(sessionId); onBack() },
             onDismiss = { confirmDelete = false },
@@ -246,7 +246,7 @@ internal fun DestinationDialog(
     onNewDeck: (String) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
-    var naming by remember { mutableStateOf<String?>(null) } // "folder" or "deck"
+    var naming by remember { mutableStateOf<String?>(null) } // "box" or "deck"
     naming?.let { kind ->
         NameDialog(
             title = "New $kind",
@@ -254,7 +254,7 @@ internal fun DestinationDialog(
             confirmLabel = "Create",
             onConfirm = { if (kind == "deck") onNewDeck(it) else onNewFolder(it) },
             onDismiss = { naming = null },
-            fieldLabel = if (kind == "deck") "Deck name" else "Folder name",
+            fieldLabel = if (kind == "deck") "Deck name" else "Box name",
         )
         return
     }
@@ -264,11 +264,11 @@ internal fun DestinationDialog(
         text = {
             Column {
                 LazyColumn(Modifier.weight(1f, fill = false).heightIn(max = 420.dp)) {
-                    if (collection) item { PlaceRow(Icons.Filled.Inventory2, "Collection") { onPick(AddTarget.Collection) } }
+                    if (collection) item { PlaceRow(Icons.Filled.Inventory2, "Collection, unsorted") { onPick(AddTarget.Collection) } }
                     items(folders, key = { "f${it.id}" }) {
                         PlaceRow(Icons.Filled.Folder, it.name) { onPick(AddTarget.InFolder(it.id, it.name)) }
                     }
-                    item { PlaceRow(Icons.Filled.Add, "New folder…") { naming = "folder" } }
+                    item { PlaceRow(Icons.Filled.Add, "New box…") { naming = "box" } }
                     if (decks != null) {
                         items(decks, key = { "d${it.id}" }) {
                             PlaceRow(Icons.Filled.Style, it.name) { onPick(AddTarget.InDeck(it.id, it.name)) }

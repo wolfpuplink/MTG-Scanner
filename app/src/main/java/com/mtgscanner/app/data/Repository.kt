@@ -266,6 +266,8 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
         if (place !is Place.InDeck && inDecks.sumOf { it.quantity - it.wanted } > ownedCopies(oldId, oldFoil)) {
             replaceInDeck(inDecks.first { it.quantity > it.wanted }.deckId, oldId, oldFoil, newId, newFoil)
         }
+        leaveFolders(oldId, oldFoil)
+        leaveFolders(newId, newFoil)
     }
 
     /** Returns whether it was an owned copy that changed. */
@@ -335,14 +337,25 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
         val quantity = (ownedCopies(cardId, foil) + delta).coerceAtLeast(0)
         if (quantity == 0) dao.deleteCollection(cardId, foil)
         else dao.upsertCollection(CollectionEntry(cardId, foil, quantity))
-        return trimFolders(cardId, foil, quantity)
+        return leaveFolders(cardId, foil)
     }
 
-    /** Takes copies out of folders until they hold no more than [owned], leaving [except] alone. */
-    private suspend fun trimFolders(cardId: String, foil: Boolean, owned: Int, except: Long? = null): List<Long> {
+    private suspend fun copiesInDecks(cardId: String, foil: Boolean) = dao.getDecksHolding(cardId, foil).sumOf { it.quantity - it.wanted }
+
+    /** A copy is in one place. Those that a deck uses, or that are gone, leave their folder. Leaves [except] alone. */
+    private suspend fun leaveFolders(cardId: String, foil: Boolean, except: Long? = null): List<Long> =
+        trimFolders(cardId, foil, (ownedCopies(cardId, foil) - copiesInDecks(cardId, foil)).coerceAtLeast(0), except)
+
+    /** For cards that were filed before decks took their copies along, here or on another device. */
+    suspend fun tidyFolders() = db.withTransaction {
+        dao.getFiledAndInDecks().forEach { leaveFolders(it.cardId, it.foil) }
+    }
+
+    /** Takes copies out of folders until they hold no more than [room], leaving [except] alone. */
+    private suspend fun trimFolders(cardId: String, foil: Boolean, room: Int, except: Long? = null): List<Long> {
         val held = dao.getFolderCards(cardId, foil)
         val copies = held.filter { it.folderId != except }.flatMap { f -> List(f.quantity) { f.folderId } }
-        val removed = copies.take((held.sumOf { it.quantity } - owned).coerceAtLeast(0))
+        val removed = copies.take((held.sumOf { it.quantity } - room).coerceAtLeast(0))
         removed.forEach { adjustFolder(it, cardId, foil, -1) }
         return removed
     }
@@ -355,8 +368,9 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
 
     // Folders
     val folders = dao.observeFolders()
-    /** Copies in the collection that aren't in any folder. */
-    val outsideFolders = dao.observeOutsideFolders().map { list -> list.filter { it.quantity > 0 } }
+    /** Copies in the collection that are in no folder and no deck. */
+    val unsorted = dao.observeUnsorted().map { list -> list.filter { it.quantity > 0 } }
+    val inDecks = dao.observeInDecks().map { list -> list.filter { it.quantity > 0 } }
     fun observeFolder(id: Long) = dao.observeFolder(id)
     fun observeFolderCards(id: Long) = dao.observeFolderCards(id)
     fun observeFoldersForCard(cardId: String) = dao.observeFoldersForCard(cardId)
@@ -375,14 +389,14 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
         else dao.upsertFolderCard(FolderCard(folderId, cardId, foil, quantity))
     }
 
-    /** Uses copies that aren't in a folder yet, then adds new ones to the collection. Removed copies stay in it. */
+    /** Uses unsorted copies, then adds new ones to the collection. Removed copies stay in it. */
     suspend fun changeFolder(folderId: Long, cardId: String, foil: Boolean, delta: Int) = db.withTransaction {
         adjustFolder(folderId, cardId, foil, delta)
-        val missing = dao.getFolderCards(cardId, foil).sumOf { it.quantity } - ownedCopies(cardId, foil)
-        if (missing > 0) adjustOwned(cardId, foil, missing)
+        val missing = dao.getFolderCards(cardId, foil).sumOf { it.quantity } + copiesInDecks(cardId, foil) - ownedCopies(cardId, foil)
+        if (missing > 0 && delta > 0) adjustOwned(cardId, foil, missing)
     }
 
-    /** Files copies that aren't in a folder yet. */
+    /** Files unsorted copies. */
     suspend fun addToFolder(folderId: Long, cards: List<CardWithQuantity>) = db.withTransaction {
         cards.forEach { changeFolder(folderId, it.card.id, it.foil, it.quantity) }
     }
@@ -454,15 +468,15 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
      */
     private suspend fun refile(cardId: String, foil: Boolean, from: Filing, to: Filing, filled: FilledSlot? = null): FilledSlot? {
         if (from.folderId != to.folderId) from.folderId?.let { adjustFolder(it, cardId, foil, -1) }
+        if (from.deckId != to.deckId) from.deckId?.let { takeFromDeck(it, cardId, foil, filled) }
         if (from.owned != to.owned) adjustOwned(cardId, foil, if (to.owned) 1 else -1)
         if (from.folderId != to.folderId) to.folderId?.let {
             adjustFolder(it, cardId, foil, 1)
             // The copy may have been put in another folder by hand since.
-            trimFolders(cardId, foil, ownedCopies(cardId, foil), except = it)
+            leaveFolders(cardId, foil, except = it)
         }
         if (from.deckId == to.deckId) return filled
-        from.deckId?.let { takeFromDeck(it, cardId, foil, filled) }
-        return to.deckId?.let { putInDeck(it, cardId, foil) }
+        return to.deckId?.let { putInDeck(it, cardId, foil) }.also { leaveFolders(cardId, foil) }
     }
 
     // Decks
@@ -485,10 +499,11 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
      */
     suspend fun changeDeck(deckId: Long, cardId: String, foil: Boolean, delta: Int): Int = db.withTransaction {
         val inDeck = adjustDeck(deckId, cardId, foil, delta)
-        val missing = dao.getDecksHolding(cardId, foil).sumOf { it.quantity - it.wanted } - ownedCopies(cardId, foil)
+        val missing = copiesInDecks(cardId, foil) - ownedCopies(cardId, foil)
         // Never more than were just added, in case some were taken out of the collection on purpose.
         val bought = minOf(missing, delta)
         if (bought > 0) adjustOwned(cardId, foil, bought)
+        leaveFolders(cardId, foil)
         inDeck
     }
 
@@ -545,6 +560,7 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
                 .maxByOrNull { it.card.id == cardId && it.foil == foil }
             if (spare == null) adjustOwned(cardId, foil, 1)
             fillSlot(deckId, item, spare?.card?.id ?: cardId, spare?.foil ?: foil)
+            leaveFolders(spare?.card?.id ?: cardId, spare?.foil ?: foil)
         }
     }
 
@@ -605,6 +621,7 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
                         wanted = if (got) 0 else it.wanted,
                     )
                 )
+                leaveFolders(it.card.id, it.foil)
             }
             deckId
         }

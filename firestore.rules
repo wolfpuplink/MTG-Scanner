@@ -51,10 +51,18 @@ service cloud.firestore {
         && request.resource.data.accepted == true;
     }
 
-    // Copies of a collection and decks, there only while they're shared.
-    match /shares/{uid}/kinds/{kind} {
-      allow get: if isMe(uid) || isFriend(uid);
-      allow write: if isMe(uid);
+    // Copies of a collection and decks, there only while they're shared with someone.
+    match /shares/{uid} {
+      match /kinds/{kind} {
+        allow get: if isMe(uid)
+          || (isFriend(uid) && get(/databases/$(database)/documents/shares/$(uid)/with/$(me())).data[kind] == true);
+        allow write: if isMe(uid);
+      }
+      // What each friend may see. It's chosen by the owner, and gone once either ends the friendship.
+      match /with/{friend} {
+        allow read, delete: if isMe(uid) || isMe(friend);
+        allow create, update: if isMe(uid);
+      }
     }
 
     // A game being set up, and the friends who joined it.
@@ -66,6 +74,14 @@ service cloud.firestore {
         allow create, update: if isMe(uid) && isFriend(host);
         allow delete: if isMe(host) || isMe(uid);
       }
+    }
+
+    // A game being played, for those with a seat in it. They all count, but only the host says who's in.
+    match /games/{host} {
+      allow get: if isMe(host) || (request.auth != null && (resource == null || me() in resource.data.players));
+      allow create, delete: if isMe(host);
+      allow update: if isMe(host) || (request.auth != null && me() in resource.data.players
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state', 'sent']));
     }
 
     // Results of games that were counted on a friend's phone.
