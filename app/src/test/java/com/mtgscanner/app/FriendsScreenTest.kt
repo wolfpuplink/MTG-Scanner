@@ -147,6 +147,8 @@ class FriendsScreenTest {
         ann.friends.setSharing(ann.friends.state.value.friends.single().uid, Share.COLLECTION, true)
         ann.friends.setSharing(ann.friends.state.value.friends.single().uid, Share.DECKS, true)
         wait("You share your collection and decks")
+        // The switches show at once, but the cards and decks take a moment to follow.
+        compose.waitUntil(10_000) { runBlocking { bo.friends.decksOf(ann.uid!!) != null && bo.friends.collectionOf(ann.uid!!) != null } }
         shown = "bo"
         wait("You share your decks")
         compose.onNodeWithText("Ann").performClick()
