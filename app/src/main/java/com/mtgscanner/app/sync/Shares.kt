@@ -1,5 +1,7 @@
 package com.mtgscanner.app.sync
 
+import com.mtgscanner.app.data.GameRecord
+import com.mtgscanner.app.data.GameResult
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -32,6 +34,7 @@ enum class Share(val path: String) {
     DECKS("decks") {
         override fun content(records: Records): String {
             val cards = records.of(Kind.DECK_CARD).groupBy { it[0] }
+            val results = records.of(Kind.GAME).groupBy({ it[0] }, { it[4] })
             val decks = records.filterKeys { Kind.of(it) == Kind.DECK }.toSortedMap()
             return JSONArray(decks.map { (key, record) ->
                 val row = Kind.DECK.row(key, record.value)
@@ -39,7 +42,9 @@ enum class Share(val path: String) {
                 JSONObject().put("id", id).put("name", row[0]).put("format", row[2]).put(
                     "cards",
                     JSONArray(cards[id].orEmpty().map { c -> JSONArray(listOf(c[1], c[2], c[3], c[5]).map { it.toString() }) }),
-                )
+                ).also { deck ->
+                    results[id]?.let { all -> deck.put("record", JSONArray(GameResult.entries.map { r -> all.count { it == r.name } })) }
+                }
             }).toString()
         }
     };
@@ -80,7 +85,11 @@ data class SharedCollection(val cards: List<SharedCard>, val inDecks: List<Share
     }
 }
 
-data class SharedDeck(val id: String, val name: String, val format: String?, val cards: List<SharedCard>) {
+data class SharedDeck(
+    val id: String, val name: String, val format: String?, val cards: List<SharedCard>,
+    /** Null without games, or from an older version of the app. */
+    val record: GameRecord? = null,
+) {
     companion object {
         fun list(json: String): List<SharedDeck> = readable {
             val a = JSONArray(json)
@@ -93,6 +102,7 @@ data class SharedDeck(val id: String, val name: String, val format: String?, val
                         val c = cards.getJSONArray(it)
                         SharedCard(c.getString(0), c.getString(1) == "1", c.getInt(2), c.getString(3) == "1")
                     },
+                    deck.optJSONArray("record")?.let { r -> GameRecord(r.getInt(0), r.getInt(1), r.getInt(2)) },
                 )
             }
         }

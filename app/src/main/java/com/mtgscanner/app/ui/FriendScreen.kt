@@ -112,7 +112,7 @@ fun FriendScreen(
                 Column(Modifier.padding(16.dp)) {
                     Text("What $name can see of yours", style = MaterialTheme.typography.titleMedium)
                     SharingSwitch("My collection", Share.COLLECTION in friend.shares) { if (!state.working) friends.setSharing(uid, Share.COLLECTION, it) }
-                    SharingSwitch("My decks", Share.DECKS in friend.shares) { if (!state.working) friends.setSharing(uid, Share.DECKS, it) }
+                    SharingSwitch("My decks and their record", Share.DECKS in friend.shares) { if (!state.working) friends.setSharing(uid, Share.DECKS, it) }
                     state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }
             } else Shown(decks, "decks", name) { list ->
@@ -144,7 +144,7 @@ private fun DeckLine(deck: SharedDeck, reviews: String?, onClick: () -> Unit) {
     Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp)) {
         Text(deck.name, style = MaterialTheme.typography.titleMedium)
         Text(
-            listOfNotNull(DeckFormat.of(deck.format)?.label, cardCount(deck.cards.sumOf { it.quantity })).joinToString(" · "),
+            listOfNotNull(DeckFormat.of(deck.format)?.label, cardCount(deck.cards.sumOf { it.quantity }), deck.record?.let { "${it.short} (${it.winRate}% won)" }).joinToString(" · "),
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         reviews?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary) }

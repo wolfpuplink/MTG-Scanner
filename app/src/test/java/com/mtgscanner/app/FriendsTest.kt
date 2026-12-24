@@ -1,5 +1,6 @@
 package com.mtgscanner.app
 
+import com.mtgscanner.app.data.GameOutcome
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.room.Room
@@ -246,6 +247,26 @@ class FriendsTest {
         val login = FirebaseClient(project).logIn(ann.email, "password1")
         FirebaseClient(project).write(login, listOf(Write("tables/${login.uid}", mapOf("id" to "old", "openedAt" to "${System.currentTimeMillis()}"))))
         cy.refresh("the old way") { cy.state.tables.singleOrNull()?.invited == false }
+    }
+
+    @Test fun `friends are shown with what they share and the games played together`() = runBlocking {
+        val ann = Person("Ann").apply { profile() }
+        val bo = Person("Bo").apply { profile() }
+        val burn = bo.repo.createDeck("Burn")
+        bo.repo.changeDeck(burn, "a", false, 4)
+        bo.repo.createDeck("New")
+        listOf(GameResult.WIN, GameResult.WIN, GameResult.LOSS).forEach { bo.repo.addResults(listOf(GameOutcome(it, burn, opponents = "Ann, Cy"))) }
+        befriend(ann, bo)
+        val (anns, bos) = bo.uidOf(ann) to ann.uidOf(bo)
+        assertEquals("Bo shares nothing", FriendTotals(null, null, null), ann.friends.totalsOf(bos))
+        ann.friends.forget()
+        Share.entries.forEach { bo.share(ann, it) }
+        bo.sync()
+        assertEquals(FriendTotals(2, 4, GameRecord(2, 1, 0)), ann.friends.totalsOf(bos))
+        assertEquals(listOf(GameRecord(2, 1, 0), null), ann.friends.decksOf(bos)!!.sortedBy { it.name }.map { it.record })
+        // The three results may carry the same time, when they'd be one game.
+        val games = bo.friends.together.first { anns in it }.getValue(anns)
+        assertTrue("$games", games.games in 1..3)
     }
 
     @Test fun `friends bring their own colour`() = runBlocking {

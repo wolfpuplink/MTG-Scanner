@@ -657,6 +657,7 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
         }
 
     // Results
+    val gamesWithOthers get() = dao.observeGamesWithOthers()
     fun observeResults(deckId: Long) = dao.observeResults(deckId)
     suspend fun addResults(outcomes: List<GameOutcome>) = db.withTransaction {
         val now = System.currentTimeMillis()

@@ -1,5 +1,11 @@
 package com.mtgscanner.app
 
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import com.mtgscanner.app.sync.packShare
+import com.mtgscanner.app.sync.Write
+import com.mtgscanner.app.sync.FirebaseClient
+import com.mtgscanner.app.data.GameResult
+import com.mtgscanner.app.data.GameOutcome
 import com.mtgscanner.app.ui.AppNav
 import androidx.compose.runtime.key
 import androidx.compose.material3.Text
@@ -151,7 +157,7 @@ class FriendsScreenTest {
         compose.onNodeWithText("Ann").performClick()
         wait("doesn't share their collection with you")
         compose.onNodeWithText("Sharing").performClick()
-        compose.onNodeWithText("My decks").performClick()
+        compose.onNodeWithText("My decks and their record").performClick()
         compose.waitUntil(10_000) { bo.friends.state.value.friends.single().shares == setOf(Share.DECKS) }
         shown = "ann"
         wait("You share nothing yet")
@@ -237,6 +243,37 @@ class FriendsScreenTest {
         wait("Leave Ann's game?")
         compose.onNodeWithText("Leave").performClick()
         wait("Starting life")
+    }
+
+    @Test fun `friends are at the bottom, with a search once there are many`() {
+        val (repo, ann) = phone("Ann")
+        val me = ann.uid!!
+        runBlocking {
+            val deck = repo.createDeck("Elves")
+            repo.addResults(listOf(GameOutcome(GameResult.WIN, deck, opponents = "Bo (Burn), Cy")))
+            val client = FirebaseClient(firebase.project)
+            listOf("Bo", "Cy", "Dee", "Eli", "Fay", "Gus").forEachIndexed { i, name ->
+                val friend = client.signUp("$name@example.com", "long enough")
+                val pair = listOf(me, friend.uid).sorted()
+                val asked = Write("friends/${pair.joinToString("_")}", mapOf("users" to pair, "from" to friend.uid, "accepted" to true))
+                val cards = Write("shares/${friend.uid}/kinds/collection", mapOf("data" to packShare("""["c0","0","1250"]""")))
+                val decks = Write("shares/${friend.uid}/kinds/decks", mapOf("data" to packShare("""[{"id":"d","name":"Burn","cards":[],"record":[7,3,1]}]""")))
+                client.write(friend, listOf(Write("profiles/${friend.uid}", mapOf("name" to name)), asked) + if (i == 0) listOf(cards, decks, Write("shares/${friend.uid}/with/$me", mapOf("collection" to true, "decks" to true))) else emptyList())
+            }
+        }
+        compose.setContent { AppTheme { Surface { FriendsScreen(ann, emptyList(), {}, {}, {}) } } }
+        wait("Your friends (6)")
+        wait("7–3–1")
+        fun top(text: String) = compose.onNodeWithText(text).getUnclippedBoundsInRoot().top
+        assertTrue(top("Your friend code") < top("Your friends (6)") && top("Your friends (6)") < top("Bo"))
+        listOf("1", "1–0", "1,250").forEach { assertTrue(it, compose.onAllNodes(hasText(it)).fetchSemanticsNodes().isNotEmpty()) }
+        compose.onNodeWithText("Search your friends").performTextInput("DE")
+        compose.onNodeWithText("Dee").assertExists()
+        compose.onNodeWithText("Bo").assertDoesNotExist()
+        compose.onNodeWithText("DE").performTextInput("x")
+        wait("No friend is called")
+        compose.onNodeWithContentDescription("Clear search").performClick()
+        wait("Bo")
     }
 
     @Test fun `an invitation shows up wherever a friend is in the app`() {
