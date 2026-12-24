@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
@@ -56,7 +57,6 @@ import com.mtgscanner.app.AccountManager
 import com.mtgscanner.app.Friend
 import com.mtgscanner.app.FriendsManager
 import com.mtgscanner.app.FriendsState
-import com.mtgscanner.app.MAX_FRIEND_NAME
 import com.mtgscanner.app.OpenTable
 import com.mtgscanner.app.data.db.DeckSummary
 import com.mtgscanner.app.sync.Share
@@ -94,8 +94,7 @@ fun FriendsScreen(
                     Text("Log in to add friends, see each other's cards and decks, and join each other's games.")
                     Button(onClick = onAccount, modifier = Modifier.fillMaxWidth()) { Text("Log in or create an account") }
                 }
-                !state.loaded -> state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) } ?: Text("Looking up your friends…")
-                state.profile == null -> NewProfile(state, friends::saveProfile)
+                state.profile == null -> state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) } ?: Text("Looking up your friends…")
                 else -> FriendsContent(state, decks, friends, onOpenFriend)
             }
         }
@@ -106,26 +105,6 @@ fun FriendsScreen(
 private fun Messages(state: FriendsState) {
     state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     state.message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
-}
-
-@Composable
-private fun NewProfile(state: FriendsState, onSave: (String, Set<Share>) -> Unit) {
-    var name by rememberSaveable { mutableStateOf("") }
-    var cards by rememberSaveable { mutableStateOf(true) }
-    var decks by rememberSaveable { mutableStateOf(true) }
-    Text("Choose the name your friends will see. They never see your email address.")
-    OutlinedTextField(
-        name, { name = it.take(MAX_FRIEND_NAME) }, singleLine = true, label = { Text("Your name") }, modifier = Modifier.fillMaxWidth(),
-        keyboardOptions = KeyboardOptions(KeyboardCapitalization.Words),
-    )
-    SharingSwitch("Friends can see my collection", cards) { cards = it }
-    SharingSwitch("Friends can see my decks", decks) { decks = it }
-    Text("Only friends you've accepted can see them, and you can change this at any time.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Messages(state)
-    Button(
-        onClick = { onSave(name, setOfNotNull(Share.COLLECTION.takeIf { cards }, Share.DECKS.takeIf { decks })) },
-        enabled = name.isNotBlank() && !state.working, modifier = Modifier.fillMaxWidth(),
-    ) { Text("Continue") }
 }
 
 @Composable
@@ -147,6 +126,21 @@ private fun FriendsContent(state: FriendsState, decks: List<DeckSummary>, friend
     var code by rememberSaveable { mutableStateOf("") }
     val shownCode = profile.code.chunked(4).joinToString("-")
 
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(start = 16.dp, top = 12.dp, end = 4.dp, bottom = 4.dp)) {
+            Text("Your friend code", style = MaterialTheme.typography.titleMedium)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SelectionContainer(Modifier.weight(1f)) { Text(shownCode, style = MaterialTheme.typography.headlineMedium) }
+                IconButton(onClick = { shareText(context, "ScryWolf friend code", "Add me on ScryWolf. My friend code is $shownCode") }) {
+                    Icon(Icons.Filled.Share, contentDescription = "Share your code")
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Friends see you as ${profile.name}", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                IconButton(onClick = { renaming = true }) { Icon(Icons.Filled.Edit, contentDescription = "Change your name") }
+            }
+        }
+    }
     state.tables.forEach { table ->
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -174,7 +168,7 @@ private fun FriendsContent(state: FriendsState, decks: List<DeckSummary>, friend
             }
         }
     }
-    if (accepted.isEmpty()) Text("No friends yet. Give someone your code, or enter theirs below.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (accepted.isEmpty()) Text("No friends yet. Give someone your friend code, or enter theirs below.", color = MaterialTheme.colorScheme.onSurfaceVariant)
     accepted.forEach { friend ->
         Row(Modifier.fillMaxWidth().clickable { onOpenFriend(friend.uid) }, verticalAlignment = Alignment.CenterVertically) {
             Avatar(friend.name, friendColour(friend.uid), 40.dp)
@@ -195,23 +189,13 @@ private fun FriendsContent(state: FriendsState, decks: List<DeckSummary>, friend
     Text("Add a friend", style = MaterialTheme.typography.titleMedium)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         OutlinedTextField(
-            code, { code = it.uppercase().take(12) }, singleLine = true, label = { Text("Their code") }, modifier = Modifier.weight(1f),
+            code, { code = it.uppercase().take(12) }, singleLine = true, label = { Text("Their friend code") }, modifier = Modifier.weight(1f),
             keyboardOptions = KeyboardOptions(KeyboardCapitalization.Characters, autoCorrectEnabled = false),
         )
         Button(onClick = { friends.add(code); code = "" }, enabled = code.isNotBlank() && !state.working) { Text("Add") }
     }
     Messages(state)
-    Text("Your code", style = MaterialTheme.typography.titleMedium)
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(shownCode, Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
-        IconButton(onClick = { shareText(context, "ScryWolf friend code", "Add me on ScryWolf. My friend code is $shownCode") }) {
-            Icon(Icons.Filled.Share, contentDescription = "Share your code")
-        }
-    }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Friends see you as ${profile.name}", Modifier.weight(1f))
-        IconButton(onClick = { renaming = true }) { Icon(Icons.Filled.Edit, contentDescription = "Change your name") }
-    }
+    Text("Sharing", style = MaterialTheme.typography.titleMedium)
     SharingSwitch("Friends can see my collection", Share.COLLECTION in profile.shares) { if (!state.working) friends.setSharing(Share.COLLECTION, it) }
     SharingSwitch("Friends can see my decks", Share.DECKS in profile.shares) { if (!state.working) friends.setSharing(Share.DECKS, it) }
 

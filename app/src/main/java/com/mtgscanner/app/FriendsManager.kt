@@ -50,10 +50,8 @@ data class Guest(val uid: String, val name: String, val deckId: String?, val dec
 data class Hosting(val id: String, val guests: List<Guest> = emptyList())
 
 data class FriendsState(
-    /** Null until the user picks a name. */
+    /** Null until it's been looked up. */
     val profile: Profile? = null,
-    /** False until it's known whether there is a profile. */
-    val loaded: Boolean = false,
     val friends: List<Friend> = emptyList(),
     val tables: List<OpenTable> = emptyList(),
     /** The user's own game, while friends can join it. */
@@ -81,34 +79,51 @@ class FriendsManager(
     private val lock = Mutex()
     /** The last thing that went wrong without the user having done anything. */
     private var quietError: String? = null
+    /** An account on its way out, which isn't to get a new profile. */
+    private var deleted: String? = null
 
     // ---------- Friends ----------
 
     fun refresh() = act(quiet = true) { load(it) }
 
-    /** Picks a name to go by, or changes it. */
     fun saveProfile(name: String, shares: Set<Share>) = act {
         load(it)
-        val known = _state.value.profile
+        val code = _state.value.profile?.code ?: return@act
         val clean = name.trim().take(MAX_FRIEND_NAME)
-        if (known != null) firebase.write(
+        firebase.write(
             it,
             listOf(
                 Write("profiles/${it.uid}", mapOf("name" to clean, "shares" to shares.text()), exists = true, partly = true),
-                Write("codes/${known.code}", mapOf("name" to clean), exists = true, partly = true),
+                Write("codes/$code", mapOf("name" to clean), exists = true, partly = true),
             ),
-        ) else {
-            val code = String(CharArray(CODE_LENGTH) { CODE_LETTERS[random.nextInt(CODE_LETTERS.length)] })
-            firebase.write(
-                it,
-                listOf(
-                    Write("codes/$code", mapOf("uid" to it.uid, "name" to clean), exists = false),
-                    Write("profiles/${it.uid}", mapOf("name" to clean, "code" to code, "shares" to shares.text()), exists = false),
-                ),
-            )
-        }
+        )
         load(it)
         publish(it)
+    }
+
+    /** The name given when registering, for the profile that is made after it. */
+    fun setFirstName(uid: String, name: String) = prefs.edit { putString("name $uid", name.trim().take(MAX_FRIEND_NAME)) }
+
+    /** Everyone has a friend code. New accounts get theirs right away, and older ones the next time the app is opened. */
+    private suspend fun createProfile(login: Login): Document? {
+        if (login.uid == deleted) return null
+        repeat(CODE_TRIES) {
+            val code = String(CharArray(CODE_LENGTH) { CODE_LETTERS[random.nextInt(CODE_LETTERS.length)] })
+            val name = prefs.getString("name ${login.uid}", null)?.ifEmpty { null } ?: "Player ${code.takeLast(4)}"
+            try {
+                firebase.write(
+                    login,
+                    listOf(
+                        Write("codes/$code", mapOf("uid" to login.uid, "name" to name), exists = false),
+                        Write("profiles/${login.uid}", mapOf("name" to name, "code" to code, "shares" to Share.entries.toSet().text()), exists = false),
+                    ),
+                )
+            } catch (e: ConflictException) {
+                // The code is taken, or another phone was first.
+            }
+            firebase.read(login, listOf("profiles/${login.uid}")).single()?.let { return it }
+        }
+        throw IOException("No code was free")
     }
 
     fun setSharing(share: Share, on: Boolean) = act {
@@ -161,9 +176,9 @@ class FriendsManager(
 
     private suspend fun load(login: Login) {
         val me = login.uid
-        val profile = firebase.read(login, listOf("profiles/$me")).single()
+        val profile = firebase.read(login, listOf("profiles/$me")).single() ?: createProfile(login)
         if (profile == null) {
-            show(login) { it.copy(profile = null, loaded = true, friends = emptyList(), tables = emptyList()) }
+            show(login) { it.copy(profile = null, friends = emptyList(), tables = emptyList()) }
             return
         }
         val pairs = firebase.find(login, "friends", member = me)
@@ -182,7 +197,7 @@ class FriendsManager(
                 table?.let { OpenTable(friend.uid, it.text("id"), friend.name, seat != null, seat?.text("deckName")?.ifEmpty { null }) }
             }
         }
-        show(login) { it.copy(profile = profile.toProfile(), loaded = true, friends = friends, tables = tables) }
+        show(login) { it.copy(profile = profile.toProfile(), friends = friends, tables = tables) }
     }
 
     private fun Document.toProfile() =
@@ -353,6 +368,7 @@ class FriendsManager(
     fun forget() { _state.value = FriendsState() }
 
     suspend fun deleteData(login: Login) = lock.withLock {
+        deleted = login.uid
         try {
             val me = login.uid
             val code = firebase.read(login, listOf("profiles/$me")).single()?.text("code")
@@ -365,7 +381,7 @@ class FriendsManager(
         } catch (e: NotAllowedException) {
             // Without the rules for friends, nothing of the kind has been saved.
         }
-        prefs.edit { remove("outbox ${login.uid}") }
+        prefs.edit { remove("outbox ${login.uid}"); remove("name ${login.uid}") }
         forget()
     }
 
@@ -400,6 +416,7 @@ class FriendsManager(
         /** Leaves out letters and digits that look alike. */
         const val CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
         const val CODE_LENGTH = 8
+        const val CODE_TRIES = 3
         const val AT_ONCE = 10
         /** A game nobody started is no longer shown after this. */
         const val TABLE_MS = 2 * 60 * 60 * 1000L

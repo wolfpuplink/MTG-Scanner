@@ -66,7 +66,7 @@ class FriendsTest {
             people += this
             runBlocking { listOf("a", "b").forEach { repo.saveVersion(card(it)) } }
             if (new) account.signUp(email, "password1") else account.logIn(email, "password1")
-            until("$name logged in") { account.state.value.savedAt != null && state.loaded }
+            until("$name logged in") { account.state.value.savedAt != null && state.profile != null }
             settle()
         }
 
@@ -77,7 +77,7 @@ class FriendsTest {
         }
         /** The friends' side of a sync comes after it. Whatever is asked next waits its turn, so this does too. */
         private fun settle() { Thread.sleep(20); val on = Share.DECKS in state.profile?.shares.orEmpty(); act { setSharing(Share.DECKS, on) } }
-        fun profile(vararg shares: Share) = act { saveProfile(name, shares.toSet()) }.also { until("profile") { state.profile != null } }
+        fun profile(vararg shares: Share) = act { saveProfile(name, shares.toSet()) }
         fun sync() { val at = account.state.value.savedAt; Thread.sleep(5); account.syncNow(); until("synced") { account.state.value.savedAt != at && !account.state.value.working }; settle() }
         fun refresh(what: String, done: () -> Boolean) = until(what) { friends.refresh(); friends.updateGuests(); Thread.sleep(50); done() }
         suspend fun record(deck: String) = repo.decks.first().first { it.name == deck }.record
@@ -126,6 +126,19 @@ class FriendsTest {
         bo.refresh("renamed") { bo.state.friends.single().name == "Annie" }
         bo.act { remove(bo.state.friends.single().uid) }
         ann.refresh("gone") { ann.state.friends.isEmpty() }
+    }
+
+    @Test fun `everyone has a code of their own, on any phone`() {
+        val ann = Person("Ann")
+        val bo = Person("Bo")
+        val code = ann.state.profile!!.code
+        assertTrue(code, code.matches(Regex("[A-Z2-9]{8}")))
+        assertFalse(code == bo.state.profile!!.code)
+        assertEquals("nobody gave a name", "Player ${code.takeLast(4)}", ann.state.profile!!.name)
+        assertEquals(Share.entries.toSet(), ann.state.profile!!.shares)
+        assertEquals(ann.state.profile, Person("Ann", ann.email, new = false).state.profile)
+        ann.act { saveProfile("Ann", emptySet()) }
+        assertEquals("a new name doesn't change it", code to "Ann", ann.state.profile!!.let { it.code to it.name })
     }
 
     @Test fun `friends see what is shared and nobody else does`() = runBlocking {
