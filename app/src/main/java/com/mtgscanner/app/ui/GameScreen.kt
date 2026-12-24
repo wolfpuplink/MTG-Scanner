@@ -101,6 +101,7 @@ internal val SeatColors = FoilColors + Color(0xFFDDEB8A)
 fun GameScreen(
     vm: GameViewModel, library: LibraryViewModel, account: AccountManager, deckId: Long?, onFriends: () -> Unit, onBack: () -> Unit,
     onPlaying: (Boolean) -> Unit = {},
+    onPlayers: (() -> Unit)? = null,
 ) {
     val players by library.players.collectAsStateWithLifecycle()
     val game by vm.game.collectAsStateWithLifecycle()
@@ -142,6 +143,7 @@ fun GameScreen(
                     tables = if (deckId == null) social.tables else emptyList(), working = social.working, onJoin = friends::join,
                     onOpen = { if (it) friends.openTable() else friends.closeTable() }, onRemove = friends::removeGuest, onFriends = onFriends,
                 ),
+                onPlayers = onPlayers,
             )
         }
         return

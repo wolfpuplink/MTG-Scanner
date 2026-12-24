@@ -149,5 +149,8 @@ internal fun OwnDeckReviews(deckId: Long, library: LibraryViewModel, account: Ac
         val id = library.onlineId(deckId)
         value = try { id?.let { account.friends.reviews.of(me)?.of(it)?.summary?.let { s -> id to s } } } catch (e: IOException) { null }
     }
-    found?.let { (id, summary) -> ReviewsLine(summary) { onOpen(me, id) } }
+    found?.let { (id, summary) ->
+        OverviewTitle("What friends think")
+        ReviewsLine(summary) { onOpen(me, id) }
+    }
 }

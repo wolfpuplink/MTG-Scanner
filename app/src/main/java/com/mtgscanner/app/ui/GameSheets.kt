@@ -132,6 +132,8 @@ internal fun GameSetup(
     onKeep: (List<Seat>) -> Unit,
     onStart: (List<Seat>, startingLife: Int) -> Unit,
     friends: FriendsInSetup? = null,
+    /** Opens the saved players and their records. */
+    onPlayers: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val inProgress = game?.started == true
@@ -201,7 +203,9 @@ internal fun GameSetup(
     }
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Life counter") }, navigationIcon = { if (onBack != null) BackButton(onBack) else MenuButton() }) },
+        topBar = { TopAppBar(title = { Text("Life counter") }, navigationIcon = { if (onBack != null) BackButton(onBack) else MenuButton() }, actions = {
+            if (onPlayers != null) TextButton(onClick = onPlayers) { Text("Saved players") }
+        }) },
         bottomBar = {
             val restarts = !inProgress || count != game!!.players.size || life != game.startingLife
             val used = seats.take(count)
@@ -235,6 +239,7 @@ internal fun GameSetup(
                     JoinContent(table, decks) { deck -> joining = null; friends?.onJoin?.invoke(table, deck) }
                 }
             }
+            friends?.let { FriendsRow(it, unseated = it.guests.orEmpty().filter { g -> seats.none { s -> s.friendId == g.uid } }) }
             Text("Players", style = MaterialTheme.typography.titleMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 (MIN_PLAYERS..MAX_PLAYERS).forEach { n -> 
@@ -248,11 +253,11 @@ internal fun GameSetup(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 STARTING_LIFE.forEach { n -> FilterChip(life == n, onClick = { life = n }, label = { Text("$n") }) }
             }
+            Text("Who's playing", style = MaterialTheme.typography.titleMedium)
             Text(
                 "Results go on the record of the saved players and decks you choose.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            friends?.let { FriendsRow(it, unseated = it.guests.orEmpty().filter { g -> seats.none { s -> s.friendId == g.uid } }) }
             val colours = seatColours(seats.take(count))
             repeat(count) { i ->
                 val seat = seats[i]

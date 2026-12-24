@@ -23,7 +23,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -131,8 +130,7 @@ fun PlayerScreen(playerId: Long, library: LibraryViewModel, onBack: () -> Unit) 
                 },
                 navigationIcon = { BackButton(onBack) },
                 actions = {
-                    IconButton(onClick = { editing = true }) { Icon(Icons.Filled.Edit, contentDescription = "Edit player") }
-                    IconButton(onClick = { deleting = true }) { Icon(Icons.Filled.Delete, contentDescription = "Delete player") }
+                    MoreMenu("Edit player" to { editing = true }, "Delete player" to { deleting = true })
                 },
             )
         },

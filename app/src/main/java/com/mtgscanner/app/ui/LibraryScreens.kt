@@ -1,10 +1,8 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.material.icons.filled.PlayArrow
 import com.mtgscanner.app.data.wantedText
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.material.icons.filled.FilterList
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ModalBottomSheet
 import com.mtgscanner.app.data.CardFilter
@@ -35,20 +33,14 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DeleteSweep
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -103,7 +95,7 @@ internal fun Loading() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HistoryScreen(library: LibraryViewModel, onOpenCard: (String) -> Unit, onOpenSession: (Long) -> Unit) {
+fun HistoryScreen(library: LibraryViewModel, onBack: () -> Unit, onOpenCard: (String) -> Unit, onOpenSession: (Long) -> Unit) {
     val context = LocalContext.current
     val history by library.history.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -114,14 +106,8 @@ fun HistoryScreen(library: LibraryViewModel, onOpenCard: (String) -> Unit, onOpe
         topBar = {
             TopAppBar(
                 title = { Text("Scan history") },
-                navigationIcon = { MenuButton() },
-                actions = {
-                    if (tab == 1 && !history.isNullOrEmpty()) {
-                        IconButton(onClick = { confirmClear = true }) {
-                            Icon(Icons.Filled.DeleteSweep, contentDescription = "Clear history")
-                        }
-                    }
-                },
+                navigationIcon = { BackButton(onBack) },
+                actions = { if (tab == 1 && !history.isNullOrEmpty()) MoreMenu("Clear history" to { confirmClear = true }) },
             )
         },
     ) { padding ->
@@ -189,7 +175,6 @@ fun CollectionScreen(
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var creating by remember { mutableStateOf(false) }
     var filter by remember { mutableStateOf("") }
-    var showFilter by remember { mutableStateOf(false) }
     var choosing by remember { mutableStateOf(false) }
     val chosen by library.filter.collectAsStateWithLifecycle()
     val tags by library.cardTags.collectAsStateWithLifecycle()
@@ -205,26 +190,18 @@ fun CollectionScreen(
                 title = { Text("Collection") },
                 navigationIcon = { MenuButton() },
                 actions = {
-                    if (tab == 0) TextButton(onClick = onImport) { Text("Import") }
                     val cards = collection
-                    if (tab == 0 && !cards.isNullOrEmpty()) {
-                        IconButton(onClick = { showFilter = !showFilter; if (!showFilter) filter = "" }) {
-                            Icon(Icons.Filled.Search, contentDescription = "Search")
-                        }
-                        IconButton(onClick = { choosing = true }) {
-                            BadgedBox(badge = { if (chosen.count > 0) Badge { Text("${chosen.count}") } }) {
-                                Icon(Icons.Filled.FilterList, contentDescription = "Filter")
-                            }
-                        }
-                        IconButton(onClick = { shareText(context, "MTG collection", collectionCsv(cards)) }) {
-                            Icon(Icons.Filled.Share, contentDescription = "Export as CSV")
-                        }
-                    }
+                    if (tab == 0) MoreMenu(
+                        *listOfNotNull(
+                            "Import cards" to onImport,
+                            if (cards.isNullOrEmpty()) null else "Export as CSV" to { shareText(context, "MTG collection", collectionCsv(cards)) },
+                        ).toTypedArray(),
+                    )
                 },
             )
         },
         floatingActionButton = {
-            if (tab == 0 && !showFilter && chosen.count == 0) ExtendedFloatingActionButton(
+            if (tab == 0 && filter.isBlank() && chosen.count == 0) ExtendedFloatingActionButton(
                 onClick = { creating = true },
                 icon = { Icon(Icons.Filled.Add, contentDescription = "New box") },
                 text = { Text("New box") },
@@ -234,24 +211,15 @@ fun CollectionScreen(
         Column(Modifier.padding(padding)) {
             Tabs(listOf("Cards", "Sets"), tab, onPick = { tab = it })
             val all = collection
+            if (tab == 0 && !all.isNullOrEmpty()) SearchRow(filter, { filter = it }, chosen.count) { choosing = true }
             when {
                 tab == 1 -> SetList(library, onOpenSet)
                 all == null -> Loading()
-                !showFilter && chosen.count == 0 -> BoxList(library, all, onOpenFolder, onOpenPile)
+                filter.isBlank() && chosen.count == 0 -> BoxList(library, all, onOpenFolder, onOpenPile)
                 else -> {
-                    if (showFilter) {
-                        OutlinedTextField(
-                            value = filter,
-                            onValueChange = { filter = it },
-                            singleLine = true,
-                            placeholder = { Text("Name or type, such as Elf") },
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                        )
-                    }
-                    val narrowed = chosen.count > 0 || filter.isNotBlank()
                     val what = "${totalCount(shown)} cards · ${shown.distinctBy { it.card.id }.size} different"
                     ValuePanel(totalEur(shown), what)
-                    if (narrowed) Row(
+                    Row(
                         Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -261,7 +229,7 @@ fun CollectionScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f),
                         )
-                        TextButton(onClick = { library.setFilter(CardFilter()); filter = ""; showFilter = false }) {
+                        TextButton(onClick = { library.setFilter(CardFilter()); filter = "" }) {
                             Text("Show all")
                         }
                     }
@@ -319,7 +287,7 @@ fun DecksScreen(library: LibraryViewModel, onOpenDeck: (Long) -> Unit, onImport:
     Scaffold(
         contentWindowInsets = WindowInsets(0),
         topBar = { TopAppBar(title = { Text("Decks") }, navigationIcon = { MenuButton() }, actions = {
-            TextButton(onClick = onImport) { Text("Import") }
+            MoreMenu("Import a decklist" to onImport)
         }) },
         floatingActionButton = {
             ExtendedFloatingActionButton(
@@ -399,6 +367,7 @@ fun DeckDetailScreen(
     var showRecord by remember { mutableStateOf(false) }
     var tagging by remember { mutableStateOf(false) }
     val cardTags by library.cardTags.collectAsStateWithLifecycle()
+    var tab by rememberSaveable { mutableIntStateOf(0) }
     var collapsed by rememberSaveable { mutableStateOf(listOf<String>()) }
     fun toggle(title: String) { collapsed = if (title in collapsed) collapsed - title else collapsed + title }
 
@@ -413,17 +382,14 @@ fun DeckDetailScreen(
                 },
                 actions = {
                     val list = cards
-                    if (!list.isNullOrEmpty()) {
-                        IconButton(onClick = {
-                            shareText(context, deck?.name ?: "Decklist", deckListText(list))
-                        }) { Icon(Icons.Filled.Share, contentDescription = "Export decklist") }
-                    }
-                    IconButton(onClick = { renaming = true }) {
-                        Icon(Icons.Filled.Edit, contentDescription = "Rename deck")
-                    }
-                    IconButton(onClick = { confirmDelete = true }) {
-                        Icon(Icons.Filled.Delete, contentDescription = "Delete deck")
-                    }
+                    IconButton(onClick = onPlay) { Icon(Icons.Filled.PlayArrow, contentDescription = "Play this deck") }
+                    MoreMenu(
+                        *listOfNotNull(
+                            if (list.isNullOrEmpty()) null else "Export decklist" to { shareText(context, deck?.name ?: "Decklist", deckListText(list)) },
+                            "Rename deck" to { renaming = true },
+                            "Delete deck" to { confirmDelete = true },
+                        ).toTypedArray(),
+                    )
                 },
             )
         },
@@ -433,20 +399,13 @@ fun DeckDetailScreen(
             val list = cards
             val columns by library.deckColumns.collectAsStateWithLifecycle()
             val grouping by library.deckGrouping.collectAsStateWithLifecycle()
+            Tabs(listOf("Cards", "Overview"), tab, onPick = { tab = it })
             val header = @Composable {
-                reviews()
                 DeckHeader(
-                    list.orEmpty(), format, deck?.bracket, deck?.tags.orEmpty(), columns, grouping,
-                    onFormat = { library.setDeckFormat(deckId, it) },
+                    list.orEmpty(), format, columns, grouping,
                     onColumns = library::setDeckColumns,
                     onGrouping = library::setDeckGrouping,
-                    onCheck = onCheck,
-                    onIdeas = onIdeas,
-                    onTags = { tagging = true },
                     onMissing = { showMissing = true },
-                    record = results.record(),
-                    onRecord = { showRecord = true },
-                    onPlay = onPlay,
                 )
             }
             // Works out the bracket once the deck has stopped changing.
@@ -458,8 +417,16 @@ fun DeckDetailScreen(
             }
             when {
                 list == null -> Loading()
+                tab == 1 -> DeckOverview(
+                    list, format, deck?.bracket, deck?.tags.orEmpty(), results.record(),
+                    onFormat = { library.setDeckFormat(deckId, it) },
+                    onCheck = onCheck,
+                    onIdeas = onIdeas,
+                    onTags = { tagging = true },
+                    onRecord = { showRecord = true },
+                    reviews = reviews,
+                )
                 list.isEmpty() -> {
-                    header()
                     EmptyState(
                         "This deck is empty",
                         "On the Scan tab, choose this deck under “To” and scan your cards. Or use “Add to deck…” on any card’s page.",

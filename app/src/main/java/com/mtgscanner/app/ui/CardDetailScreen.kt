@@ -45,7 +45,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -170,6 +169,26 @@ fun CardDetailScreen(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) { tags.forEach { TagPill(it.label) } }
 
+            M3Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Prices", style = MaterialTheme.typography.titleMedium)
+                    InfoRow("Cardmarket", price("€", c.priceEur, c.priceEurFoil))
+                    guide?.let { g ->
+                        InfoRow("Lowest", price("€", g.low?.let(::twoDecimals), g.foilLow?.let(::twoDecimals)))
+                        InfoRow("30-day avg", price("€", g.avg30?.let(::twoDecimals), g.foilAvg30?.let(::twoDecimals)))
+                    }
+                    InfoRow("USD", price("$", c.priceUsd, c.priceUsdFoil))
+                    c.cardmarketId?.let { id ->
+                        Button(
+                            onClick = {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(CardmarketClient.productUrl(id))))
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text("Open on Cardmarket") }
+                    }
+                }
+            }
+
             // Your copies
             M3Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -189,7 +208,7 @@ fun CardDetailScreen(
                     }
                     inFolders.forEach { f ->
                         CopiesRow(
-                            "in ${f.name}", f.foil, f.quantity, c.foilOnly,
+                            "Box: ${f.name}", f.foil, f.quantity, c.foilOnly,
                             onFoil = { library.setFoil(Place.InFolder(f.folderId), cardId, it) },
                             onChange = { library.changeFolder(f.folderId, cardId, f.foil, it) },
                             onOpen = { onOpenFolder(f.folderId) },
@@ -197,7 +216,7 @@ fun CardDetailScreen(
                     }
                     inDecks.forEach { d ->
                         CopiesRow(
-                            d.name + if (d.wanted > 0) " (${d.wanted} missing)" else "", d.foil, d.quantity, c.foilOnly,
+                            "Deck: ${d.name}" + if (d.wanted > 0) " (${d.wanted} missing)" else "", d.foil, d.quantity, c.foilOnly,
                             onFoil = { library.setFoil(Place.InDeck(d.deckId), cardId, it) },
                             onChange = { library.changeDeck(d.deckId, cardId, d.foil, it) },
                             onOpen = { onOpenDeck(d.deckId) },
@@ -211,40 +230,18 @@ fun CardDetailScreen(
                         )
                     }
 
-                    OutlinedButton(onClick = { showAddToFolder = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Add to box…")
-                    }
-                    OutlinedButton(onClick = { showAddToDeck = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Add to deck…")
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        OutlinedButton(onClick = { showAddToFolder = true }, modifier = Modifier.weight(1f)) { Text("Add to box…") }
+                        OutlinedButton(onClick = { showAddToDeck = true }, modifier = Modifier.weight(1f)) { Text("Add to deck…") }
                     }
                 }
             }
 
-            HorizontalDivider()
+            Text("Details", style = MaterialTheme.typography.titleMedium)
             InfoRow("Set", "${c.setName} (${c.setCode}) #${c.collectorNumber}")
             InfoRow("Rarity", c.rarity)
             c.artist?.let { InfoRow("Artist", it) }
 
-            M3Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Prices", style = MaterialTheme.typography.titleMedium)
-                    InfoRow("Cardmarket", price("€", c.priceEur, c.priceEurFoil))
-                    guide?.let { g ->
-                        InfoRow("Lowest", price("€", g.low?.let(::twoDecimals), g.foilLow?.let(::twoDecimals)))
-                        InfoRow("30-day avg", price("€", g.avg30?.let(::twoDecimals), g.foilAvg30?.let(::twoDecimals)))
-                    }
-                    InfoRow("USD", price("$", c.priceUsd, c.priceUsdFoil))
-                }
-            }
-
-            c.cardmarketId?.let { id ->
-                Button(
-                    onClick = {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(CardmarketClient.productUrl(id))))
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("Open on Cardmarket") }
-            }
             OutlinedButton(
                 onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(c.scryfallUrl))) },
                 modifier = Modifier.fillMaxWidth(),

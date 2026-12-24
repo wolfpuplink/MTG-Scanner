@@ -64,7 +64,7 @@ internal fun cardCount(n: Int) = if (n == 1) "1 card" else "$n cards"
 
 private fun SessionSummary.title() = sessionFormat.format(Date(session.startedAt))
 
-/** The Sessions part of the History tab. */
+/** The Sessions part of the scan history. */
 @Composable
 internal fun SessionList(library: LibraryViewModel, onOpenSession: (Long) -> Unit) {
     val sessions by library.sessions.collectAsStateWithLifecycle()
@@ -133,12 +133,7 @@ fun SessionScreen(sessionId: Long, library: LibraryViewModel, onBack: () -> Unit
                     if (session?.isOpen() == true && picked.isEmpty()) {
                         TextButton(onClick = { library.finishSession(sessionId) }) { Text("End session") }
                     }
-                    if (session != null) IconButton(onClick = { confirmDelete = true }) {
-                        Icon(
-                            Icons.Filled.Delete,
-                            contentDescription = if (picked.isEmpty()) "Delete session" else "Remove selected cards",
-                        )
-                    }
+                    if (session != null) MoreMenu((if (picked.isEmpty()) "Delete session" else "Remove selected cards") to { confirmDelete = true })
                 },
             )
         },
