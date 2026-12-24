@@ -1,5 +1,7 @@
 package com.mtgscanner.app.data
 
+import com.mtgscanner.app.data.db.FilledSlot
+import com.mtgscanner.app.data.db.DeckResult
 import kotlinx.coroutines.flow.combine
 import com.mtgscanner.app.data.db.CardTags
 import okio.GzipSource
@@ -366,24 +368,26 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
         val now = System.currentTimeMillis()
         val open = sessions.first().firstOrNull()?.takeIf { it.isOpen(now) }?.session?.id
         val session = open ?: dao.insertSession(ScanSession(startedAt = now))
-        refile(card.id, card.foilOnly, Filing(), filing)
+        val filled = refile(card.id, card.foilOnly, Filing(), filing)
         dao.insertSessionCard(
-            SessionCard(sessionId = session, cardId = card.id, foil = card.foilOnly, scannedAt = now, filing = filing)
+            SessionCard(
+                sessionId = session, cardId = card.id, foil = card.foilOnly, scannedAt = now, filing = filing, filled = filled,
+            )
         )
     }
 
     /** Takes a scan back, from the session and from wherever it was put. */
     suspend fun removeFromSession(sessionCardId: Long) = db.withTransaction {
         dao.getSessionCard(sessionCardId)?.let {
-            refile(it.cardId, it.foil, it.filing, Filing())
+            refile(it.cardId, it.foil, it.filing, Filing(), it.filled)
             dao.deleteSessionCard(sessionCardId)
         }
     }
 
     suspend fun moveSessionCards(ids: Collection<Long>, to: Filing) = db.withTransaction {
         ids.mapNotNull { dao.getSessionCard(it) }.forEach {
-            refile(it.cardId, it.foil, it.filing, to)
-            dao.updateSessionCard(it.copy(filing = to))
+            val filled = refile(it.cardId, it.foil, it.filing, to, it.filled)
+            dao.updateSessionCard(it.copy(filing = to, filled = filled))
         }
     }
 
@@ -391,8 +395,11 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
     /** Forgets the session. Cards already put somewhere stay there. */
     suspend fun deleteSession(id: Long) = dao.deleteSession(id)
 
-    /** Moves one copy, touching only the places that change. */
-    private suspend fun refile(cardId: String, foil: Boolean, from: Filing, to: Filing) {
+    /**
+     * Moves one copy, touching only the places that change. [filled] is the missing card it stood in for where it was.
+     * Returns the one it stands in for now.
+     */
+    private suspend fun refile(cardId: String, foil: Boolean, from: Filing, to: Filing, filled: FilledSlot? = null): FilledSlot? {
         if (from.folderId != to.folderId) from.folderId?.let { adjustFolder(it, cardId, foil, -1) }
         if (from.owned != to.owned) adjustOwned(cardId, foil, if (to.owned) 1 else -1)
         if (from.folderId != to.folderId) to.folderId?.let {
@@ -400,10 +407,9 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
             // The copy may have been put in another folder by hand since.
             trimFolders(cardId, foil, ownedCopies(cardId, foil), except = it)
         }
-        if (from.deckId != to.deckId) {
-            from.deckId?.let { adjustDeck(it, cardId, foil, -1, ownedFirst = true) }
-            to.deckId?.let { putInDeck(it, cardId, foil) }
-        }
+        if (from.deckId == to.deckId) return filled
+        from.deckId?.let { takeFromDeck(it, cardId, foil, filled) }
+        return to.deckId?.let { putInDeck(it, cardId, foil) }
     }
 
     // Decks
@@ -454,12 +460,22 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
         return quantity + copies.filter { it.foil != foil }.sumOf { it.quantity }
     }
 
-    /** Adds an owned copy, in place of a wanted one of the same card if the deck lists any. */
-    private suspend fun putInDeck(deckId: Long, cardId: String, foil: Boolean) {
+    /** Takes an owned copy out, listing the card it [filled] in for as missing again. */
+    private suspend fun takeFromDeck(deckId: Long, cardId: String, foil: Boolean, filled: FilledSlot?) {
+        val copy = dao.getDeckCards(deckId, cardId).find { it.foil == foil && it.quantity > it.wanted } ?: return
+        adjustDeck(deckId, cardId, foil, -1, ownedFirst = true)
+        if (filled == null) return
+        adjustDeck(deckId, filled.cardId, filled.foil, 1, wanted = 1)
+        if (copy.commander && copy.quantity == 1) dao.setCommander(deckId, filled.cardId, filled.foil)
+    }
+
+    /** Adds an owned copy, in place of a wanted one of the same card if the deck lists any, which it returns. */
+    private suspend fun putInDeck(deckId: Long, cardId: String, foil: Boolean): FilledSlot? {
         val name = dao.getCard(cardId)?.name
         val slot = dao.observeDeckCards(deckId).first().filter { it.wanted > 0 && it.card.name == name }
             .maxByOrNull { it.card.id == cardId && it.foil == foil }
         if (slot == null) adjustDeck(deckId, cardId, foil, 1) else fillSlot(deckId, slot, cardId, foil)
+        return slot?.let { FilledSlot(it.card.id, it.foil) }
     }
 
     private suspend fun fillSlot(deckId: Long, slot: DeckCardItem, cardId: String, foil: Boolean) {
@@ -539,6 +555,17 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
             }
             deckId
         }
+
+    // Results
+    fun observeResults(deckId: Long) = dao.observeResults(deckId)
+    suspend fun addResults(outcomes: List<DeckOutcome>) = db.withTransaction {
+        val now = System.currentTimeMillis()
+        // A deck can be deleted while its game is still going.
+        outcomes.filter { observeDeck(it.deckId).first() != null }.forEach {
+            dao.insertResult(DeckResult(deckId = it.deckId, playedAt = now, result = it.result, opponents = it.opponents))
+        }
+    }
+    suspend fun deleteResult(id: Long) = dao.deleteResult(id)
 
     suspend fun setDeckFormat(id: Long, format: DeckFormat?) = db.withTransaction {
         dao.setDeckFormat(id, format?.key)

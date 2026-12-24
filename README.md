@@ -25,6 +25,8 @@ Android app that photographs a Magic: The Gathering card, reads it on-device wit
 - **Bracket badge** — Commander decks show their estimated bracket on the Decks tab and on their own page. It is worked out again after the deck changes.
 - **List and column views** — see a deck as a list or as stacks of overlapping cards, grouped by type or mana value. Tap a heading to fold its cards away.
 - **Deck tags** — label decks Lifegain, Mill or anything you like, and filter the Decks tab by tag.
+- **Life counter** — for 2 to 6 players, each panel facing its player around the table. Counts life, commander damage from each player (and each partner), poison, experience and commander tax, and shows who is out. Tap for 1, hold for 10. The game is kept if the app closes; *End or reset game* starts the next one.
+- **Deck records** — pick the decks in play and the result goes on each one's record of wins, losses and draws, with who it was against. Results can be added and removed by hand too.
 - **Suggestions** — for Commander decks: how many lands, ramp, card draw, removal and board wipes you have against common rules of thumb, and cards that suit the commander or fill the gaps, most played first. Cards you own can be added straight away.
 - **Card page** — image (tap to flip double-faced cards), rules text, set, rarity, Cardmarket and USD prices with a refresh button, and your copies in the collection and each deck.
 

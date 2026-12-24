@@ -56,6 +56,7 @@ private fun App(
     scanner: ScannerViewModel = viewModel(),
     library: LibraryViewModel = viewModel(),
     boxes: BoxesViewModel = viewModel(),
+    game: GameViewModel = viewModel(),
 ) {
     val context = LocalContext.current
     var hasCamera by remember {
@@ -80,6 +81,7 @@ private fun App(
         scanner = scanner,
         library = library,
         boxes = boxes,
+        game = game,
         valueAlert = (context.applicationContext as MtgApp).valueAlert,
         hasCamera = hasCamera,
         cameraPermissionScreen = {

@@ -1,0 +1,348 @@
+package com.mtgscanner.app.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.Paid
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Science
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mtgscanner.app.GameViewModel
+import com.mtgscanner.app.LibraryViewModel
+import com.mtgscanner.app.data.LifeGame
+import com.mtgscanner.app.data.Player
+import com.mtgscanner.app.data.commanderTax
+import kotlinx.coroutines.delay
+
+/** One per seat. */
+internal val SeatColors = FoilColors + Color(0xFFDDEB8A)
+
+/** [deckId] is a deck to play with, when opened from its page. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun GameScreen(vm: GameViewModel, library: LibraryViewModel, deckId: Long?, onBack: () -> Unit) {
+    val game by vm.game.collectAsStateWithLifecycle()
+    val decks by library.decks.collectAsStateWithLifecycle()
+    var setup by rememberSaveable { mutableStateOf(deckId != null || game == null) }
+    var ending by remember { mutableStateOf(false) }
+
+    val current = game
+    if (setup || current == null) {
+        // Going back from a change of players returns to the game, unless the deck's page asked for it.
+        val leave = { if (current != null && deckId == null) setup = false else onBack() }
+        BackHandler(onBack = leave)
+        when (val list = decks) {
+            null -> Loading()
+            else -> GameSetup(
+                current, list, deckId, library::hasTwoCommanders, onBack = leave,
+                onKeep = { seats -> vm.change { withSeats(seats) }; setup = false },
+                onStart = { seats, life -> vm.start(seats, life); setup = false },
+            )
+        }
+        return
+    }
+
+    val view = LocalView.current
+    DisposableEffect(Unit) {
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = false }
+    }
+    GameBoard(current, vm::change, onBack = onBack, onPlayers = { setup = true }, onEnd = { ending = true })
+    if (ending) ModalBottomSheet(onDismissRequest = { ending = false }) {
+        EndGameContent(
+            current,
+            onSave = { vm.finish(it); ending = false },
+            onReset = { vm.reset(); ending = false },
+        )
+    }
+}
+
+/** Seats in rows of two, facing the sides of the phone. An odd player out sits at the bottom. */
+private fun seatRows(players: Int): List<List<Int>> =
+    if (players == 2) listOf(listOf(0), listOf(1)) else (0 until players).chunked(2)
+
+/** How far a seat's panel is turned so its player can read it. */
+internal fun seatRotation(players: Int, seat: Int): Int = when {
+    players == 2 -> if (seat == 0) 180 else 0
+    players % 2 == 1 && seat == players - 1 -> 0
+    seat % 2 == 0 -> 90
+    else -> 270
+}
+
+/** Lays content out as if the space were turned by [degrees], so turned text still fits. */
+private fun Modifier.turned(degrees: Int) = layout { measurable, space ->
+    val sideways = degrees % 180 != 0
+    val width = if (sideways) space.maxHeight else space.maxWidth
+    val height = if (sideways) space.maxWidth else space.maxHeight
+    val content = measurable.measure(Constraints.fixed(width, height))
+    layout(space.maxWidth, space.maxHeight) {
+        content.placeWithLayer((space.maxWidth - width) / 2, (space.maxHeight - height) / 2) { rotationZ = degrees.toFloat() }
+    }
+}
+
+@Composable
+internal fun GameBoard(
+    game: LifeGame,
+    change: (LifeGame.() -> LifeGame) -> Unit,
+    onBack: () -> Unit,
+    onPlayers: () -> Unit,
+    onEnd: () -> Unit,
+) {
+    var counting by rememberSaveable { mutableStateOf<Int?>(null) }
+    val count = game.players.size
+    Box(Modifier.fillMaxSize().background(Ink).safeDrawingPadding()) {
+        Column(Modifier.fillMaxSize().padding(4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            seatRows(count).forEachIndexed { i, row ->
+                if (i == 1) Controls(onBack, onPlayers, onEnd)
+                Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    row.forEach { seat ->
+                        // A new game starts without the last one's running totals.
+                        key(game.startedAt, seat) {
+                            Box(Modifier.weight(1f).fillMaxHeight().clip(MaterialTheme.shapes.medium).turned(seatRotation(count, seat))) {
+                                LifePanel(
+                                    game.players[seat], SeatColors[seat],
+                                    onLife = { by -> change { changeLife(seat, by) } },
+                                    onCounters = { counting = seat },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        counting?.takeIf { it < count }?.let { seat ->
+            BackHandler { counting = null }
+            Box(Modifier.fillMaxSize().turned(seatRotation(count, seat))) {
+                CountersPanel(game, seat, change, onDone = { counting = null })
+            }
+        }
+    }
+}
+
+@Composable
+private fun Controls(onBack: () -> Unit, onPlayers: () -> Unit, onEnd: () -> Unit) {
+    Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Leave the game for now", tint = OnInk) }
+        TextButton(onClick = onEnd, colors = ButtonDefaults.textButtonColors(contentColor = OnInk)) { Text("End or reset game") }
+        IconButton(onClick = onPlayers) { Icon(Icons.Filled.Group, contentDescription = "Players and decks", tint = OnInk) }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun LifePanel(player: Player, color: Color, onLife: (Int) -> Unit, onCounters: () -> Unit) {
+    // The running total of taps, until they stop for a moment.
+    var settled by remember { mutableIntStateOf(player.life) }
+    LaunchedEffect(player.life) { delay(2_000); settled = player.life }
+    val recent = player.life - settled
+    val out = player.outBecause
+
+    BoxWithConstraints(Modifier.fillMaxSize().background(color)) {
+        val size = with(LocalDensity.current) { min(maxHeight * 0.44f, maxWidth * 0.3f).toSp() }
+        Row(Modifier.fillMaxSize()) {
+            listOf(-1, 1).forEach { sign ->
+                Box(
+                    Modifier.weight(1f).fillMaxHeight()
+                        .combinedClickable(
+                            onClickLabel = "Change life by 1", onLongClickLabel = "Change life by 10",
+                            onLongClick = { onLife(sign * 10) }, onClick = { onLife(sign) },
+                        )
+                        .semantics { contentDescription = "${player.seat.name}, ${if (sign < 0) "lose" else "gain"} life" }
+                        .padding(horizontal = 12.dp),
+                    contentAlignment = if (sign < 0) Alignment.CenterStart else Alignment.CenterEnd,
+                ) {
+                    Icon(if (sign < 0) Icons.Filled.Remove else Icons.Filled.Add, contentDescription = null, tint = Ink.copy(alpha = 0.6f))
+                }
+            }
+        }
+        Column(
+            Modifier.align(Alignment.TopCenter).padding(top = 8.dp, start = 12.dp, end = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(player.seat.name, style = MaterialTheme.typography.titleMedium, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            (out ?: player.seat.deckName)?.let {
+                Text(
+                    it, style = MaterialTheme.typography.labelMedium, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    fontWeight = if (out != null) FontWeight.Bold else null,
+                )
+            }
+        }
+        Box(Modifier.align(Alignment.Center)) {
+            Text(
+                "${player.life}", color = Ink, fontFamily = HeadingFont, fontWeight = FontWeight.Bold, fontSize = size, lineHeight = size,
+                modifier = Modifier.alpha(if (out == null) 1f else 0.35f)
+                    .semantics { contentDescription = "${player.seat.name}, ${player.life} life" },
+            )
+        }
+        if (recent != 0) Text(
+            if (recent > 0) "+$recent" else "−${-recent}",
+            style = MaterialTheme.typography.titleLarge, color = Ink,
+            modifier = Modifier.align(Alignment.Center).padding(start = maxWidth * 0.6f),
+        )
+        CounterStrip(player, onCounters, Modifier.align(Alignment.BottomCenter))
+    }
+}
+
+/** What a player has besides life. Tap to change it. */
+@Composable
+private fun CounterStrip(player: Player, onClick: () -> Unit, modifier: Modifier) {
+    val worst = player.damage.max()
+    val tax = player.casts.map(::commanderTax)
+    Row(
+        modifier.padding(bottom = 6.dp).heightIn(min = 40.dp).clip(CircleShape).background(Ink.copy(alpha = 0.12f))
+            .clickable(onClickLabel = "Change counters", onClick = onClick).padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        val shown = listOf(
+            Triple(Icons.Filled.Shield, "Most commander damage", worst.takeIf { it > 0 }?.toString()),
+            Triple(Icons.Filled.Science, "Poison", player.poison.takeIf { it > 0 }?.toString()),
+            Triple(Icons.Filled.AutoAwesome, "Experience", player.experience.takeIf { it > 0 }?.toString()),
+            Triple(
+                Icons.Filled.Paid, "Commander tax",
+                if (tax.all { it == 0 }) null else if (player.seat.partners) tax.joinToString("/") { "+$it" } else "+${tax[0]}",
+            ),
+        ).filter { it.third != null }
+        if (shown.isEmpty()) {
+            Icon(Icons.Filled.Tune, contentDescription = null, tint = Ink, modifier = Modifier.size(18.dp))
+            Text("Counters", style = MaterialTheme.typography.labelLarge, color = Ink)
+        }
+        shown.forEach { (icon, label, value) ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                Icon(icon, contentDescription = label, tint = Ink, modifier = Modifier.size(18.dp))
+                Text(value.orEmpty(), style = MaterialTheme.typography.titleMedium, color = Ink)
+            }
+        }
+    }
+}
+
+/** Every counter of one player, facing them. */
+@Composable
+private fun CountersPanel(game: LifeGame, seat: Int, change: (LifeGame.() -> LifeGame) -> Unit, onDone: () -> Unit) {
+    val player = game.players[seat]
+    Column(Modifier.fillMaxSize().background(SeatColors[seat]).padding(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "${player.seat.name} · ${player.life} life", style = MaterialTheme.typography.titleLarge, color = Ink,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+            )
+            TextButton(
+                onClick = { change { setLeft(seat, !player.left) } },
+                colors = ButtonDefaults.textButtonColors(contentColor = Ink),
+            ) { Text(if (player.left) "Back in the game" else "Out of the game") }
+            Button(onClick = onDone, colors = ButtonDefaults.buttonColors(containerColor = Ink, contentColor = OnInk)) { Text("Done") }
+        }
+        LazyVerticalGrid(
+            GridCells.Adaptive(320.dp), Modifier.padding(top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            item { Counter(Icons.Filled.Science, "Poison", "Out at 10", "${player.poison}") { change { changePoison(seat, it) } } }
+            item { Counter(Icons.Filled.AutoAwesome, "Experience", null, "${player.experience}") { change { changeExperience(seat, it) } } }
+            repeat(if (player.seat.partners) 2 else 1) { which ->
+                item {
+                    val casts = player.casts[which]
+                    Counter(
+                        Icons.Filled.Paid, "Commander tax" + if (player.seat.partners) " ${which + 1}" else "",
+                        if (casts == 0) "Tap + after each cast" else if (casts == 1) "Cast once" else "Cast $casts times",
+                        "+${commanderTax(casts)}",
+                    ) { change { changeCasts(seat, which, it) } }
+                }
+            }
+            // Opponents first. Your own commander can hit you too, if someone takes it.
+            (game.players.indices - seat + seat).forEach { from ->
+                val other = game.seats[from]
+                repeat(if (other.partners) 2 else 1) { which ->
+                    item {
+                        Counter(
+                            Icons.Filled.Shield,
+                            (if (from == seat) "Own commander" else other.name) + if (other.partners) " ${which + 1}" else "",
+                            if (from == seat) "Commander damage" else "Commander damage, out at 21",
+                            "${player.damageFrom(from, which)}", SeatColors[from],
+                        ) { change { changeDamage(seat, from, which, it) } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Counter(icon: ImageVector, title: String, detail: String?, value: String, color: Color? = null, onChange: (Int) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 60.dp).background(OnInk.copy(alpha = 0.55f), RoundedCornerShape(12.dp)).padding(start = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(30.dp).background(color ?: Color.Transparent, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = null, tint = Ink, modifier = Modifier.size(20.dp))
+        }
+        Column(Modifier.weight(1f).padding(start = 8.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            detail?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        }
+        IconButton(onClick = { onChange(-1) }) { Icon(Icons.Filled.Remove, contentDescription = "$title, one fewer", tint = Ink) }
+        Text(value, style = MaterialTheme.typography.titleLarge, color = Ink, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.width(40.dp))
+        IconButton(onClick = { onChange(1) }) { Icon(Icons.Filled.Add, contentDescription = "$title, one more", tint = Ink) }
+    }
+}

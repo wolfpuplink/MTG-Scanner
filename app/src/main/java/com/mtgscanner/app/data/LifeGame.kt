@@ -1,0 +1,137 @@
+package com.mtgscanner.app.data
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+const val MIN_PLAYERS = 2
+const val MAX_PLAYERS = 6
+const val LETHAL_POISON = 10
+const val LETHAL_COMMANDER_DAMAGE = 21
+val STARTING_LIFE = listOf(20, 25, 30, 40)
+
+/** Who sits where, before a game starts. */
+data class Seat(
+    val name: String,
+    val deckId: Long? = null,
+    val deckName: String? = null,
+    /** Two commanders, whose damage and tax count separately. */
+    val partners: Boolean = false,
+)
+
+data class Player(
+    val seat: Seat,
+    val life: Int,
+    val poison: Int = 0,
+    val experience: Int = 0,
+    /** Times each commander was cast from the command zone. */
+    val casts: List<Int> = listOf(0, 0),
+    /** Damage taken from each commander: two entries for every seat, in order. */
+    val damage: List<Int>,
+    /** Left the game some other way, such as conceding or an empty library. */
+    val left: Boolean = false,
+) {
+    fun damageFrom(seat: Int, commander: Int) = damage[seat * 2 + commander]
+
+    /** Why the player is out, or null while they're still in. */
+    val outBecause: String?
+        get() = when {
+            left -> "Out"
+            life <= 0 -> "No life left"
+            poison >= LETHAL_POISON -> "Poisoned"
+            damage.any { it >= LETHAL_COMMANDER_DAMAGE } -> "Commander damage"
+            else -> null
+        }
+}
+
+/** Extra mana the next cast from the command zone costs. */
+fun commanderTax(casts: Int) = casts * 2
+
+enum class GameResult(val label: String) { WIN("Win"), LOSS("Loss"), DRAW("Draw") }
+
+/** One deck's result, for its record. */
+data class DeckOutcome(val deckId: Long, val result: GameResult, val opponents: String)
+
+data class LifeGame(val startingLife: Int, val players: List<Player>, val startedAt: Long) {
+
+    val seats get() = players.map { it.seat }
+    /** Whether anything has been counted yet. */
+    val started get() = players != newGame(seats, startingLife, startedAt).players
+    /** The only player still in, if it has come to that. */
+    val lastStanding: Int? get() = players.indices.singleOrNull { players[it].outBecause == null }
+
+    private fun change(seat: Int, edit: (Player) -> Player) =
+        copy(players = players.mapIndexed { i, p -> if (i == seat) edit(p) else p })
+
+    fun changeLife(seat: Int, by: Int) = change(seat) { it.copy(life = it.life + by) }
+    fun changePoison(seat: Int, by: Int) = change(seat) { it.copy(poison = (it.poison + by).coerceAtLeast(0)) }
+    fun changeExperience(seat: Int, by: Int) = change(seat) { it.copy(experience = (it.experience + by).coerceAtLeast(0)) }
+    fun changeCasts(seat: Int, commander: Int, by: Int) = change(seat) { it.copy(casts = it.casts.add(commander, by)) }
+    fun setLeft(seat: Int, left: Boolean) = change(seat) { it.copy(left = left) }
+
+    /** Commander damage costs life too. Taking some back returns it. */
+    fun changeDamage(seat: Int, from: Int, commander: Int, by: Int) = change(seat) {
+        val damage = it.damage.add(from * 2 + commander, by)
+        it.copy(damage = damage, life = it.life - (damage.sum() - it.damage.sum()))
+    }
+
+    /** New names and decks for a game that carries on. */
+    fun withSeats(seats: List<Seat>) = copy(players = players.zip(seats) { p, s -> p.copy(seat = s) })
+
+    fun reset(now: Long) = newGame(seats, startingLife, now)
+
+    /** A result for each player with a deck. No [winner] means a draw. */
+    fun outcomes(winner: Int?): List<DeckOutcome> = players.mapIndexedNotNull { i, p ->
+        p.seat.deckId?.let { deck ->
+            DeckOutcome(
+                deck,
+                when (winner) { null -> GameResult.DRAW; i -> GameResult.WIN; else -> GameResult.LOSS },
+                seats.filterIndexed { other, _ -> other != i }.joinToString { s -> s.name + s.deckName?.let { " ($it)" }.orEmpty() },
+            )
+        }
+    }
+
+    fun toJson(): String = JSONObject()
+        .put("startingLife", startingLife).put("startedAt", startedAt)
+        .put("players", JSONArray(players.map {
+            JSONObject().put("name", it.seat.name).put("deckId", it.seat.deckId).put("deckName", it.seat.deckName)
+                .put("partners", it.seat.partners).put("life", it.life).put("poison", it.poison)
+                .put("experience", it.experience).put("casts", JSONArray(it.casts))
+                .put("damage", JSONArray(it.damage)).put("left", it.left)
+        }))
+        .toString()
+
+    companion object {
+        fun newGame(seats: List<Seat>, startingLife: Int, now: Long) =
+            LifeGame(startingLife, seats.map { Player(it, startingLife, damage = List(seats.size * 2) { 0 }) }, now)
+
+        fun fromJson(json: String): LifeGame {
+            val o = JSONObject(json)
+            fun ints(a: JSONArray) = List(a.length(), a::getInt)
+            val players = o.getJSONArray("players")
+            return LifeGame(
+                o.getInt("startingLife"),
+                List(players.length()) { i ->
+                    val p = players.getJSONObject(i)
+                    Player(
+                        Seat(
+                            p.getString("name"), if (p.has("deckId")) p.getLong("deckId") else null,
+                            if (p.has("deckName")) p.getString("deckName") else null, p.getBoolean("partners"),
+                        ),
+                        p.getInt("life"), p.getInt("poison"), p.getInt("experience"),
+                        ints(p.getJSONArray("casts")), ints(p.getJSONArray("damage")), p.getBoolean("left"),
+                    )
+                },
+                o.getLong("startedAt"),
+            )
+        }
+    }
+}
+
+private fun List<Int>.add(index: Int, by: Int) = mapIndexed { i, n -> if (i == index) (n + by).coerceAtLeast(0) else n }
+
+data class DeckRecord(val wins: Int, val losses: Int, val draws: Int) {
+    val games get() = wins + losses + draws
+    /** Wins out of all games, draws included. */
+    val winRate get() = if (games == 0) 0 else Math.round(wins * 100f / games)
+    val short get() = "$wins–$losses" + if (draws > 0) "–$draws" else ""
+}
