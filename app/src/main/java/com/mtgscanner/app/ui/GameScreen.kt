@@ -71,6 +71,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mtgscanner.app.AccountManager
 import com.mtgscanner.app.GameViewModel
 import com.mtgscanner.app.LibraryViewModel
 import com.mtgscanner.app.data.LifeGame
@@ -78,13 +79,18 @@ import com.mtgscanner.app.data.Player
 import com.mtgscanner.app.data.commanderTax
 import kotlinx.coroutines.delay
 
+private const val GUESTS_MS = 4_000L
+
 /** One per seat. */
 internal val SeatColors = FoilColors + Color(0xFFDDEB8A)
 
 /** [deckId] is a deck to play with, when opened from its page. [onPlaying] tells when a game fills the screen. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GameScreen(vm: GameViewModel, library: LibraryViewModel, deckId: Long?, onBack: () -> Unit, onPlaying: (Boolean) -> Unit = {}) {
+fun GameScreen(
+    vm: GameViewModel, library: LibraryViewModel, account: AccountManager, deckId: Long?, onFriends: () -> Unit, onBack: () -> Unit,
+    onPlaying: (Boolean) -> Unit = {},
+) {
     val players by library.players.collectAsStateWithLifecycle()
     val game by vm.game.collectAsStateWithLifecycle()
     val decks by library.decks.collectAsStateWithLifecycle()
@@ -99,13 +105,21 @@ fun GameScreen(vm: GameViewModel, library: LibraryViewModel, deckId: Long?, onBa
         BackHandler(toGame) { setupOf = null }
         val list = decks
         val people = players
+        val friends = account.friends
+        val social by friends.state.collectAsStateWithLifecycle()
+        val hosting = social.hosting
+        if (hosting != null) WhileShown(hosting.id, GUESTS_MS, friends::updateGuests)
         when {
             list == null || people == null -> Loading()
             else -> GameSetup(
                 current, list, people, deckId, library::hasTwoCommanders, library::createPlayer,
                 onBack = if (toGame) ({ setupOf = null }) else onBack.takeIf { deckId != null },
-                onKeep = { seats -> vm.change { withSeats(seats) }; setupOf = null },
-                onStart = { seats, life -> vm.start(seats, life); setupOf = null },
+                onKeep = { seats -> friends.closeTable(); vm.change { withSeats(seats) }; setupOf = null },
+                onStart = { seats, life -> friends.closeTable(); vm.start(seats, life); setupOf = null },
+                friends = if (!account.available) null else FriendsInSetup(
+                    ready = social.friends.any { it.accepted }, guests = hosting?.guests, error = social.error, canJoin = social.tables.map { it.hostName },
+                    onOpen = { if (it) friends.openTable() else friends.closeTable() }, onRemove = friends::removeGuest, onFriends = onFriends,
+                ),
             )
         }
         return

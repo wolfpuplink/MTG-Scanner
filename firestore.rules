@@ -1,12 +1,77 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    function me() { return request.auth.uid; }
+    function isMe(uid) { return request.auth != null && me() == uid; }
+
+    // Two people's friendship has one document, named after both of them.
+    function pair(uid) {
+      return /databases/$(database)/documents/friends/$(me() < uid ? me() + '_' + uid : uid + '_' + me());
+    }
+    function knows(uid) { return request.auth != null && exists(pair(uid)); }
+    function isFriend(uid) { return request.auth != null && get(pair(uid)).data.accepted == true; }
+
     // Everyone can open their own account's data, and nobody else's.
     match /users/{uid} {
-      allow read, write: if request.auth != null && request.auth.uid == uid;
+      allow read, write: if isMe(uid);
       match /parts/{part} {
-        allow read, write: if request.auth != null && request.auth.uid == uid;
+        allow read, write: if isMe(uid);
       }
+    }
+
+    // A name, for friends and for those who asked to be.
+    match /profiles/{uid} {
+      allow get: if isMe(uid) || knows(uid);
+      allow write: if isMe(uid);
+    }
+
+    // Finds a person by the code they gave out. The codes can't be listed.
+    match /codes/{code} {
+      allow get: if request.auth != null;
+      allow create: if isMe(request.resource.data.uid);
+      allow update: if isMe(resource.data.uid) && isMe(request.resource.data.uid);
+      allow delete: if isMe(resource.data.uid);
+    }
+
+    // One asks, and only the other can accept. Either can end it.
+    match /friends/{both} {
+      allow read, delete: if request.auth != null && me() in resource.data.users;
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(['users', 'from', 'accepted'])
+        && request.resource.data.users.size() == 2
+        && request.resource.data.users[0] < request.resource.data.users[1]
+        && both == request.resource.data.users[0] + '_' + request.resource.data.users[1]
+        && me() in request.resource.data.users
+        && request.resource.data.from == me()
+        && request.resource.data.accepted == false;
+      allow update: if request.auth != null
+        && me() in resource.data.users
+        && resource.data.from != me()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['accepted'])
+        && request.resource.data.accepted == true;
+    }
+
+    // Copies of a collection and decks, there only while they're shared.
+    match /shares/{uid}/kinds/{kind} {
+      allow get: if isMe(uid) || isFriend(uid);
+      allow write: if isMe(uid);
+    }
+
+    // A game being set up, and the friends who joined it.
+    match /tables/{host} {
+      allow get: if isMe(host) || isFriend(host);
+      allow write: if isMe(host);
+      match /seats/{uid} {
+        allow read: if isMe(host) || isMe(uid);
+        allow create, update: if isMe(uid) && isFriend(host);
+        allow delete: if isMe(host) || isMe(uid);
+      }
+    }
+
+    // Results of games that were counted on a friend's phone.
+    match /inbox/{uid}/results/{result} {
+      allow read, delete: if isMe(uid);
+      allow create: if isFriend(uid);
     }
   }
 }

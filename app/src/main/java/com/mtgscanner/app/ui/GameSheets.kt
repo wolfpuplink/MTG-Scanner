@@ -2,7 +2,12 @@ package com.mtgscanner.app.ui
 
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Group
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Switch
+import androidx.compose.material3.TextButton
+import com.mtgscanner.app.Guest
 import com.mtgscanner.app.data.db.PlayerSummary
 import com.mtgscanner.app.data.seatColours
 import androidx.compose.foundation.background
@@ -63,6 +68,40 @@ import com.mtgscanner.app.data.db.DeckSummary
 import kotlinx.coroutines.launch
 import java.util.Date
 
+/** What the setup shows of the user's friends. */
+internal class FriendsInSetup(
+    /** Whether there are any friends to play with. */
+    val ready: Boolean,
+    /** Those who joined, or null while nobody can. */
+    val guests: List<Guest>?,
+    val error: String?,
+    /** Who has a game of their own to join. */
+    val canJoin: List<String>,
+    val onOpen: (Boolean) -> Unit,
+    val onRemove: (String) -> Unit,
+    val onFriends: () -> Unit,
+)
+
+private fun Seat.taken(by: Guest) = copy(
+    name = by.name, deckId = null, deckName = by.deckName, partners = by.partners, friendId = by.uid, friendDeck = by.deckId,
+    playerId = playerId.takeIf { friendId == by.uid }, colour = colour.takeIf { friendId == by.uid },
+)
+
+/** Puts friends in free seats, adding seats if need be. The first seat is left for whoever holds the phone. */
+internal fun seatGuests(seats: List<Seat>, count: Int, guests: List<Guest>, before: List<Guest>): Pair<List<Seat>, Int> {
+    val gone = before.map { it.uid } - guests.map { it.uid }.toSet()
+    val result = seats.mapIndexed { i, s -> if (s.friendId in gone) Seat("Player ${i + 1}") else s }.toMutableList()
+    var size = count
+    guests.forEach { guest ->
+        val seat = result.indexOfFirst { it.friendId == guest.uid }.takeIf { it >= 0 }
+            ?: (1 until result.size).find { i -> result[i].let { it.playerId == null && it.deckId == null && it.friendId == null && it.name.trim().matches(UNNAMED) } }
+            ?: return@forEach
+        result[seat] = result[seat].taken(guest)
+        size = maxOf(size, seat + 1)
+    }
+    return result to size
+}
+
 /** Who plays, with which deck. Names and decks can change during a game; anything else starts a new one. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -77,6 +116,7 @@ internal fun GameSetup(
     onBack: (() -> Unit)?,
     onKeep: (List<Seat>) -> Unit,
     onStart: (List<Seat>, startingLife: Int) -> Unit,
+    friends: FriendsInSetup? = null,
 ) {
     val scope = rememberCoroutineScope()
     val inProgress = game?.started == true
@@ -98,8 +138,18 @@ internal fun GameSetup(
             val seat = game?.seats?.getOrNull(i) ?: Seat("Player ${i + 1}")
             // Decks and players may have been changed or deleted since the last game.
             val deck = decks.find { it.id == seat.deckId }
-            seat.copy(deckId = deck?.id, deckName = deck?.name).with(players.find { it.id == seat.playerId })
+            seat.copy(deckId = deck?.id, deckName = if (seat.friendId != null) seat.deckName else deck?.name).with(players.find { it.id == seat.playerId })
         })
+    }
+    val guests = friends?.guests
+    var seated by remember { mutableStateOf(emptyList<Guest>()) }
+    LaunchedEffect(guests) {
+        if (guests != null) {
+            val (with, size) = seatGuests(seats, count, guests, seated)
+            seats = with
+            count = size
+            seated = guests
+        }
     }
     fun edit(i: Int, change: (Seat) -> Seat) { seats = seats.mapIndexed { n, s -> if (n == i) change(s) else s } }
     fun pick(i: Int, deck: DeckSummary?) {
@@ -153,6 +203,7 @@ internal fun GameSetup(
                 "Results go on the record of the saved players and decks you choose.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            friends?.let { FriendsRow(it, unseated = it.guests.orEmpty().filter { g -> seats.none { s -> s.friendId == g.uid } }) }
             val colours = seatColours(seats.take(count))
             repeat(count) { i ->
                 val seat = seats[i]
@@ -161,9 +212,15 @@ internal fun GameSetup(
                     Column(Modifier.weight(1f).padding(bottom = 8.dp)) {
                         OutlinedTextField(
                             seat.name, { name -> edit(i) { it.copy(name = name.take(MAX_NAME)) } }, singleLine = true,
-                            readOnly = seat.playerId != null, label = { Text(if (seat.playerId != null) "Saved player" else "Name") },
+                            readOnly = seat.playerId != null || seat.friendId != null,
+                            label = { Text(if (seat.friendId != null) "Friend" else if (seat.playerId != null) "Saved player" else "Name") },
                             trailingIcon = {
-                                PlayerPicker(
+                                if (seat.friendId != null) IconButton(onClick = {
+                                    seated = seated.filter { it.uid != seat.friendId }
+                                    if (guests?.any { it.uid == seat.friendId } == true) friends.onRemove(seat.friendId)
+                                    edit(i) { Seat("Player ${i + 1}") }
+                                }) { Icon(Icons.Filled.Close, contentDescription = "Take ${seat.name} out") }
+                                else PlayerPicker(
                                     seat, players, seated = seats.take(count).mapNotNull { it.playerId },
                                     onPick = { p -> edit(i) { if (p == null) it.with(null).copy(name = "") else it.with(p) } },
                                     onSave = {
@@ -179,7 +236,11 @@ internal fun GameSetup(
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             val taken = seats.take(count).filterIndexed { n, _ -> n != i }.mapNotNull { it.deckId }
-                            DeckPicker(seat.deckName, decks.filter { it.id !in taken }, Modifier.weight(1f, fill = false)) { pick(i, it) }
+                            if (seat.friendId != null) Text(
+                                seat.deckName ?: "No deck", Modifier.weight(1f, fill = false).padding(vertical = 12.dp),
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                            else DeckPicker(seat.deckName, decks.filter { it.id !in taken }, Modifier.weight(1f, fill = false)) { pick(i, it) }
                             FilterChip(
                                 seat.partners, onClick = { edit(i) { it.copy(partners = !it.partners) } },
                                 label = { Text("Two commanders") },
@@ -190,6 +251,32 @@ internal fun GameSetup(
             }
         }
     }
+}
+
+@Composable
+private fun FriendsRow(friends: FriendsInSetup, unseated: List<Guest>) {
+    val open = friends.guests != null
+    if (friends.canJoin.isNotEmpty() && !open) TextButton(onClick = friends.onFriends) { Text("Join ${friends.canJoin.first()}'s game instead") }
+    if (!friends.ready) {
+        TextButton(onClick = friends.onFriends) { Text("Play with friends on their own phones") }
+        return
+    }
+    Row(
+        Modifier.fillMaxWidth().toggleable(open, role = Role.Switch, onValueChange = friends.onOpen).padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Let friends join", style = MaterialTheme.typography.titleMedium)
+            Text(
+                if (open) "Friends can now open Friends in the side menu and choose their deck. They appear here when they do."
+                else "They choose their own deck on their own phone, and the result goes on their record.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(open, onCheckedChange = null)
+    }
+    if (unseated.isNotEmpty()) Text("There's no free seat for ${unseated.joinToString { it.name }}.", color = MaterialTheme.colorScheme.error)
+    friends.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 }
 
 /** Seats a saved player, or with null makes the seat a guest's. */
@@ -244,7 +331,7 @@ private const val DRAW = -1
 @Composable
 internal fun EndGameContent(game: LifeGame, onSave: (winner: Int?) -> Unit, onReset: () -> Unit) {
     var choice by remember { mutableStateOf(game.lastStanding) }
-    val recorded = game.seats.flatMap { listOfNotNull(it.name.takeIf { _ -> it.playerId != null }, it.deckName) }
+    val recorded = game.seats.flatMap { listOfNotNull(it.name.takeIf { _ -> it.playerId != null || it.friendId != null }, it.deckName) }
     Column(
         Modifier.navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp),
     ) {

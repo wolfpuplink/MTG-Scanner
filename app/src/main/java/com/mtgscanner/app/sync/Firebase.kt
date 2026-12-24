@@ -34,6 +34,9 @@ data class Login(val uid: String, val email: String, val refreshToken: String)
 /** Something to tell the user. */
 open class AccountException(message: String) : IOException(message)
 
+/** The access rules don't allow it. */
+class NotAllowedException : AccountException("The account's data can't be opened. The database's rules may need setting up.")
+
 /** The login no longer works, so the user has to log in again. */
 class LoggedOutException : AccountException("Please log in again.")
 
@@ -43,13 +46,28 @@ class ConflictException : IOException()
 /** The first document of an account: which parts exist, how recent they are, and the latest saves. */
 data class Head(val revisions: List<Long>, val saves: List<String>, val format: Int, val updateTime: String)
 
+/** A document's contents: texts, yes or no, lists of texts, and bytes. [path] starts below the database's root. */
+data class Document(val path: String, val fields: Map<String, Any>) {
+    fun text(field: String) = fields[field] as? String ?: ""
+    val name get() = path.substringAfterLast("/")
+}
+
+/** One change to the database. Without [fields] the document is deleted. */
+class Write(
+    val path: String,
+    val fields: Map<String, Any>?,
+    /** Whether the document has to be there already, or mustn't be. Null when it doesn't matter. */
+    val exists: Boolean? = null,
+    /** Leaves the document's other fields as they are. */
+    val partly: Boolean = false,
+)
+
 /** Talks to Firebase's login service and its Firestore database. */
 class FirebaseClient(private val project: FirebaseProject) {
 
     private val http = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
-    private var token: String? = null
-    private var tokenOwner: String? = null
-    private var tokenExpires = 0L
+    private class Token(val owner: String, val value: String, val expires: Long)
+    @Volatile private var token: Token? = null
 
     // ---------- Logging in ----------
 
@@ -91,14 +109,12 @@ class FirebaseClient(private val project: FirebaseProject) {
     }
 
     private fun remember(uid: String, newToken: String, seconds: String) {
-        token = newToken
-        tokenOwner = uid
-        tokenExpires = System.currentTimeMillis() + (seconds.toLong() - 300) * 1000
+        token = Token(uid, newToken, System.currentTimeMillis() + (seconds.toLong() - 300) * 1000)
     }
 
     /** A token for the database. Each lasts an hour. */
     private suspend fun token(login: Login): String {
-        token?.takeIf { tokenOwner == login.uid && System.currentTimeMillis() < tokenExpires }?.let { return it }
+        token?.takeIf { it.owner == login.uid && System.currentTimeMillis() < it.expires }?.let { return it.value }
         val body = JSONObject().put("grant_type", "refresh_token").put("refresh_token", login.refreshToken)
         val (code, text) = post("${project.tokens}/token?key=${project.apiKey}", body)
         // Only these mean the login itself is no good, rather than the service having trouble.
@@ -107,7 +123,7 @@ class FirebaseClient(private val project: FirebaseProject) {
         if (code !in 200..299) throw IOException("Firebase said: ${error.ifEmpty { "HTTP $code" }}")
         val answer = JSONObject(text)
         remember(login.uid, answer.getString("id_token"), answer.getString("expires_in"))
-        return token!!
+        return answer.getString("id_token")
     }
 
     // ---------- Database ----------
@@ -155,6 +171,65 @@ class FirebaseClient(private val project: FirebaseProject) {
         commit(login, writes)
     }
 
+    /** Null for those that don't exist. The rules allow for about ten friends' documents at a time. */
+    suspend fun read(login: Login, paths: List<String>): List<Document?> =
+        if (paths.isEmpty()) emptyList() else documents(login, paths.map { "$documents/$it" }).map { it?.let(::parse) }
+
+    /** The documents of [collection], or those that list [member] among their users. */
+    suspend fun find(login: Login, collection: String, member: String? = null): List<Document> {
+        val query = JSONObject().put("from", JSONArray().put(JSONObject().put("collectionId", collection.substringAfterLast("/"))))
+        if (member != null) query.put(
+            "where",
+            JSONObject().put(
+                "fieldFilter",
+                JSONObject().put("field", JSONObject().put("fieldPath", "users")).put("op", "ARRAY_CONTAINS").put("value", value(member)),
+            ),
+        )
+        val parent = collection.substringBeforeLast("/", "").let { if (it.isEmpty()) documents else "$documents/$it" }
+        val (code, text) = post("${project.store}/$parent:runQuery", JSONObject().put("structuredQuery", query), token(login))
+        if (code !in 200..299) throw storeError(code, text)
+        val answers = JSONArray(text)
+        return (0 until answers.length()).mapNotNull { answers.getJSONObject(it).optJSONObject("document")?.let(::parse) }
+    }
+
+    /** All or nothing. */
+    suspend fun write(login: Login, writes: List<Write>) {
+        if (writes.isEmpty()) return
+        commit(login, JSONArray(writes.map { w ->
+            val name = "$documents/${w.path}"
+            val json = JSONObject()
+            if (w.fields == null) json.put("delete", name)
+            else json.put("update", JSONObject().put("name", name).put("fields", JSONObject(w.fields.mapValues { value(it.value) })))
+            if (w.partly) json.put("updateMask", JSONObject().put("fieldPaths", JSONArray(w.fields.orEmpty().keys)))
+            if (w.exists != null) json.put("currentDocument", JSONObject().put("exists", w.exists))
+            json
+        }))
+    }
+
+    private fun value(value: Any): JSONObject = when (value) {
+        is Boolean -> JSONObject().put("booleanValue", value)
+        is ByteArray -> JSONObject().put("bytesValue", Base64.encodeToString(value, Base64.NO_WRAP))
+        is List<*> -> JSONObject().put("arrayValue", JSONObject().put("values", JSONArray(value.map { value(it!!) })))
+        else -> JSONObject().put("stringValue", value.toString())
+    }
+
+    private fun parse(document: JSONObject): Document {
+        val fields = document.optJSONObject("fields") ?: JSONObject()
+        return Document(
+            document.getString("name").substringAfter("/documents/"),
+            fields.keys().asSequence().mapNotNull { key -> parseValue(fields.getJSONObject(key))?.let { key to it } }.toMap(),
+        )
+    }
+
+    private fun parseValue(value: JSONObject): Any? = when {
+        value.has("booleanValue") -> value.getBoolean("booleanValue")
+        value.has("bytesValue") -> Base64.decode(value.getString("bytesValue"), Base64.DEFAULT)
+        value.has("arrayValue") -> value.getJSONObject("arrayValue").optJSONArray("values")
+            ?.let { a -> (0 until a.length()).mapNotNull { parseValue(a.getJSONObject(it)) } }.orEmpty()
+        value.has("stringValue") -> value.getString("stringValue")
+        else -> null
+    }
+
     private suspend fun commit(login: Login, writes: JSONArray) {
         val (code, text) = post("${project.store}/$documents:commit", JSONObject().put("writes", writes), token(login))
         if (code in 200..299) return
@@ -182,7 +257,7 @@ class FirebaseClient(private val project: FirebaseProject) {
 
     private fun storeError(code: Int, text: String): IOException = when (code) {
         401 -> { token = null; IOException("Firebase didn't accept the login") }
-        403 -> AccountException("The account's data can't be opened. The database's rules may need setting up.")
+        403 -> NotAllowedException()
         404 -> AccountException("The account database hasn't been created yet.")
         429 -> AccountException("The free limit for today has been reached. Saving carries on tomorrow.")
         else -> IOException("Firebase said: ${errorIn(text) ?: "HTTP $code"}")

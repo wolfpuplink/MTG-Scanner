@@ -15,6 +15,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.AllInbox
+import androidx.compose.material.icons.filled.Diversity3
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Settings
@@ -55,8 +56,9 @@ internal fun MenuButton(tint: Color = LocalContentColor.current) {
 
 @Composable
 internal fun SideMenu(
-    account: AccountManager, onAccount: () -> Unit, onPlayers: () -> Unit, onBoxes: () -> Unit, onSettings: () -> Unit, onUpdates: () -> Unit,
+    account: AccountManager, onAccount: () -> Unit, onFriends: () -> Unit, onPlayers: () -> Unit, onBoxes: () -> Unit, onSettings: () -> Unit, onUpdates: () -> Unit,
 ) {
+    val friends by account.friends.state.collectAsStateWithLifecycle()
     val login by account.state.collectAsStateWithLifecycle()
     ModalDrawerSheet(Modifier.width(300.dp)) {
         Row(
@@ -73,6 +75,15 @@ internal fun SideMenu(
             if (account.available) Item(
                 Icons.Filled.AccountCircle, "Account", onAccount,
                 detail = if (login.choosing || login.error != null) "Needs a look" else login.email ?: "Log in to save online",
+            )
+            if (account.available) Item(
+                Icons.Filled.Diversity3, "Friends", onFriends,
+                detail = when {
+                    friends.tables.any { !it.joined } -> "${friends.tables.first { !it.joined }.hostName} is setting up a game"
+                    friends.requests.size == 1 -> "${friends.requests[0].name} wants to be friends"
+                    friends.requests.isNotEmpty() -> "${friends.requests.size} people want to be friends"
+                    else -> null
+                },
             )
             Item(Icons.Filled.Group, "Players", onPlayers)
             Item(Icons.Filled.AllInbox, "Booster boxes", onBoxes)

@@ -108,6 +108,7 @@ class AccountScreenTest {
         a.syncNow()
         compose.waitUntil(10_000) { runBlocking { repoA.ownedCount("a") } == 4 }
 
+        compose.waitUntil(10_000) { !a.state.value.working }
         compose.onNodeWithText("Log out").performScrollTo().performClick()
         wait("I forgot my password")
         assertEquals(4, runBlocking { repoB.ownedCount("a") })

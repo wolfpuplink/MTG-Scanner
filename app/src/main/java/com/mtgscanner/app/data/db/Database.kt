@@ -379,6 +379,7 @@ interface MtgDao {
     fun observeCard(id: String): Flow<Card?>
 
     @Query("SELECT * FROM cards WHERE id = :id") suspend fun getCard(id: String): Card?
+    @Query("SELECT * FROM cards WHERE id IN (:ids)") suspend fun getCards(ids: List<String>): List<Card>
     /** Cards that came with an account, but whose details haven't been downloaded. */
     @Query(
         """SELECT cardId FROM (SELECT cardId FROM collection UNION SELECT cardId FROM deck_cards UNION SELECT cardId FROM pack_cards

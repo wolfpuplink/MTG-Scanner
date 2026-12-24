@@ -84,7 +84,7 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
         awaitClose { db.invalidationTracker.removeObserver(observer) }
     }.buffer(Channel.CONFLATED).flowOn(Dispatchers.IO)
 
-    private val unknownCards = HashSet<String>()
+    private val unknownCards: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
     /** Gets the details of cards that came with the account, which only holds their ids. [onLeft] hears how many are left. */
     suspend fun downloadMissingCards(onLeft: (Int) -> Unit) {
@@ -92,14 +92,30 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
         val missing = dao.cardsWithoutDetails() - unknownCards
         missing.chunked(75).forEachIndexed { i, batch ->
             onLeft(missing.size - i * 75)
-            val cards = scryfall.byIds(batch)
-            unknownCards += batch - cards.map { it.id }.toSet()
-            db.withTransaction {
-                dao.upsertCards(cards)
-                cards.forEach { dao.applyPrices(it.id) }
-            }
+            downloadCards(batch)
         }
     }
+
+    private suspend fun downloadCards(ids: List<String>) {
+        val cards = scryfall.byIds(ids)
+        unknownCards += ids - cards.map { it.id }.toSet()
+        db.withTransaction {
+            dao.upsertCards(cards)
+            cards.forEach { dao.applyPrices(it.id) }
+        }
+    }
+
+    /** Details of any cards, such as a friend's. Emits what's known so far, until it has everything it can get. */
+    fun cardDetails(ids: Collection<String>): Flow<Map<String, Card>> = flow {
+        suspend fun known(some: Collection<String>) = some.chunked(500).flatMap { dao.getCards(it) }.associateBy { it.id }
+        val found = HashMap(known(ids.toSet()))
+        emit(found.toMap())
+        (ids.toSet() - found.keys - unknownCards).chunked(75).forEach {
+            downloadCards(it)
+            found += known(it)
+            emit(found.toMap())
+        }
+    }.flowOn(Dispatchers.IO)
 
     // Cardmarket prices
     fun observePrice(productId: Int) = dao.observePrice(productId)
@@ -603,12 +619,27 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
             val player = players.first().find { p -> p.id == it.playerId }
             if (deck != null || player != null) dao.insertResult(
                 PlayedGame(
-                    deckId = deck?.id, playerId = player?.id, deckName = deck?.name,
+                    deckId = deck?.id, playerId = player?.id, deckName = deck?.name ?: it.deckName,
                     playedAt = now, result = it.result, opponents = it.opponents,
                 )
             )
         }
     }
+
+    /** A game counted on a friend's phone. It's for the deck that was played, and for the saved player called [playerName]. */
+    suspend fun addFriendResult(id: String, deckId: String?, playerName: String, result: GameResult, opponents: String, playedAt: Long) =
+        db.withTransaction {
+            val deck = deckId?.let { syncStore.localId(Kind.DECK, it) }?.let { observeDeck(it).first() }
+            val player = players.first().find { it.name.equals(playerName, ignoreCase = true) }
+            if (deck != null || player != null) syncStore.addOnce(Kind.GAME, id) {
+                dao.insertResult(
+                    PlayedGame(
+                        deckId = deck?.id, playerId = player?.id, deckName = deck?.name,
+                        playedAt = playedAt, result = result, opponents = opponents,
+                    )
+                )
+            }
+        }
     suspend fun deleteResult(id: Long) = dao.deleteResult(id)
 
     // Players

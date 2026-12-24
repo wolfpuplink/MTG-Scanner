@@ -14,6 +14,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mtgscanner.app.AccountManager
 import com.mtgscanner.app.GameViewModel
 import androidx.compose.foundation.layout.WindowInsets
@@ -59,6 +60,8 @@ private object Routes {
     const val DECK_IMPORT = "decks/import"
     const val LIFE = "life"
     const val ACCOUNT = "account"
+    const val FRIENDS = "friends"
+    const val FRIEND = "friend/{uid}"
     const val PLAYERS = "players"
     const val PLAYER = "player/{id}"
     const val GAME = "game/{deck}"
@@ -70,6 +73,7 @@ private object Routes {
     const val SESSION = "session/{id}"
     const val SETTINGS = "settings"
     fun game(deckId: Long) = "game/$deckId"
+    fun friend(uid: String) = "friend/$uid"
     fun player(id: Long) = "player/$id"
     fun box(id: Long) = "box/$id"
     fun pack(id: Long) = "pack/$id"
@@ -142,6 +146,7 @@ fun AppNav(
             SideMenu(
                 account = account,
                 onAccount = fromMenu { nav.navigate(Routes.ACCOUNT) },
+                onFriends = fromMenu { nav.navigate(Routes.FRIENDS) },
                 onPlayers = fromMenu { nav.navigate(Routes.PLAYERS) },
                 onBoxes = fromMenu { nav.navigate(Routes.BOXES) },
                 onSettings = fromMenu(openSettings),
@@ -247,12 +252,22 @@ fun AppNav(
                         )
                     }
                     composable(Routes.LIFE) {
-                        GameScreen(game, library, deckId = null, onBack = { openTab(lastTab) }, onPlaying = { playing = it })
+                        GameScreen(game, library, account, deckId = null, onFriends = { nav.navigate(Routes.FRIENDS) }, onBack = { openTab(lastTab) }, onPlaying = { playing = it })
                     }
                     composable(Routes.GAME, arguments = listOf(navArgument("deck") { type = NavType.LongType })) { entry ->
-                        GameScreen(game, library, entry.arguments?.getLong("deck"), onBack = { nav.popBackStack() })
+                        GameScreen(game, library, account, entry.arguments?.getLong("deck"), onFriends = { nav.navigate(Routes.FRIENDS) }, onBack = { nav.popBackStack() })
                     }
                     composable(Routes.ACCOUNT) { AccountScreen(account, onBack = { nav.popBackStack() }) }
+                    composable(Routes.FRIENDS) {
+                        val decks by library.decks.collectAsStateWithLifecycle()
+                        FriendsScreen(
+                            account, decks.orEmpty(), onBack = { nav.popBackStack() }, onAccount = { nav.navigate(Routes.ACCOUNT) },
+                            onOpenFriend = { nav.navigate(Routes.friend(it)) },
+                        )
+                    }
+                    composable(Routes.FRIEND) { entry ->
+                        FriendScreen(entry.arguments?.getString("uid").orEmpty(), account.friends, onBack = { nav.popBackStack() }, openCard)
+                    }
                     composable(Routes.PLAYERS) {
                         PlayersScreen(library, onBack = { nav.popBackStack() }, onOpenPlayer = { nav.navigate(Routes.player(it)) })
                     }

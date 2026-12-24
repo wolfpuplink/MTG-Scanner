@@ -20,6 +20,9 @@ data class Seat(
     val playerId: Long? = null,
     /** Their colour, as an index. The one shown can differ, as no two seats share one. */
     val colour: Int? = null,
+    /** The account of a friend who joined from their own phone, and the id of the deck they chose there. */
+    val friendId: String? = null,
+    val friendDeck: String? = null,
 )
 
 /** A different colour for every seat. Players get their own where they can, first come first served. */
@@ -65,7 +68,12 @@ data class GameOutcome(
     val deckId: Long? = null,
     val playerId: Long? = null,
     val opponents: String = "",
+    /** For a friend's deck, which isn't on this phone. */
+    val deckName: String? = null,
 )
+
+/** A result for a friend, to go on the record on their own phone. */
+data class FriendOutcome(val friendId: String, val deckId: String?, val result: GameResult, val opponents: String)
 
 data class LifeGame(val startingLife: Int, val players: List<Player>, val startedAt: Long) {
 
@@ -100,18 +108,27 @@ data class LifeGame(val startingLife: Int, val players: List<Player>, val starte
         if (p.seat.deckId == null && p.seat.playerId == null) null
         else {
             GameOutcome(
-                when (winner) { null -> GameResult.DRAW; i -> GameResult.WIN; else -> GameResult.LOSS },
-                p.seat.deckId, p.seat.playerId,
-                seats.filterIndexed { other, _ -> other != i }.joinToString { s -> s.name + s.deckName?.let { " ($it)" }.orEmpty() },
+                result(i, winner), p.seat.deckId, p.seat.playerId, opponents(i), p.seat.deckName.takeIf { p.seat.friendId != null },
             )
         }
     }
+
+    fun friendOutcomes(winner: Int?): List<FriendOutcome> = seats.mapIndexedNotNull { i, s ->
+        s.friendId?.let { FriendOutcome(it, s.friendDeck, result(i, winner), opponents(i)) }
+    }
+
+    private fun result(seat: Int, winner: Int?) =
+        when (winner) { null -> GameResult.DRAW; seat -> GameResult.WIN; else -> GameResult.LOSS }
+
+    private fun opponents(seat: Int) =
+        seats.filterIndexed { other, _ -> other != seat }.joinToString { s -> s.name + s.deckName?.let { " ($it)" }.orEmpty() }
 
     fun toJson(): String = JSONObject()
         .put("startingLife", startingLife).put("startedAt", startedAt)
         .put("players", JSONArray(players.map {
             JSONObject().put("name", it.seat.name).put("deckId", it.seat.deckId).put("deckName", it.seat.deckName)
                 .put("playerId", it.seat.playerId).put("colour", it.seat.colour).put("partners", it.seat.partners)
+                .put("friendId", it.seat.friendId).put("friendDeck", it.seat.friendDeck)
                 .put("life", it.life).put("poison", it.poison).put("experience", it.experience).put("casts", JSONArray(it.casts))
                 .put("damage", JSONArray(it.damage)).put("left", it.left)
         }))
@@ -134,6 +151,7 @@ data class LifeGame(val startingLife: Int, val players: List<Player>, val starte
                             p.getString("name"), if (p.has("deckId")) p.getLong("deckId") else null,
                             if (p.has("deckName")) p.getString("deckName") else null, p.getBoolean("partners"),
                             if (p.has("playerId")) p.getLong("playerId") else null, if (p.has("colour")) p.getInt("colour") else null,
+                            if (p.has("friendId")) p.getString("friendId") else null, if (p.has("friendDeck")) p.getString("friendDeck") else null,
                         ),
                         p.getInt("life"), p.getInt("poison"), p.getInt("experience"),
                         ints(p.getJSONArray("casts")), ints(p.getJSONArray("damage")), p.getBoolean("left"),
