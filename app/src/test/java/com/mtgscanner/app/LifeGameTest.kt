@@ -77,14 +77,45 @@ class LifeGameTest {
         repo.addResults(g.outcomes(winner = 2))
         repo.addResults(g.outcomes(winner = null))
         suspend fun records() = repo.decks.first().associate { it.name to it.record }
-        assertEquals(mapOf("Elves" to DeckRecord(1, 1, 1), "Burn" to DeckRecord(0, 2, 1)), records())
+        assertEquals(mapOf("Elves" to GameRecord(1, 1, 1), "Burn" to GameRecord(0, 2, 1)), records())
         assertEquals("1–1–1" to 33, records().getValue("Elves").let { it.short to it.winRate })
         assertEquals("Ann (Burn), Bo, Cy (Gone)", repo.observeResults(elves).first().first().opponents)
         repo.deleteResult(repo.observeResults(burn).first().first().id)
-        assertEquals(DeckRecord(0, 2, 0), records()["Burn"])
+        assertEquals(GameRecord(0, 2, 0), records()["Burn"])
         repo.deleteDeck(elves)
         assertEquals(0, repo.observeResults(elves).first().size)
         db.close()
+    }
+
+    @Test fun `players have records of their own, which outlive decks`() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(compose.activity, MtgDatabase::class.java).allowMainThreadQueries().build()
+        val repo = Repository(db, ScryfallClient())
+        val elves = repo.createDeck("Elves")
+        val ann = repo.createPlayer(" Ann ", 3)
+        val bo = repo.createPlayer("Bo", 1)
+        val g = LifeGame.newGame(listOf(Seat("Ann", elves, "Elves", playerId = ann, colour = 3), Seat("Bo", playerId = bo), Seat("Cy")), 40, 1)
+        assertEquals(g, LifeGame.fromJson(g.toJson()))
+        repo.addResults(g.outcomes(winner = 0))
+        repo.addResults(g.outcomes(winner = 1))
+        suspend fun records() = repo.players.first().associate { it.name to it.record }
+        assertEquals(mapOf("Ann" to GameRecord(1, 1, 0), "Bo" to GameRecord(1, 1, 0)), records())
+
+        repo.deletePlayer(bo)
+        assertEquals("only Bo's own games go", 2, repo.observeResults(elves).first().size)
+        assertEquals(0, repo.observePlayerGames(bo).first().size)
+        repo.deleteDeck(elves)
+        assertEquals(listOf("Elves", "Elves"), repo.observePlayerGames(ann).first().map { it.deckName })
+        assertEquals(GameRecord(1, 1, 0), records()["Ann"])
+        repo.deletePlayer(ann)
+        db.query("SELECT COUNT(*) FROM played_games", null).use { it.moveToFirst(); assertEquals("nothing left behind", 0, it.getInt(0)) }
+        db.close()
+    }
+
+    @Test fun `players keep their colour where they can`() {
+        fun colours(vararg own: Int?) = seatColours(own.map { Seat("x", colour = it) })
+        assertEquals(listOf(0, 1, 2), colours(null, null, null))
+        assertEquals(listOf(1, 0, 2, 3), colours(null, 0, null, 0))
+        assertEquals(listOf(5, 0, 1, 2, 3, 4), colours(5, 5, 5, 5, 5, 5))
     }
 
     @Test fun `every layout counts for the player touched`() {

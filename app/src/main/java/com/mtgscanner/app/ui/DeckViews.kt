@@ -1,6 +1,6 @@
 package com.mtgscanner.app.ui
 
-import com.mtgscanner.app.data.DeckRecord
+import com.mtgscanner.app.data.GameRecord
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.foundation.horizontalScroll
@@ -72,7 +72,7 @@ internal fun DeckHeader(
     onIdeas: () -> Unit,
     onTags: () -> Unit,
     onMissing: () -> Unit,
-    record: DeckRecord,
+    record: GameRecord,
     onRecord: () -> Unit,
     onPlay: () -> Unit,
 ) {

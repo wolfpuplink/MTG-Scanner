@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "MtgScanner"
+rootProject.name = "ScryWolf"
 include(":app")

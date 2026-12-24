@@ -1,5 +1,6 @@
 package com.mtgscanner.app.ui
 
+import com.mtgscanner.app.data.seatColours
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -80,26 +81,31 @@ import kotlinx.coroutines.delay
 /** One per seat. */
 internal val SeatColors = FoilColors + Color(0xFFDDEB8A)
 
-/** [deckId] is a deck to play with, when opened from its page. */
+/** [deckId] is a deck to play with, when opened from its page. [onPlaying] tells when a game fills the screen. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GameScreen(vm: GameViewModel, library: LibraryViewModel, deckId: Long?, onBack: () -> Unit) {
+fun GameScreen(vm: GameViewModel, library: LibraryViewModel, deckId: Long?, onBack: () -> Unit, onPlaying: (Boolean) -> Unit = {}) {
+    val players by library.players.collectAsStateWithLifecycle()
     val game by vm.game.collectAsStateWithLifecycle()
     val decks by library.decks.collectAsStateWithLifecycle()
-    var setup by rememberSaveable { mutableStateOf(deckId != null || game == null) }
+    // The game being set up again, by its start. A new one, started here or elsewhere, goes straight to the board.
+    var setupOf by rememberSaveable { mutableStateOf(game?.startedAt?.takeIf { deckId != null }) }
     var ending by remember { mutableStateOf(false) }
 
     val current = game
-    if (setup || current == null) {
+    if (current == null || current.startedAt == setupOf) {
         // Going back from a change of players returns to the game, unless the deck's page asked for it.
-        val leave = { if (current != null && deckId == null) setup = false else onBack() }
-        BackHandler(onBack = leave)
-        when (val list = decks) {
-            null -> Loading()
+        val toGame = current != null && deckId == null
+        BackHandler(toGame) { setupOf = null }
+        val list = decks
+        val people = players
+        when {
+            list == null || people == null -> Loading()
             else -> GameSetup(
-                current, list, deckId, library::hasTwoCommanders, onBack = leave,
-                onKeep = { seats -> vm.change { withSeats(seats) }; setup = false },
-                onStart = { seats, life -> vm.start(seats, life); setup = false },
+                current, list, people, deckId, library::hasTwoCommanders, library::createPlayer,
+                onBack = if (toGame) ({ setupOf = null }) else onBack.takeIf { deckId != null },
+                onKeep = { seats -> vm.change { withSeats(seats) }; setupOf = null },
+                onStart = { seats, life -> vm.start(seats, life); setupOf = null },
             )
         }
         return
@@ -108,9 +114,11 @@ fun GameScreen(vm: GameViewModel, library: LibraryViewModel, deckId: Long?, onBa
     val view = LocalView.current
     DisposableEffect(Unit) {
         view.keepScreenOn = true
-        onDispose { view.keepScreenOn = false }
+        onPlaying(true)
+        onDispose { view.keepScreenOn = false; onPlaying(false) }
     }
-    GameBoard(current, vm::change, onBack = onBack, onPlayers = { setup = true }, onEnd = { ending = true })
+    BackHandler(onBack = onBack)
+    GameBoard(current, vm::change, onBack = onBack, onPlayers = { setupOf = current.startedAt }, onEnd = { ending = true })
     if (ending) ModalBottomSheet(onDismissRequest = { ending = false }) {
         EndGameContent(
             current,
@@ -153,6 +161,7 @@ internal fun GameBoard(
 ) {
     var counting by rememberSaveable { mutableStateOf<Int?>(null) }
     val count = game.players.size
+    val colours = seatColours(game.seats).map { SeatColors[it] }
     Box(Modifier.fillMaxSize().background(Ink).safeDrawingPadding()) {
         Column(Modifier.fillMaxSize().padding(4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             seatRows(count).forEachIndexed { i, row ->
@@ -163,7 +172,7 @@ internal fun GameBoard(
                         key(game.startedAt, seat) {
                             Box(Modifier.weight(1f).fillMaxHeight().clip(MaterialTheme.shapes.medium).turned(seatRotation(count, seat))) {
                                 LifePanel(
-                                    game.players[seat], SeatColors[seat],
+                                    game.players[seat], colours[seat],
                                     onLife = { by -> change { changeLife(seat, by) } },
                                     onCounters = { counting = seat },
                                 )
@@ -176,7 +185,7 @@ internal fun GameBoard(
         counting?.takeIf { it < count }?.let { seat ->
             BackHandler { counting = null }
             Box(Modifier.fillMaxSize().turned(seatRotation(count, seat))) {
-                CountersPanel(game, seat, change, onDone = { counting = null })
+                CountersPanel(game, seat, colours, change, onDone = { counting = null })
             }
         }
     }
@@ -280,9 +289,11 @@ private fun CounterStrip(player: Player, onClick: () -> Unit, modifier: Modifier
 
 /** Every counter of one player, facing them. */
 @Composable
-private fun CountersPanel(game: LifeGame, seat: Int, change: (LifeGame.() -> LifeGame) -> Unit, onDone: () -> Unit) {
+private fun CountersPanel(
+    game: LifeGame, seat: Int, colours: List<Color>, change: (LifeGame.() -> LifeGame) -> Unit, onDone: () -> Unit,
+) {
     val player = game.players[seat]
-    Column(Modifier.fillMaxSize().background(SeatColors[seat]).padding(12.dp)) {
+    Column(Modifier.fillMaxSize().background(colours[seat]).padding(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 "${player.seat.name} · ${player.life} life", style = MaterialTheme.typography.titleLarge, color = Ink,
@@ -319,7 +330,7 @@ private fun CountersPanel(game: LifeGame, seat: Int, change: (LifeGame.() -> Lif
                             Icons.Filled.Shield,
                             (if (from == seat) "Own commander" else other.name) + if (other.partners) " ${which + 1}" else "",
                             if (from == seat) "Commander damage" else "Commander damage, out at 21",
-                            "${player.damageFrom(from, which)}", SeatColors[from],
+                            "${player.damageFrom(from, which)}", colours[from],
                         ) { change { changeDamage(seat, from, which, it) } }
                     }
                 }

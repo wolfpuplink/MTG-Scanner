@@ -53,5 +53,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="2.1.$((VERSION_CODE + 100))"
-          cp app/build/outputs/apk/release/app-release.apk MTG-Scanner.apk
-          gh release create "v$version" MTG-Scanner.apk --target "$GITHUB_SHA" --title "MTG Scanner $version" --generate-notes
+          cp app/build/outputs/apk/release/app-release.apk ScryWolf.apk
+          gh release create "v$version" ScryWolf.apk --target "$GITHUB_SHA" --title "ScryWolf $version" --generate-notes

@@ -217,15 +217,36 @@ class DataTest {
         ).forEach(db::execSQL)
     }
 
-    /** Takes out what version 10 added. */
+    /** Takes out what versions 10 and 11 added. */
     private fun removeResults(db: SQLiteDatabase) = listOf(
-        "DROP TABLE deck_results", "DROP TABLE session_cards",
+        "DROP TABLE players", "DROP TABLE played_games", "DROP TABLE session_cards",
         """CREATE TABLE session_cards (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, sessionId INTEGER NOT NULL,
            cardId TEXT NOT NULL, foil INTEGER NOT NULL, scannedAt INTEGER NOT NULL, owned INTEGER NOT NULL,
            folderId INTEGER, deckId INTEGER)""",
         "CREATE INDEX index_session_cards_sessionId ON session_cards (sessionId)",
         "CREATE INDEX index_session_cards_cardId ON session_cards (cardId)",
     ).forEach(db::execSQL)
+
+    @Test fun `version 10 results survive gaining players`() = runBlocking {
+        val now = MtgDatabase.create(context)
+        val deck = Repository(now, ScryfallClient()).createDeck("Elves")
+        now.close()
+        SQLiteDatabase.openDatabase(context.getDatabasePath(MtgDatabase.NAME).path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            listOf(
+                "DROP TABLE players", "DROP TABLE played_games",
+                """CREATE TABLE deck_results (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, deckId INTEGER NOT NULL,
+                   playedAt INTEGER NOT NULL, result TEXT NOT NULL, opponents TEXT NOT NULL)""",
+                "CREATE INDEX index_deck_results_deckId ON deck_results (deckId)",
+                "INSERT INTO deck_results VALUES (7, $deck, 123, 'WIN', 'Ann')",
+                "PRAGMA user_version = 10",
+            ).forEach(db::execSQL)
+        }
+        val upgraded = MtgDatabase.create(context)
+        val game = upgraded.dao().observeResults(deck).first().single()
+        assertEquals(listOf(7L, 123L, "WIN", "Ann", "Elves", null), listOf(game.id, game.playedAt, game.result.name, game.opponents, game.deckName, game.playerId))
+        assertEquals(1, upgraded.dao().observeDecks().first().single().record.wins)
+        upgraded.close()
+    }
 
     @Test fun `version 9 decks and scans survive gaining records`() = runBlocking {
         val now = MtgDatabase.create(context)

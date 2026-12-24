@@ -1,5 +1,6 @@
 package com.mtgscanner.app
 
+import kotlinx.coroutines.withContext
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
@@ -68,6 +69,24 @@ class Updater(private val context: Context) {
             } catch (e: Exception) {
                 // Offline, or no release yet.
             }
+        }
+    }
+
+    /** A check the user asked for, so it always answers. [onNothing] gets a message when there's no update to offer. */
+    fun checkNow(onNothing: (String) -> Unit) {
+        scope.launch {
+            val message = try {
+                val update = get(LATEST_URL).use { parseRelease(it.body!!.string()) }
+                if (update != null && update.versionCode > BuildConfig.VERSION_CODE) {
+                    _state.value = UpdateState(update)
+                    null
+                } else "You have the latest version"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                "Couldn't check for updates"
+            }
+            if (message != null) withContext(Dispatchers.Main) { onNothing(message) }
         }
     }
 

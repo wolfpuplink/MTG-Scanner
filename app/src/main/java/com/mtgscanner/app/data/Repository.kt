@@ -1,7 +1,8 @@
 package com.mtgscanner.app.data
 
+import com.mtgscanner.app.data.db.PlayerProfile
 import com.mtgscanner.app.data.db.FilledSlot
-import com.mtgscanner.app.data.db.DeckResult
+import com.mtgscanner.app.data.db.PlayedGame
 import kotlinx.coroutines.flow.combine
 import com.mtgscanner.app.data.db.CardTags
 import okio.GzipSource
@@ -558,14 +559,30 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
 
     // Results
     fun observeResults(deckId: Long) = dao.observeResults(deckId)
-    suspend fun addResults(outcomes: List<DeckOutcome>) = db.withTransaction {
+    suspend fun addResults(outcomes: List<GameOutcome>) = db.withTransaction {
         val now = System.currentTimeMillis()
-        // A deck can be deleted while its game is still going.
-        outcomes.filter { observeDeck(it.deckId).first() != null }.forEach {
-            dao.insertResult(DeckResult(deckId = it.deckId, playedAt = now, result = it.result, opponents = it.opponents))
+        outcomes.forEach {
+            // Either can be deleted while the game is still going.
+            val deck = it.deckId?.let { id -> observeDeck(id).first() }
+            val player = players.first().find { p -> p.id == it.playerId }
+            if (deck != null || player != null) dao.insertResult(
+                PlayedGame(
+                    deckId = deck?.id, playerId = player?.id, deckName = deck?.name,
+                    playedAt = now, result = it.result, opponents = it.opponents,
+                )
+            )
         }
     }
     suspend fun deleteResult(id: Long) = dao.deleteResult(id)
+
+    // Players
+    val players = dao.observePlayers()
+    fun observePlayerGames(id: Long) = dao.observePlayerGames(id)
+    suspend fun createPlayer(name: String, colour: Int): Long =
+        dao.insertPlayer(PlayerProfile(name = name.trim(), colour = colour, createdAt = System.currentTimeMillis()))
+    suspend fun updatePlayer(id: Long, name: String, colour: Int) = dao.updatePlayer(id, name.trim(), colour)
+    /** Decks keep the results of games this player played with them. */
+    suspend fun deletePlayer(id: Long) = dao.deletePlayer(id)
 
     suspend fun setDeckFormat(id: Long, format: DeckFormat?) = db.withTransaction {
         dao.setDeckFormat(id, format?.key)

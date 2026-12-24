@@ -238,7 +238,7 @@ class ScryfallClient {
     }
 
     companion object {
-        const val USER_AGENT = "MtgScanner/2.0 (Android)"
+        const val USER_AGENT = "ScryWolf/2.1 (Android)"
         private val BASE = "https://api.scryfall.com".toHttpUrl()
         private const val MIN_GAP_MS = 100L
         private const val MIN_SEARCH_GAP_MS = 500L
