@@ -1,5 +1,20 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import com.mtgscanner.app.data.CardTag
 import android.content.Context
 import android.content.Intent
@@ -41,7 +56,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.mtgscanner.app.data.Card
-import com.mtgscanner.app.data.eurValue
 import com.mtgscanner.app.data.thumbUrl
 import java.util.Locale
 
@@ -246,4 +260,43 @@ fun SummaryLine(text: String) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
     )
+}
+
+/** The less used things to do on a page, always in the top corner and in the same order: in and out, edit, delete. */
+@Composable
+internal fun MoreMenu(vararg options: Pair<String, () -> Unit>) {
+    if (options.isEmpty()) return
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "More options") }
+        DropdownMenu(open, onDismissRequest = { open = false }) {
+            options.forEach { (label, act) -> DropdownMenuItem(text = { Text(label) }, onClick = { open = false; act() }) }
+        }
+    }
+}
+
+/** Searching and filtering cards, the same wherever there's a list of them. */
+@Composable
+internal fun SearchRow(text: String, onText: (String) -> Unit, filters: Int, onFilter: () -> Unit) = Row(
+    Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically,
+) {
+    OutlinedTextField(
+        text, onText, singleLine = true, placeholder = { Text("Name or type, such as Elf") }, modifier = Modifier.weight(1f),
+        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+        trailingIcon = if (text.isEmpty()) null else ({
+            IconButton(onClick = { onText("") }) { Icon(Icons.Filled.Close, contentDescription = "Clear search") }
+        }),
+    )
+    IconButton(onClick = onFilter) {
+        BadgedBox(badge = { if (filters > 0) Badge { Text("$filters") } }) { Icon(Icons.Filled.FilterList, contentDescription = "Filter") }
+    }
+}
+
+/** Above a list of boxes. */
+@Composable
+internal fun BoxesHeading(onSeeAll: (() -> Unit)?) = Row(
+    Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically,
+) {
+    Text("Boxes", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+    if (onSeeAll != null) TextButton(onClick = onSeeAll) { Text("See all cards") }
 }

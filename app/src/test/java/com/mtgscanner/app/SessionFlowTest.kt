@@ -71,7 +71,7 @@ class SessionFlowTest {
             AppTheme {
                 Surface {
                     when (where) {
-                        "history" -> HistoryScreen(library, {}, onOpenSession = { assertEquals(session, it); where = "session" })
+                        "history" -> HistoryScreen(library, {}, {}, onOpenSession = { assertEquals(session, it); where = "session" })
                         "session" -> SessionScreen(session, library, onBack = {}, onOpenCard = {})
                         "folder" -> FolderScreen(binder, library, {}, {}, onAddCards = { where = "add" }, onImport = {})
                         "add" -> AddToFolderScreen(binder, library, onDone = { where = "folder" })
@@ -138,7 +138,7 @@ class SessionFlowTest {
         await("Add 3 cards")
         shot("11-add-to-folder")
         compose.onNodeWithText("Add 3 cards").performClick()
-        await("3 cards")
+        await("3 cards · 3 different")
         assertEquals(3, runBlocking { repo.collection.first().sumOf { it.quantity } })
     }
 

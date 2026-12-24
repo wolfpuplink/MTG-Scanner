@@ -92,6 +92,16 @@ class MenuTest {
         assertEquals(1, updateChecks)
     }
 
+    @Test fun `history is in the menu, and friends have a tab`() {
+        compose.onNodeWithText("Friends").performClick()
+        compose.waitUntilAtLeastOneExists(hasText("Log in or create an account"), 10_000)
+        compose.onNodeWithContentDescription("Menu").performClick()
+        compose.onNodeWithText("Scan history").performClick()
+        compose.waitUntilAtLeastOneExists(hasText("No sessions yet"), 10_000)
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitUntilAtLeastOneExists(hasText("Log in or create an account"), 10_000)
+    }
+
     @Test fun `a game fills the screen, and is there again from the tab`() {
         compose.onNodeWithText("Decks").performClick()
         compose.onNodeWithText("Life").performClick()

@@ -2,14 +2,7 @@ package com.mtgscanner.app.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.FilterList
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.TextButton
 import com.mtgscanner.app.LibraryViewModel
 import com.mtgscanner.app.Reviews
 import com.mtgscanner.app.data.CardFilter
@@ -33,7 +26,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -112,20 +104,17 @@ fun FriendScreen(
                 FriendDeck(deck, friends, onOpenCard)
                 return@Column
             }
-            if (opened == null) state.friends.find { it.uid == uid && it.accepted }?.let { friend ->
-                Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                        Text("What $name can see of yours", style = MaterialTheme.typography.titleSmall)
-                        SharingSwitch("My collection", Share.COLLECTION in friend.shares) { if (!state.working) friends.setSharing(uid, Share.COLLECTION, it) }
-                        SharingSwitch("My decks", Share.DECKS in friend.shares) { if (!state.working) friends.setSharing(uid, Share.DECKS, it) }
-                        state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                    }
-                }
-            }
-            if (opened == null) Tabs(listOf("Collection", "Decks"), tab, onPick = { tab = it })
+            if (opened == null) Tabs(listOf("Collection", "Decks", "Sharing"), tab, onPick = { tab = it })
             if (tab == 0) Shown(collection, "collection", name) { shared ->
                 if (shared.cards.isEmpty()) EmptyState("No cards yet", "$name's collection is empty.")
                 else FriendCollection(shared, opened?.first, friends, library, onOpenPlace = { place = it }, onOpenCard)
+            } else if (tab == 2) state.friends.find { it.uid == uid && it.accepted }?.let { friend ->
+                Column(Modifier.padding(16.dp)) {
+                    Text("What $name can see of yours", style = MaterialTheme.typography.titleMedium)
+                    SharingSwitch("My collection", Share.COLLECTION in friend.shares) { if (!state.working) friends.setSharing(uid, Share.COLLECTION, it) }
+                    SharingSwitch("My decks", Share.DECKS in friend.shares) { if (!state.working) friends.setSharing(uid, Share.DECKS, it) }
+                    state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
             } else Shown(decks, "decks", name) { list ->
                 if (list.isEmpty()) EmptyState("No decks yet", "$name hasn't made any decks.")
                 else LazyColumn { items(list, key = { it.id }) { DeckLine(it, reviews?.of(it.id)?.summary) { deckId = it.id } } }
@@ -210,20 +199,13 @@ private fun FriendCollection(
     val shown = remember(open, text, filter, tags) {
         open.third.filter { it.card.matchesText(text) && filter.matches(it, tags[it.card.id].orEmpty()) }
     }
+    SearchRow(text, { text = it }, filter.count) { filtering = true }
     ValuePanel(totalEur(shown), "${cardCount(totalCount(shown))} · ${shown.distinctBy { it.card.id }.size} different")
     note?.let { SummaryLine(it) }
-    Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        OutlinedTextField(
-            text, { text = it }, singleLine = true, placeholder = { Text("Name or type, such as Elf") }, modifier = Modifier.weight(1f),
-        )
-        IconButton(onClick = { filtering = true }) {
-            BadgedBox(badge = { if (filter.count > 0) Badge { Text("${filter.count}") } }) { Icon(Icons.Filled.FilterList, contentDescription = "Filter") }
-        }
-    }
     if (place == null && places.size > 1 && !narrowed) LazyColumn(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item { TextButton(onClick = { onOpenPlace(ALL) }) { Text("See all cards in one list") } }
+        item { BoxesHeading { onOpenPlace(ALL) } }
         items(places.drop(1), key = { it.first }) { (key, title, cards) -> CardsTile(title, cards) { onOpenPlace(key) } }
     } else LazyColumn(state = rememberLazyListState()) {
         items(shown, key = { "${it.card.id} ${it.foil}" }) {

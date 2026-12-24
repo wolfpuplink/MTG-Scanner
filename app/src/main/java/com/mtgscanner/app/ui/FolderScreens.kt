@@ -3,9 +3,6 @@ package com.mtgscanner.app.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.material.icons.filled.FilterList
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -23,7 +20,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -69,9 +65,7 @@ internal fun BoxList(library: LibraryViewModel, all: List<CardWithQuantity>, onO
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (all.isNotEmpty()) item(key = "all") {
-            TextButton(onClick = { onOpenPile(Pile.ALL) }) { Text("See all cards in one list") }
-        }
+        item(key = "all") { BoxesHeading(if (all.isEmpty()) null else ({ onOpenPile(Pile.ALL) })) }
         item(key = "unsorted") { CardsTile(Pile.UNSORTED.title, loose) { onOpenPile(Pile.UNSORTED) } }
         item(key = "decks") { CardsTile(Pile.DECKS.title, used) { onOpenPile(Pile.DECKS) } }
         items(boxes, key = { it.id }) { f ->
@@ -133,11 +127,6 @@ fun PileScreen(pile: Pile, library: LibraryViewModel, onBack: () -> Unit, onOpen
                         val every = now.containsAll(keys)
                         TextButton(onClick = { picked = if (every) now - keys else now + keys }) { Text(if (every) "Select none" else "Select all") }
                     } else if (pile == Pile.UNSORTED && !all.isNullOrEmpty()) TextButton(onClick = { picked = emptySet() }) { Text("Sort") }
-                    if (!all.isNullOrEmpty()) IconButton(onClick = { filtering = true }) {
-                        BadgedBox(badge = { if (filter.count > 0) Badge { Text("${filter.count}") } }) {
-                            Icon(Icons.Filled.FilterList, contentDescription = "Filter")
-                        }
-                    }
                 },
             )
         },
@@ -156,11 +145,8 @@ fun PileScreen(pile: Pile, library: LibraryViewModel, onBack: () -> Unit, onOpen
                     Pile.ALL -> EmptyState("Your collection is empty", "Scan some cards, then move the session to your collection.")
                 }
                 else -> {
+                    SearchRow(text, { text = it }, filter.count) { filtering = true }
                     ValuePanel(totalEur(shown), "${cardCount(totalCount(shown))} · ${shown.distinctBy { it.card.id }.size} different")
-                    OutlinedTextField(
-                        text, { text = it }, singleLine = true, placeholder = { Text("Name or type, such as Elf") },
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                    )
                     LazyColumn {
                         items(shown, key = ::key) { item ->
                             fun toggle() { picked = picked?.let { if (key(item) in it) it - key(item) else it + key(item) } }
@@ -212,6 +198,14 @@ fun FolderScreen(
     val cards by cardsFlow.collectAsStateWithLifecycle(initialValue = null)
     var renaming by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    val tags by library.cardTags.collectAsStateWithLifecycle()
+    val tagStatus by library.tagStatus.collectAsStateWithLifecycle()
+    var text by rememberSaveable { mutableStateOf("") }
+    var filter by remember { mutableStateOf(CardFilter()) }
+    var filtering by remember { mutableStateOf(false) }
+    val shown = remember(cards, text, filter, tags) {
+        cards.orEmpty().filter { it.card.matchesText(text) && filter.matches(it, tags[it.card.id].orEmpty()) }
+    }
 
     Scaffold(
         topBar = {
@@ -223,13 +217,7 @@ fun FolderScreen(
                     }
                 },
                 actions = {
-                    TextButton(onClick = onImport) { Text("Import") }
-                    IconButton(onClick = { renaming = true }) {
-                        Icon(Icons.Filled.Edit, contentDescription = "Rename box")
-                    }
-                    IconButton(onClick = { confirmDelete = true }) {
-                        Icon(Icons.Filled.Delete, contentDescription = "Delete box")
-                    }
+                    MoreMenu("Import cards" to onImport, "Rename box" to { renaming = true }, "Delete box" to { confirmDelete = true })
                 },
             )
         },
@@ -250,15 +238,17 @@ fun FolderScreen(
                     "Tap “Add cards” to choose from your unsorted cards, or pick this box under “To” on the Scan tab.",
                 )
                 else -> {
-                    ValuePanel(totalEur(list), cardCount(totalCount(list)))
+                    SearchRow(text, { text = it }, filter.count) { filtering = true }
+                    ValuePanel(totalEur(shown), "${cardCount(totalCount(shown))} · ${shown.distinctBy { it.card.id }.size} different")
                     LazyColumn(contentPadding = PaddingValues(bottom = 96.dp)) {
-                        items(list, key = { "${it.card.id} ${it.foil}" }) { item ->
+                        items(shown, key = { "${it.card.id} ${it.foil}" }) { item ->
                             CardRow(
                                 item.card,
                                 item.card.setLine(),
                                 onClick = { onOpenCard(item.card.id) },
                                 price = item.card.eurValue(item.foil),
                                 foil = item.foil,
+                                tags = tags[item.card.id].orEmpty(),
                             ) {
                                 QuantityStepper(
                                     item.quantity,
@@ -272,6 +262,9 @@ fun FolderScreen(
         }
     }
 
+    if (filtering) ModalBottomSheet(onDismissRequest = { filtering = false }) {
+        FilterContent(filter, totalCount(shown), tagStatus, onChange = { filter = it }, onDownloadTags = library::updateTags)
+    }
     if (renaming) {
         NameDialog(
             title = "Rename box",

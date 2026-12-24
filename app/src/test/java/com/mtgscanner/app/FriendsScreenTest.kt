@@ -109,8 +109,8 @@ class FriendsScreenTest {
                     val boDecks by decks.collectAsState(emptyList())
                     val annState by ann.friends.state.collectAsState()
                     when (shown) {
-                        "ann" -> FriendsScreen(ann, emptyList(), {}, {}, { opened = it; shown = "friend" }, {})
-                        "bo" -> FriendsScreen(bo, boDecks, {}, {}, { opened = it; shown = "friend of bo" }, { shown = "bo plays" })
+                        "ann" -> FriendsScreen(ann, emptyList(), {}, { opened = it; shown = "friend" }, {})
+                        "bo" -> FriendsScreen(bo, boDecks, {}, { opened = it; shown = "friend of bo" }, { shown = "bo plays" })
                         "bo plays" -> GameScreen(GameViewModel(compose.activity.application), library, bo, null, {}, {})
                         "friend" -> FriendScreen(opened, ann.friends, library, {}, {}, { o, d -> review = o to d; shown = "review" })
                         "review" -> ReviewsScreen(review.first, review.second, ann.uid, ann.friends.reviews) { shown = "friend" }
@@ -139,6 +139,7 @@ class FriendsScreenTest {
         wait("You share nothing yet")
         compose.onNodeWithText("Ann").performClick()
         wait("doesn't share their collection with you")
+        compose.onNodeWithText("Sharing").performClick()
         compose.onNodeWithText("My decks").performClick()
         compose.waitUntil(10_000) { bo.friends.state.value.friends.single().shares == setOf(Share.DECKS) }
         shown = "ann"
@@ -150,12 +151,12 @@ class FriendsScreenTest {
         wait("You share your decks")
         compose.onNodeWithText("Ann").performClick()
         wait("Trades")
-        compose.onNodeWithText("€7.50").assertExists()
+        wait("€7.50")
         compose.onNodeWithText("Trades").performClick()
         wait("Llanowar Elves")
         compose.onNodeWithText("×2").assertExists()
         compose.onNodeWithContentDescription("Back").performClick()
-        wait("See all cards in one list")
+        wait("See all cards")
         compose.onNode(hasSetTextAction()).performTextInput("bolt")
         wait("0 cards")
         compose.onNodeWithText("Trades").assertDoesNotExist()

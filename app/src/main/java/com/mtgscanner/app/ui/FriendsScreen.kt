@@ -28,7 +28,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -75,7 +74,7 @@ internal fun WhileShown(key: Any?, every: Long, action: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FriendsScreen(
-    account: AccountManager, decks: List<DeckSummary>, onBack: () -> Unit, onAccount: () -> Unit, onOpenFriend: (String) -> Unit,
+    account: AccountManager, decks: List<DeckSummary>, onAccount: () -> Unit, onOpenFriend: (String) -> Unit,
     /** Opens the life counter. */
     onGame: () -> Unit,
 ) {
@@ -83,7 +82,7 @@ fun FriendsScreen(
     val friends = account.friends
     val state by friends.state.collectAsStateWithLifecycle()
     WhileShown(login.email, REFRESH_MS, friends::refresh)
-    Scaffold(topBar = { TopAppBar(title = { Text("Friends") }, navigationIcon = { BackButton(onBack) }) }) { padding ->
+    Scaffold(topBar = { TopAppBar(title = { Text("Friends") }, navigationIcon = { MenuButton() }) }) { padding ->
         Column(
             Modifier.padding(padding).consumeWindowInsets(padding).imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -107,7 +106,7 @@ private fun Messages(state: FriendsState) {
 }
 
 private fun sharedWith(friend: Friend) = when {
-    friend.shares.isEmpty() -> "You share nothing yet. Tap to choose."
+    friend.shares.isEmpty() -> "You share nothing yet"
     friend.shares.size == Share.entries.size -> "You share your collection and decks"
     else -> "You share your ${friend.shares.single().path}"
 }
@@ -123,21 +122,6 @@ private fun FriendsContent(state: FriendsState, decks: List<DeckSummary>, friend
     var code by rememberSaveable { mutableStateOf("") }
     val shownCode = profile.code.chunked(4).joinToString("-")
 
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(start = 16.dp, top = 12.dp, end = 4.dp, bottom = 4.dp)) {
-            Text("Your friend code", style = MaterialTheme.typography.titleMedium)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                SelectionContainer(Modifier.weight(1f)) { Text(shownCode, style = MaterialTheme.typography.headlineMedium) }
-                IconButton(onClick = { shareText(context, "ScryWolf friend code", "Add me on ScryWolf. My friend code is $shownCode") }) {
-                    Icon(Icons.Filled.Share, contentDescription = "Share your code")
-                }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Friends see you as ${profile.name}", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                IconButton(onClick = { renaming = true }) { Icon(Icons.Filled.Edit, contentDescription = "Change your name") }
-            }
-        }
-    }
     state.tables.forEach { table ->
         if (!table.joined) TableCard(table, enabled = !state.working) { joining = table }
         else Card(Modifier.fillMaxWidth()) {
@@ -175,15 +159,30 @@ private fun FriendsContent(state: FriendsState, decks: List<DeckSummary>, friend
         }
     }
 
-    Text("Add a friend", style = MaterialTheme.typography.titleMedium)
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        OutlinedTextField(
-            code, { code = it.uppercase().take(12) }, singleLine = true, label = { Text("Their friend code") }, modifier = Modifier.weight(1f),
-            keyboardOptions = KeyboardOptions(KeyboardCapitalization.Characters, autoCorrectEnabled = false),
-        )
-        Button(onClick = { friends.add(code); code = "" }, enabled = code.isNotBlank() && !state.working) { Text("Add") }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(start = 16.dp, top = 12.dp, end = 4.dp, bottom = 16.dp)) {
+            Text("Add a friend", style = MaterialTheme.typography.titleMedium)
+            Row(Modifier.padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    code, { code = it.uppercase().take(12) }, singleLine = true, label = { Text("Their friend code") }, modifier = Modifier.weight(1f),
+                    keyboardOptions = KeyboardOptions(KeyboardCapitalization.Characters, autoCorrectEnabled = false),
+                )
+                Button(onClick = { friends.add(code); code = "" }, enabled = code.isNotBlank() && !state.working) { Text("Add") }
+            }
+            Messages(state)
+            Text("Your friend code", Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleMedium)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SelectionContainer(Modifier.weight(1f)) { Text(shownCode, style = MaterialTheme.typography.headlineMedium) }
+                IconButton(onClick = { shareText(context, "ScryWolf friend code", "Add me on ScryWolf. My friend code is $shownCode") }) {
+                    Icon(Icons.Filled.Share, contentDescription = "Share your code")
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Friends see you as ${profile.name}", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                IconButton(onClick = { renaming = true }) { Icon(Icons.Filled.Edit, contentDescription = "Change your name") }
+            }
+        }
     }
-    Messages(state)
 
     joining?.let { table ->
         ModalBottomSheet(onDismissRequest = { joining = null }) {

@@ -1,5 +1,8 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material.icons.filled.Diversity3
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.material.icons.filled.Favorite
@@ -21,7 +24,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
-import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material3.Icon
@@ -99,7 +101,7 @@ private val tabs = listOf(
     Tab(Routes.COLLECTION, "Collection", Icons.Filled.Inventory2),
     Tab(Routes.DECKS, "Decks", Icons.Filled.Style),
     Tab(Routes.LIFE, "Life", Icons.Filled.Favorite),
-    Tab(Routes.HISTORY, "History", Icons.Filled.History),
+    Tab(Routes.FRIENDS, "Friends", Icons.Filled.Diversity3),
 )
 
 @Composable
@@ -125,6 +127,10 @@ fun AppNav(
     val openReviews: (String, String) -> Unit = { uid, deck -> nav.navigate(Routes.reviews(uid, deck)) }
     val openSession: (Long) -> Unit = { nav.navigate(Routes.session(it)) }
 
+    // Without a database there are no friends to be had.
+    val tabs = remember { if (account.available) tabs else tabs.filter { it.route != Routes.FRIENDS } }
+    val social by account.friends.state.collectAsStateWithLifecycle()
+    val news = social.requests.size + social.tables.count { !it.joined }
     val onTab = tabs.any { it.route == route }
     // A game in progress gets the whole screen.
     var playing by remember { mutableStateOf(false) }
@@ -151,7 +157,7 @@ fun AppNav(
             SideMenu(
                 account = account,
                 onAccount = fromMenu { nav.navigate(Routes.ACCOUNT) },
-                onFriends = fromMenu { nav.navigate(Routes.FRIENDS) },
+                onHistory = fromMenu { nav.navigate(Routes.HISTORY) },
                 onPlayers = fromMenu { nav.navigate(Routes.PLAYERS) },
                 onBoxes = fromMenu { nav.navigate(Routes.BOXES) },
                 onSettings = fromMenu(openSettings),
@@ -170,7 +176,11 @@ fun AppNav(
                                 NavigationBarItem(
                                     selected = route == tab.route,
                                     onClick = { openTab(tab.route) },
-                                    icon = { Icon(tab.icon, contentDescription = null) },
+                                    icon = {
+                                        BadgedBox(badge = { if (tab.route == Routes.FRIENDS && news > 0) Badge { Text("$news") } }) {
+                                            Icon(tab.icon, contentDescription = null)
+                                        }
+                                    },
                                     label = { Text(tab.label) },
                                 )
                             }
@@ -229,7 +239,7 @@ fun AppNav(
                         } else cameraPermissionScreen()
                     }
                     composable(Routes.SETTINGS) { SettingsScreen(valueAlert, onBack = { nav.popBackStack() }) }
-                    composable(Routes.HISTORY) { HistoryScreen(library, openCard, openSession) }
+                    composable(Routes.HISTORY) { HistoryScreen(library, onBack = { nav.popBackStack() }, openCard, openSession) }
                     composable(Routes.COLLECTION) {
                         CollectionScreen(library, openCard, onOpenSet = { nav.navigate(Routes.set(it)) }, onOpenFolder = openFolder, onOpenPile = { nav.navigate("pile/${it.name}") }, onImport = { nav.navigate("import") })
                     }
@@ -271,16 +281,16 @@ fun AppNav(
                         )
                     }
                     composable(Routes.LIFE) {
-                        GameScreen(game, library, account, deckId = null, onFriends = { nav.navigate(Routes.FRIENDS) }, onBack = { openTab(lastTab) }, onPlaying = { playing = it })
+                        GameScreen(game, library, account, deckId = null, onFriends = { openTab(Routes.FRIENDS) }, onBack = { openTab(lastTab) }, onPlaying = { playing = it }, onPlayers = { nav.navigate(Routes.PLAYERS) })
                     }
                     composable(Routes.GAME, arguments = listOf(navArgument("deck") { type = NavType.LongType })) { entry ->
-                        GameScreen(game, library, account, entry.arguments?.getLong("deck"), onFriends = { nav.navigate(Routes.FRIENDS) }, onBack = { nav.popBackStack() })
+                        GameScreen(game, library, account, entry.arguments?.getLong("deck"), onFriends = { openTab(Routes.FRIENDS) }, onBack = { nav.popBackStack() })
                     }
                     composable(Routes.ACCOUNT) { AccountScreen(account, onBack = { nav.popBackStack() }) }
                     composable(Routes.FRIENDS) {
                         val decks by library.decks.collectAsStateWithLifecycle()
                         FriendsScreen(
-                            account, decks.orEmpty(), onBack = { nav.popBackStack() }, onAccount = { nav.navigate(Routes.ACCOUNT) },
+                            account, decks.orEmpty(), onAccount = { nav.navigate(Routes.ACCOUNT) },
                             onOpenFriend = { nav.navigate(Routes.friend(it)) }, onGame = { openTab(Routes.LIFE) },
                         )
                     }

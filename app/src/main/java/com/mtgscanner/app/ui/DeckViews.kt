@@ -1,8 +1,7 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.foundation.verticalScroll
 import com.mtgscanner.app.data.GameRecord
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.filled.ExpandLess
@@ -56,71 +55,26 @@ import com.mtgscanner.app.data.DeckGrouping
 import com.mtgscanner.app.data.db.DeckCardItem
 import com.mtgscanner.app.data.eurValue
 
-/** Everything above the cards on a deck's page. */
+/** What stands above a deck's cards. */
 @Composable
 internal fun DeckHeader(
     cards: List<DeckCardItem>,
     format: DeckFormat?,
-    bracket: Int?,
-    tags: List<String>,
     columns: Boolean,
     grouping: DeckGrouping,
-    onFormat: (DeckFormat?) -> Unit,
     onColumns: (Boolean) -> Unit,
     onGrouping: (DeckGrouping) -> Unit,
-    onCheck: () -> Unit,
-    onIdeas: () -> Unit,
-    onTags: () -> Unit,
     onMissing: () -> Unit,
-    record: GameRecord,
-    onRecord: () -> Unit,
-    onPlay: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth()) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            FormatPicker(format, onPick = onFormat)
-            if (format == DeckFormat.COMMANDER && bracket != null) FoilTag("Bracket $bracket", large = true)
-            Spacer(Modifier.weight(1f))
-            FilledTonalButton(onClick = onPlay, contentPadding = PaddingValues(start = 12.dp, end = 16.dp)) {
-                Icon(Icons.Filled.PlayArrow, contentDescription = null)
-                Text("Play")
-            }
-        }
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            tags.forEach { TagPill(it) }
-            TextButton(onClick = onTags, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                Text(if (tags.isEmpty()) "Add tags" else "Edit tags")
-            }
-        }
-        if (cards.isEmpty()) return@Column
         ValuePanel(
             cards.sumOf { (it.card.eurValue(it.foil) ?: 0.0) * it.quantity },
             cardCount(cards.sumOf { it.quantity }),
             colours = deckColours(cards),
         )
         val missing = cards.sumOf { it.wanted }
-        TextButton(onClick = onRecord, modifier = Modifier.padding(horizontal = 8.dp)) {
-            Text(if (record.games == 0) "No games recorded yet" else "Record ${record.short} · ${record.winRate}% wins · View")
-        }
         if (missing > 0) TextButton(onClick = onMissing, modifier = Modifier.padding(horizontal = 8.dp)) {
             Text("${cardCount(missing)} missing · ${formatEur(cards.sumOf { (it.card.eurValue(it.foil) ?: 0.0) * it.wanted })} · View")
-        }
-        if (format != null) Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Button(onClick = onCheck, modifier = Modifier.weight(1f)) { Text("Check deck") }
-            if (format == DeckFormat.COMMANDER) {
-                OutlinedButton(onClick = onIdeas, modifier = Modifier.weight(1f)) { Text("Suggestions") }
-            }
         }
         if (format?.hasCommander == true && cards.none { it.commander }) {
             SummaryLine(
@@ -146,6 +100,63 @@ internal fun DeckHeader(
         }
     }
 }
+
+/** Everything about a deck but its cards. */
+@Composable
+internal fun DeckOverview(
+    cards: List<DeckCardItem>,
+    format: DeckFormat?,
+    bracket: Int?,
+    tags: List<String>,
+    record: GameRecord,
+    onFormat: (DeckFormat?) -> Unit,
+    onCheck: () -> Unit,
+    onIdeas: () -> Unit,
+    onTags: () -> Unit,
+    onRecord: () -> Unit,
+    reviews: @Composable () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+        OverviewTitle("Format")
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            FormatPicker(format, onPick = onFormat)
+            if (format == DeckFormat.COMMANDER && bracket != null) FoilTag("Bracket $bracket", large = true)
+        }
+        if (format != null && cards.isNotEmpty()) Row(
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Button(onClick = onCheck, modifier = Modifier.weight(1f)) { Text("Check deck") }
+            if (format == DeckFormat.COMMANDER) {
+                OutlinedButton(onClick = onIdeas, modifier = Modifier.weight(1f)) { Text("Suggestions") }
+            }
+        }
+        OverviewTitle("Tags")
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            tags.forEach { TagPill(it) }
+            TextButton(onClick = onTags, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                Text(if (tags.isEmpty()) "Add tags" else "Edit tags")
+            }
+        }
+        OverviewTitle("Games")
+        TextButton(onClick = onRecord, modifier = Modifier.padding(horizontal = 8.dp)) {
+            Text(if (record.games == 0) "No games recorded yet" else "Record ${record.short} · ${record.winRate}% wins · View")
+        }
+        reviews()
+    }
+}
+
+@Composable
+internal fun OverviewTitle(text: String) =
+    Text(text, Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 4.dp), style = MaterialTheme.typography.titleMedium)
 
 /** A heading that folds its cards away. */
 @Composable
