@@ -1,5 +1,8 @@
 package com.mtgscanner.app
 
+import com.mtgscanner.app.ui.AppNav
+import androidx.compose.runtime.key
+import androidx.compose.material3.Text
 import com.mtgscanner.app.ui.ReviewsScreen
 import androidx.compose.ui.test.hasContentDescription
 import com.mtgscanner.app.ui.GameScreen
@@ -126,8 +129,8 @@ class FriendsScreenTest {
                         "life" -> GameSetup(
                             last, emptyList(), emptyList(), null, { false }, { _, _ -> 0 }, null, {}, { seats, _ -> started = seats },
                             FriendsInSetup(
-                                annState.friends.any { it.accepted }, annState.profile?.name, annState.hosting?.guests, annState.error, emptyList(), false, { _, _ -> },
-                                { if (it) ann.friends.openTable() else ann.friends.closeTable() }, ann.friends::removeGuest, {},
+                                annState.friends.filter { it.accepted }, annState.profile?.name, annState.hosting, annState.error, emptyList(), annState.working, { _, _ -> }, {},
+                                ann.friends::invite, ann.friends::uninvite, {},
                             ),
                         )
                     }
@@ -193,12 +196,15 @@ class FriendsScreenTest {
         wait("Hot stuff")
 
         shown = "life"
-        wait("Let friends join")
-        compose.onNodeWithText("Let friends join").performClick()
-        compose.waitUntil(10_000) { ann.friends.state.value.hosting != null }
+        press("Invite")
+        wait("Invite friends")
+        compose.waitUntilAtLeastOneExists(hasContentDescription("Invite Bo") and isEnabled(), 10_000)
+        compose.onNodeWithContentDescription("Invite Bo").performClick()
+        wait("Invited, no answer yet")
+        wait("Waiting for Bo.")
         shown = "bo"
-        wait("Ann is setting up a game")
-        press("Join with a deck")
+        wait("Ann invited you to a game")
+        press("Join")
         wait("Which deck are you playing?")
         compose.onNodeWithText("Burn").performClick()
         // Straight to the life counter, without looking for it.
@@ -231,5 +237,60 @@ class FriendsScreenTest {
         wait("Leave Ann's game?")
         compose.onNodeWithText("Leave").performClick()
         wait("Starting life")
+    }
+
+    @Test fun `an invitation shows up wherever a friend is in the app`() {
+        val (_, ann) = phone("Ann")
+        val (_, bo) = phone("Bo")
+        val app = compose.activity.application as MtgApp
+        startMlKit(app)
+        ann.friends.add(bo.friends.state.value.profile!!.code)
+        compose.waitUntil(10_000) { ann.friends.state.value.friends.isNotEmpty() }
+        bo.friends.accept(ann.uid!!)
+        compose.waitUntil(10_000) { bo.friends.state.value.friends.singleOrNull()?.accepted == true }
+        ann.friends.refresh()
+        compose.waitUntil(10_000) { ann.friends.state.value.friends.singleOrNull()?.accepted == true }
+
+        val models = viewModels(compose.activity)
+        var phone by mutableStateOf(bo)
+        compose.setContent {
+            AppTheme {
+                Surface {
+                    key(phone) {
+                        AppNav(
+                            models[ScannerViewModel::class.java], models[LibraryViewModel::class.java], models[BoxesViewModel::class.java],
+                            models[GameViewModel::class.java], phone, app.valueAlert, app.look, {}, false, { Text("Camera needed") },
+                        )
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("Decks").performClick()
+        ann.friends.invite(bo.uid!!)
+        wait("Ann invited you to a game")
+        press("Decline")
+        compose.waitUntil(10_000) { ann.friends.updateGuests(); ann.friends.state.value.hosting!!.declined.isNotEmpty() }
+        compose.onNodeWithText("Ann invited you to a game").assertDoesNotExist()
+
+        // Asked again, from the list of friends this time.
+        phone = ann
+        compose.onNodeWithText("Friends").performClick()
+        wait("Bo")
+        compose.onNodeWithContentDescription("Options for Bo").performClick()
+        compose.onNodeWithText("Invite to a game").performClick()
+        wait("Waiting for Bo.")
+        press("Invite")
+        wait("Invited, no answer yet")
+
+        phone = bo
+        compose.onNodeWithText("Collection").performClick()
+        wait("Ann invited you to a game")
+        press("Join")
+        wait("Which deck are you playing?")
+        compose.onNodeWithText("Join without a deck").performClick()
+        wait("You're in Ann's game")
+        phone = ann
+        compose.onNodeWithText("Life").performClick()
+        wait("Bo joined.")
     }
 }

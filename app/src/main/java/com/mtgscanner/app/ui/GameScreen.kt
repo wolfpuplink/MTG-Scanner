@@ -122,6 +122,9 @@ fun GameScreen(
     }
 
     val current = game
+    // Someone was invited from the list of friends, so that's what the user comes here for.
+    val table = remember { account.friends.state }.collectAsStateWithLifecycle().value.hosting?.id
+    LaunchedEffect(table) { if (table != null) setupOf = game?.startedAt }
     if (current == null || current.startedAt == setupOf) {
         // Going back from a change of players returns to the game, unless the deck's page asked for it.
         val toGame = current != null && deckId == null
@@ -141,9 +144,9 @@ fun GameScreen(
                 onKeep = { seats -> vm.changeSeats(seats); setupOf = null },
                 onStart = { seats, life -> vm.start(seats, life); setupOf = null },
                 friends = if (!account.available) null else FriendsInSetup(
-                    ready = social.friends.any { it.accepted }, myName = social.profile?.name, guests = hosting?.guests, error = social.error, 
+                    friends = social.friends.filter { it.accepted }, myName = social.profile?.name, hosting = hosting, error = social.error,
                     tables = if (deckId == null) social.tables else emptyList(), working = social.working, onJoin = friends::join,
-                    onOpen = { if (it) friends.openTable() else friends.closeTable() }, onRemove = friends::removeGuest, onFriends = onFriends,
+                    onDecline = friends::decline, onInvite = friends::invite, onUninvite = friends::uninvite, onFriends = onFriends,
                 ),
                 saveColour = { p, colour -> library.updatePlayer(p.id, p.name, colour) },
                 onPlayers = onPlayers,

@@ -1,5 +1,7 @@
 package com.mtgscanner.app.ui
 
+import com.mtgscanner.app.Friend
+import com.mtgscanner.app.Hosting
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
@@ -79,21 +81,25 @@ import java.util.Date
 
 /** What the setup shows of the user's friends. */
 internal class FriendsInSetup(
-    /** Whether there are any friends to play with. */
-    val ready: Boolean,
+    /** Whom to play with. */
+    val friends: List<Friend>,
     /** How friends know the user. */
     val myName: String?,
-    /** Those who joined, or null while nobody can. */
-    val guests: List<Guest>?,
+    /** Who has been invited, or null while nobody has. */
+    val hosting: Hosting?,
     val error: String?,
-    /** Friends' games to join. */
+    /** Games the user is invited to. */
     val tables: List<OpenTable>,
     val working: Boolean,
     val onJoin: (OpenTable, deckId: Long?) -> Unit,
-    val onOpen: (Boolean) -> Unit,
-    val onRemove: (String) -> Unit,
+    val onDecline: (OpenTable) -> Unit,
+    val onInvite: (String) -> Unit,
+    /** Takes an invitation back, or a friend out who has joined. */
+    val onUninvite: (String) -> Unit,
     val onFriends: () -> Unit,
-)
+) {
+    val guests get() = hosting?.guests
+}
 
 private fun Seat.taken(by: Guest) = copy(
     name = by.name, deckId = null, deckName = by.deckName, partners = by.partners, friendId = by.uid, friendDeck = by.deckId,
@@ -242,7 +248,7 @@ internal fun GameSetup(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             var joining by remember { mutableStateOf<OpenTable?>(null) }
-            if (guests == null) friends?.tables.orEmpty().forEach { table -> TableCard(table, enabled = !friends!!.working) { joining = table } }
+            if (guests == null) friends?.tables.orEmpty().forEach { table -> TableCard(table, enabled = !friends!!.working, onDecline = { friends.onDecline(table) }) { joining = table } }
             joining?.let { table ->
                 ModalBottomSheet(onDismissRequest = { joining = null }) {
                     JoinContent(table, decks) { deck -> joining = null; friends?.onJoin?.invoke(table, deck) }
@@ -288,7 +294,7 @@ internal fun GameSetup(
                             trailingIcon = {
                                 if (seat.friendId != null) IconButton(onClick = {
                                     seated = seated.filter { it.uid != seat.friendId }
-                                    if (guests?.any { it.uid == seat.friendId } == true) friends.onRemove(seat.friendId)
+                                    if (guests?.any { it.uid == seat.friendId } == true) friends.onUninvite(seat.friendId)
                                     edit(i) { Seat("Player ${i + 1}") }
                                     if (!inProgress) arrange()
                                 }) { Icon(Icons.Filled.Close, contentDescription = "Take ${seat.name} out") }
@@ -325,38 +331,89 @@ internal fun GameSetup(
     }
 }
 
+internal fun invitation(table: OpenTable) = if (table.invited) "${table.hostName} invited you to a game" else "${table.hostName} is setting up a game"
+
 /** A friend's game that can be joined. */
 @Composable
-internal fun TableCard(table: OpenTable, enabled: Boolean, onJoin: () -> Unit) = Card(Modifier.fillMaxWidth()) {
+internal fun TableCard(table: OpenTable, enabled: Boolean, onDecline: () -> Unit, onJoin: () -> Unit) = Card(Modifier.fillMaxWidth()) {
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("${table.hostName} is setting up a game", style = MaterialTheme.typography.titleMedium)
-        Button(onClick = onJoin, enabled = enabled) { Text("Join with a deck") }
+        Text(invitation(table), style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = onJoin, enabled = enabled) { Text("Join") }
+            // An older version would take a no for a guest.
+            if (table.invited) TextButton(onClick = onDecline, enabled = enabled) { Text("Decline") }
+        }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FriendsRow(friends: FriendsInSetup, unseated: List<Guest>) {
-    val open = friends.guests != null
-    if (!friends.ready) {
+    if (friends.friends.isEmpty()) {
         TextButton(onClick = friends.onFriends) { Text("Play with friends on their own phones") }
         return
     }
-    Row(
-        Modifier.fillMaxWidth().toggleable(open, role = Role.Switch, onValueChange = friends.onOpen).padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
+    var inviting by remember { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f)) {
-            Text("Let friends join", style = MaterialTheme.typography.titleMedium)
+            Text("Play with friends", style = MaterialTheme.typography.titleMedium)
+            val asked = friends.friends.filter { it.uid in friends.hosting?.invited.orEmpty() }.groupBy { friends.answer(it.uid) }
             Text(
-                if (open) "Friends can now open the life counter on their own phone and join. They appear here when they do."
-                else "They choose their own deck, count along on their own phone, and get the result on their record.",
+                listOfNotNull(
+                    asked[Answer.JOINED]?.let { f -> "${f.joinToString { it.name }} joined." },
+                    asked[Answer.WAITING]?.let { f -> "Waiting for ${f.joinToString { it.name }}." },
+                    asked[Answer.DECLINED]?.let { f -> "${f.joinToString { it.name }} declined." },
+                ).joinToString(" ").ifEmpty { "They choose their own deck and count along on their own phone." },
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Switch(open, onCheckedChange = null)
+        OutlinedButton(onClick = { inviting = true }) { Text("Invite") }
     }
     if (unseated.isNotEmpty()) Text("There's no free seat for ${unseated.joinToString { it.name }}.", color = MaterialTheme.colorScheme.error)
     friends.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    if (inviting) ModalBottomSheet(onDismissRequest = { inviting = false }) { InviteContent(friends) }
+}
+
+private enum class Answer(val label: String) { WAITING("Invited, no answer yet"), JOINED("Joined"), DECLINED("Declined") }
+
+private fun FriendsInSetup.answer(uid: String) = when {
+    hosting == null || uid !in hosting.invited -> null
+    uid in hosting.declined -> Answer.DECLINED
+    hosting.guests.any { it.uid == uid } -> Answer.JOINED
+    else -> Answer.WAITING
+}
+
+@Composable
+private fun InviteContent(friends: FriendsInSetup) {
+    LazyColumn(Modifier.navigationBarsPadding().padding(horizontal = 16.dp)) {
+        item {
+            Text("Invite friends", style = MaterialTheme.typography.headlineSmall)
+            Text(
+                "The invitation shows up in their ScryWolf while it's open.", Modifier.padding(vertical = 8.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            friends.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        }
+        items(friends.friends, key = { it.uid }) { friend ->
+            val answer = friends.answer(friend.uid)
+            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Avatar(friend.name, friendColour(friend.uid), 40.dp)
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                    Text(friend.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    answer?.let { Text(it.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                }
+                when (answer) {
+                    null, Answer.DECLINED -> Button(
+                        onClick = { friends.onInvite(friend.uid) }, enabled = !friends.working,
+                        modifier = Modifier.semantics { contentDescription = "Invite ${friend.name}" },
+                    ) { Text(if (answer == null) "Invite" else "Ask again") }
+                    else -> TextButton(
+                        onClick = { friends.onUninvite(friend.uid) }, enabled = !friends.working,
+                    ) { Text(if (answer == Answer.JOINED) "Take out" else "Take back") }
+                }
+            }
+        }
+    }
 }
 
 /** A seat's colour. Tap to change it. */

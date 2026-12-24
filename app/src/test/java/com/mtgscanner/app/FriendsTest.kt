@@ -210,11 +210,49 @@ class FriendsTest {
         assertEquals(emptyList<SharedCard>(), SharedCollection.read("[]").cards)
     }
 
+    @Test fun `only invited friends see a game, and they can decline`() = runBlocking {
+        val (ann, bo, cy) = listOf("Ann", "Bo", "Cy").map { Person(it).apply { profile() } }
+        befriend(ann, bo)
+        befriend(ann, cy)
+        val (bos, cys) = ann.uidOf(bo) to ann.uidOf(cy)
+        ann.act { invite(bos) }
+        bo.refresh("the invitation") { bo.state.tables.isNotEmpty() }
+        assertTrue(bo.state.tables.single().run { invited && !joined })
+        cy.act { setName("Cy") }
+        assertEquals("Cy wasn't asked", emptyList<OpenTable>(), cy.state.tables)
+
+        bo.act { decline(bo.state.tables.single()) }
+        ann.refresh("the answer") { ann.state.hosting!!.declined == setOf(bos) }
+        assertTrue(ann.state.hosting!!.guests.isEmpty())
+        bo.act { setName("Bo") }
+        assertTrue("answered", bo.state.tables.isEmpty())
+        ann.act { invite(bos) }
+        ann.act { invite(cys) }
+        bo.refresh("asked again") { bo.state.tables.isNotEmpty() }
+        bo.act { join(bo.state.tables.single(), null) }
+        cy.refresh("asked too") { cy.state.tables.isNotEmpty() }
+        ann.refresh("Bo") { ann.state.hosting!!.guests.map { it.uid } == listOf(bos) }
+        assertTrue(ann.state.hosting!!.declined.isEmpty())
+
+        ann.act { uninvite(bos) }
+        until("taken out") { runBlocking { bo.friends.game.sync() }; bo.friends.game.state.value == null }
+        bo.refresh("no longer asked") { bo.state.tables.isEmpty() }
+        assertEquals(setOf(cys), ann.state.hosting!!.invited)
+        ann.act { uninvite(cys) }
+        until("closed") { ann.state.hosting == null }
+        cy.refresh("closed") { cy.state.tables.isEmpty() }
+
+        // As a version from before invitations opens it: every friend may join, but not decline.
+        val login = FirebaseClient(project).logIn(ann.email, "password1")
+        FirebaseClient(project).write(login, listOf(Write("tables/${login.uid}", mapOf("id" to "old", "openedAt" to "${System.currentTimeMillis()}"))))
+        cy.refresh("the old way") { cy.state.tables.singleOrNull()?.invited == false }
+    }
+
     @Test fun `friends bring their own colour`() = runBlocking {
         val ann = Person("Ann").apply { profile() }
         val bo = Person("Bo").apply { profile() }
         befriend(ann, bo)
-        ann.act { openTable() }
+        ann.act { invite(ann.uidOf(bo)) }
         bo.refresh("the table") { bo.state.tables.isNotEmpty() }
         bo.friends.myColour = 9
         bo.act { join(bo.state.tables.single(), null) }
@@ -296,7 +334,7 @@ class FriendsTest {
         fun Person.life() = shared()?.game?.players?.map { it.life }
         fun seats(vararg guests: Guest) = seatGuests(List(6) { Seat("Player ${it + 1}") }, 2, guests.toList(), emptyList()).first.take(2)
 
-        ann.act { openTable() }
+        ann.act { invite(ann.uidOf(bo)) }
         bo.refresh("table") { bo.state.tables.isNotEmpty() }
         bo.act { join(bo.state.tables.single(), null) }
         bo.agree()
@@ -348,7 +386,7 @@ class FriendsTest {
         val bo = Person("Bo").apply { profile() }
         befriend(ann, bo)
         repeat(2) { time ->
-            ann.act { openTable() }
+            ann.act { invite(ann.uidOf(bo)) }
             bo.refresh("table") { bo.state.tables.isNotEmpty() }
             bo.act { join(bo.state.tables.single(), null) }
             if (time == 0) {
@@ -371,7 +409,7 @@ class FriendsTest {
         bo.repo.changeDeck(burn, "a", false, 1)
         bo.repo.createPlayer("Bo", 2)
 
-        ann.act { openTable() }
+        ann.act { invite(ann.uidOf(bo)) }
         bo.refresh("table") { bo.state.tables.isNotEmpty() }
         assertFalse(bo.state.tables.single().joined)
         bo.act { join(bo.state.tables.single(), burn) }
@@ -436,7 +474,7 @@ class FriendsTest {
             bo.friends.reviews.rate(bo.uidOf(ann), "d", 2)
             ann.friends.reviews.comment(ann.uidOf(bo), "d", "Bye")
         }
-        ann.act { openTable() }
+        ann.act { invite(ann.uidOf(bo)) }
         ann.account.deleteAccount("password1")
         until("deleted") { ann.account.state.value.email == null }
         bo.refresh("gone") { bo.state.friends.isEmpty() }
