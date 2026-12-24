@@ -210,6 +210,29 @@ class FriendsTest {
         assertEquals(emptyList<SharedCard>(), SharedCollection.read("[]").cards)
     }
 
+    @Test fun `friends bring their own colour`() = runBlocking {
+        val ann = Person("Ann").apply { profile() }
+        val bo = Person("Bo").apply { profile() }
+        befriend(ann, bo)
+        ann.act { openTable() }
+        bo.refresh("the table") { bo.state.tables.isNotEmpty() }
+        bo.friends.myColour = 9
+        bo.act { join(bo.state.tables.single(), null) }
+        ann.refresh("Bo's colour") { ann.state.hosting?.guests?.singleOrNull()?.colour == 9 }
+        val joined = bo.friends.game.state.value!!
+        bo.friends.chooseColour(joined.host, joined.table, 6)
+        ann.refresh("the new one") { ann.state.hosting?.guests?.singleOrNull()?.colour == 6 }
+        assertEquals(6, bo.friends.myColour)
+
+        val guest = ann.state.hosting!!.guests.single()
+        ann.friends.startGame(LifeGame.newGame(listOf(Seat("Ann", colour = 0), Seat("Bo", friendId = guest.uid, colour = guest.colour)), 40, 1))
+        bo.refresh("the game") { bo.friends.game.refresh(); bo.friends.game.state.value?.game != null }
+        bo.friends.game.change { setColour(1, 11) }
+        ann.friends.game.change { changeLife(1, -2) }
+        ann.refresh("the colour in the game") { ann.friends.game.refresh(); ann.friends.game.state.value?.game?.seats?.get(1)?.colour == 11 }
+        assertEquals("nothing else is lost", 38, ann.friends.game.state.value!!.game!!.players[1].life)
+    }
+
     @Test fun `friends rate decks and comment on them`() = runBlocking {
         val ann = Person("Ann").apply { profile() }
         val bo = Person("Bo").apply { profile() }

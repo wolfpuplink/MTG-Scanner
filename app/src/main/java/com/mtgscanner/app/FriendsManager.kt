@@ -7,6 +7,7 @@ import com.mtgscanner.app.data.FriendOutcome
 import com.mtgscanner.app.data.GameResult
 import com.mtgscanner.app.data.LifeGame
 import com.mtgscanner.app.data.Repository
+import com.mtgscanner.app.data.SEAT_COLOURS
 import com.mtgscanner.app.sync.AccountException
 import com.mtgscanner.app.sync.ConflictException
 import com.mtgscanner.app.sync.Document
@@ -50,7 +51,7 @@ data class Friend(
 data class OpenTable(val host: String, val id: String, val hostName: String, val joined: Boolean, val myDeck: String?)
 
 /** A friend who joined the user's game. */
-data class Guest(val uid: String, val name: String, val deckId: String?, val deckName: String?, val partners: Boolean)
+data class Guest(val uid: String, val name: String, val deckId: String?, val deckName: String?, val partners: Boolean, val colour: Int? = null)
 
 data class Hosting(val id: String, val guests: List<Guest> = emptyList())
 
@@ -293,12 +294,30 @@ class FriendsManager(
                     mapOf(
                         "table" to table.id, "name" to _state.value.profile?.name.orEmpty(), "deckName" to deck?.name.orEmpty(),
                         "deck" to deck?.let { d -> repo.syncStore.idOf(Kind.DECK, d.id) }.orEmpty(), "partners" to partners,
+                        "colour" to myColour?.toString().orEmpty(),
                     ),
                 ),
             ),
         )
         game.join(table.host, table.hostName, table.id, deck?.name)
         load(it)
+    }
+
+    /** The user's colour in friends' games, kept for the next one. Null until they choose. */
+    var myColour: Int?
+        get() = prefs.getInt("colour", -1).takeIf { it in 0 until SEAT_COLOURS }
+        set(value) = prefs.edit { putInt("colour", value ?: -1) }
+
+    /** For a game that hasn't started yet. */
+    fun chooseColour(host: String, table: String, colour: Int) {
+        myColour = colour
+        act(quiet = true) {
+            val path = "tables/$host/seats/${it.uid}"
+            // Only a seat that's still there, as the game may be starting.
+            if (firebase.read(it, listOf(path)).single()?.text("table") == table) {
+                firebase.write(it, listOf(Write(path, mapOf("colour" to colour.toString()), exists = true, partly = true)))
+            }
+        }
     }
 
     fun leave(host: String) = act {
@@ -321,7 +340,7 @@ class FriendsManager(
         val guests = firebase.find(it, "tables/${it.uid}/seats").filter { s -> s.text("table") == id }.map { s ->
             Guest(
                 s.name, s.text("name").take(MAX_FRIEND_NAME).ifBlank { "Friend" }, s.text("deck").ifEmpty { null },
-                s.text("deckName").take(MAX_DECK_NAME).ifEmpty { null }, s.fields["partners"] == true,
+                s.text("deckName").take(MAX_DECK_NAME).ifEmpty { null }, s.fields["partners"] == true, s.text("colour").toIntOrNull()?.takeIf { c -> c in 0 until SEAT_COLOURS },
             )
         }
         show(it) { s -> if (s.hosting?.id == id) s.copy(hosting = Hosting(id, guests)) else s }

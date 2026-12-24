@@ -1,5 +1,6 @@
 package com.mtgscanner.app.ui
 
+import com.mtgscanner.app.AppLook
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material.icons.filled.Diversity3
@@ -112,6 +113,7 @@ fun AppNav(
     game: GameViewModel,
     account: AccountManager,
     valueAlert: ValueAlert,
+    look: AppLook,
     onCheckUpdates: () -> Unit,
     hasCamera: Boolean,
     cameraPermissionScreen: @Composable () -> Unit,
@@ -238,7 +240,7 @@ fun AppNav(
                             )
                         } else cameraPermissionScreen()
                     }
-                    composable(Routes.SETTINGS) { SettingsScreen(valueAlert, onBack = { nav.popBackStack() }) }
+                    composable(Routes.SETTINGS) { SettingsScreen(valueAlert, look, onBack = { nav.popBackStack() }) }
                     composable(Routes.HISTORY) { HistoryScreen(library, onBack = { nav.popBackStack() }, openCard, openSession) }
                     composable(Routes.COLLECTION) {
                         CollectionScreen(library, openCard, onOpenSet = { nav.navigate(Routes.set(it)) }, onOpenFolder = openFolder, onOpenPile = { nav.navigate("pile/${it.name}") }, onImport = { nav.navigate("import") })

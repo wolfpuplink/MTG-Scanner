@@ -1,5 +1,6 @@
 package com.mtgscanner.app.ui
 
+import com.mtgscanner.app.data.FIRST_COLOURS
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -202,7 +203,7 @@ private fun FriendsContent(state: FriendsState, decks: List<DeckSummary>, friend
 }
 
 /** Always the same for the same friend. */
-internal fun friendColour(uid: String) = Math.floorMod(uid.hashCode(), SeatColors.size)
+internal fun friendColour(uid: String) = Math.floorMod(uid.hashCode(), FIRST_COLOURS)
 
 @Composable
 private fun FriendMenu(name: String, onRemove: () -> Unit) {

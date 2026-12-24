@@ -1,5 +1,26 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.runtime.remember
+import com.mtgscanner.app.AppLook
+import com.mtgscanner.app.Brightness
+import com.mtgscanner.app.Look
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.height
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -44,7 +65,7 @@ import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(alert: ValueAlert, onBack: () -> Unit) {
+fun SettingsScreen(alert: ValueAlert, look: AppLook, onBack: () -> Unit) {
     val context = LocalContext.current
     val settings by alert.settings.collectAsStateWithLifecycle()
     var amount by rememberSaveable { mutableStateOf(String.format(Locale.UK, "%.2f", settings.minimumEur)) }
@@ -67,6 +88,8 @@ fun SettingsScreen(alert: ValueAlert, onBack: () -> Unit) {
             Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            LookSettings(look)
+            HorizontalDivider()
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(end = 16.dp)) {
                     Text("Valuable card sound", style = MaterialTheme.typography.titleMedium)
@@ -122,6 +145,51 @@ fun SettingsScreen(alert: ValueAlert, onBack: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+        }
+    }
+}
+
+/** The theme's colour, and light or dark. The page itself shows what it looks like. */
+@Composable
+private fun LookSettings(settings: AppLook) {
+    val look by settings.look.collectAsStateWithLifecycle()
+    val own = Color(0xFF0B8A77)
+    Text("Theme colour", style = MaterialTheme.typography.titleMedium)
+    THEMES.chunked(4).forEach { row ->
+        Row(Modifier.fillMaxWidth()) {
+            row.forEach { (name, theme) ->
+                val picked = look.hue == theme.hue && look.grey == theme.grey
+                Column(
+                    Modifier.weight(1f).selectable(picked, role = Role.RadioButton) { settings.update(look.copy(hue = theme.hue, grey = theme.grey)) }
+                        .padding(vertical = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(
+                        Modifier.size(48.dp)
+                            .then(if (picked) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier)
+                            .padding(6.dp).background(own.themed(theme), CircleShape),
+                    )
+                    Text(name, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center)
+                }
+            }
+        }
+    }
+    Column {
+        Text("Or slide to any colour", style = MaterialTheme.typography.labelLarge)
+        Box(contentAlignment = Alignment.Center) {
+            val wheel = remember { Brush.horizontalGradient((0..360 step 20).map { own.themed(Look(hue = it % 360)) }) }
+            Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(12.dp).background(wheel, CircleShape))
+            Slider(
+                (look.hue ?: OWN_HUE).toFloat(), { settings.update(look.copy(hue = it.toInt().coerceIn(0, 359), grey = false)) }, valueRange = 0f..359f,
+                colors = SliderDefaults.colors(activeTrackColor = Color.Transparent, inactiveTrackColor = Color.Transparent),
+                modifier = Modifier.semantics { contentDescription = "Theme colour" },
+            )
+        }
+    }
+    Text("Brightness", style = MaterialTheme.typography.titleMedium)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Brightness.entries.forEach {
+            FilterChip(look.brightness == it, onClick = { settings.update(look.copy(brightness = it)) }, label = { Text(it.label) })
         }
     }
 }

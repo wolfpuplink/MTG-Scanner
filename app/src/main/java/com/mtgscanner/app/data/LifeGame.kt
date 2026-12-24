@@ -25,10 +25,14 @@ data class Seat(
     val friendDeck: String? = null,
 )
 
+/** How many colours there are, and how many the app had at first, which is all that older versions know. */
+const val SEAT_COLOURS = 12
+const val FIRST_COLOURS = 6
+
 /** A different colour for every seat. Players get their own where they can, first come first served. */
 fun seatColours(seats: List<Seat>): List<Int> {
-    val own = seats.mapIndexed { i, s -> s.colour?.takeIf { c -> seats.take(i).none { it.colour == c } } }
-    val free = ((0 until MAX_PLAYERS) - own.filterNotNull().toSet()).iterator()
+    val own = seats.mapIndexed { i, s -> s.colour?.takeIf { c -> c in 0 until SEAT_COLOURS && seats.take(i).none { it.colour == c } } }
+    val free = ((0 until SEAT_COLOURS) - own.filterNotNull().toSet()).iterator()
     return own.map { it ?: free.next() }
 }
 
@@ -90,6 +94,7 @@ data class LifeGame(val startingLife: Int, val players: List<Player>, val starte
     fun changePoison(seat: Int, by: Int) = change(seat) { it.copy(poison = (it.poison + by).coerceAtLeast(0)) }
     fun changeExperience(seat: Int, by: Int) = change(seat) { it.copy(experience = (it.experience + by).coerceAtLeast(0)) }
     fun changeCasts(seat: Int, commander: Int, by: Int) = change(seat) { it.copy(casts = it.casts.add(commander, by)) }
+    fun setColour(seat: Int, colour: Int) = change(seat) { it.copy(seat = it.seat.copy(colour = colour)) }
     fun setLeft(seat: Int, left: Boolean) = change(seat) { it.copy(left = left) }
 
     /** Commander damage costs life too. Taking some back returns it. */
@@ -127,7 +132,8 @@ data class LifeGame(val startingLife: Int, val players: List<Player>, val starte
         .put("startingLife", startingLife).put("startedAt", startedAt)
         .put("players", JSONArray(players.map {
             JSONObject().put("name", it.seat.name).put("deckId", it.seat.deckId).put("deckName", it.seat.deckName)
-                .put("playerId", it.seat.playerId).put("colour", it.seat.colour).put("partners", it.seat.partners)
+                .put("playerId", it.seat.playerId).put("colour", it.seat.colour?.rem(FIRST_COLOURS)).put("newColour", it.seat.colour)
+                .put("partners", it.seat.partners)
                 .put("friendId", it.seat.friendId).put("friendDeck", it.seat.friendDeck)
                 .put("life", it.life).put("poison", it.poison).put("experience", it.experience).put("casts", JSONArray(it.casts))
                 .put("damage", JSONArray(it.damage)).put("left", it.left)
@@ -150,7 +156,7 @@ data class LifeGame(val startingLife: Int, val players: List<Player>, val starte
                         Seat(
                             p.getString("name"), if (p.has("deckId")) p.getLong("deckId") else null,
                             if (p.has("deckName")) p.getString("deckName") else null, p.getBoolean("partners"),
-                            if (p.has("playerId")) p.getLong("playerId") else null, if (p.has("colour")) p.getInt("colour") else null,
+                            if (p.has("playerId")) p.getLong("playerId") else null, listOf("newColour", "colour").find(p::has)?.let(p::getInt),
                             if (p.has("friendId")) p.getString("friendId") else null, if (p.has("friendDeck")) p.getString("friendDeck") else null,
                         ),
                         p.getInt("life"), p.getInt("poison"), p.getInt("experience"),

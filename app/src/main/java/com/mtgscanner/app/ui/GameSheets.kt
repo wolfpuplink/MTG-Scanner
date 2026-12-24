@@ -1,5 +1,11 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material.icons.filled.Close
@@ -91,7 +97,7 @@ internal class FriendsInSetup(
 
 private fun Seat.taken(by: Guest) = copy(
     name = by.name, deckId = null, deckName = by.deckName, partners = by.partners, friendId = by.uid, friendDeck = by.deckId,
-    playerId = playerId.takeIf { friendId == by.uid }, colour = colour.takeIf { friendId == by.uid },
+    playerId = playerId.takeIf { friendId == by.uid }, colour = by.colour ?: colour.takeIf { friendId == by.uid },
 )
 
 /** Puts friends in free seats, adding seats if need be. The first seat is left for whoever holds the phone. */
@@ -132,6 +138,7 @@ internal fun GameSetup(
     onKeep: (List<Seat>) -> Unit,
     onStart: (List<Seat>, startingLife: Int) -> Unit,
     friends: FriendsInSetup? = null,
+    saveColour: (player: PlayerSummary, colour: Int) -> Unit = { _, _ -> },
     /** Opens the saved players and their records. */
     onPlayers: (() -> Unit)? = null,
 ) {
@@ -155,7 +162,8 @@ internal fun GameSetup(
             val seat = game?.seats?.getOrNull(i) ?: Seat("Player ${i + 1}")
             // Decks and players may have been changed or deleted since the last game.
             val deck = decks.find { it.id == seat.deckId }
-            seat.copy(deckId = deck?.id, deckName = if (seat.friendId != null) seat.deckName else deck?.name).with(players.find { it.id == seat.playerId })
+            seat.copy(deckId = deck?.id, deckName = if (seat.friendId != null) seat.deckName else deck?.name)
+                .let { s -> if (s.playerId == null) s else s.with(players.find { it.id == s.playerId }) }
         })
     }
     // Until a number of players is chosen, there are as many as there are people.
@@ -213,8 +221,9 @@ internal fun GameSetup(
                 val typed = s.copy(name = s.name.trim().ifEmpty { "Player ${i + 1}" })
                 // Typing a saved player's name is as good as picking them.
                 val saved = players.find { p -> p.name.equals(typed.name, ignoreCase = true) && used.none { it.playerId == p.id } }
-                if (s.playerId == null && used.count { it.name.trim().equals(typed.name, ignoreCase = true) } == 1) typed.with(saved) else typed
-            }
+                if (s.playerId == null && used.count { it.name.trim().equals(typed.name, ignoreCase = true) } == 1 && saved != null) typed.with(saved) else typed
+                // Settled now, so that nobody else's changes when one of them picks another.
+            }.let { all -> seatColours(all).let { colours -> all.mapIndexed { i, s -> s.copy(colour = colours[i]) } } }
             Column(Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp)) {
                 if (inProgress && restarts) Text(
                     "This replaces the game in progress.", color = MaterialTheme.colorScheme.error,
@@ -262,7 +271,15 @@ internal fun GameSetup(
             repeat(count) { i ->
                 val seat = seats[i]
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Box(Modifier.size(20.dp).background(SeatColors[colours[i]], CircleShape))
+                    // Friends who chose one themselves keep it. Nobody misses the colour of an empty seat.
+                    val chose = guests?.find { it.uid == seat.friendId }?.colour != null
+                    SeatColour(
+                        seat.name, colours[i], enabled = seat.friendId == null || !chose,
+                        taken = seats.take(count).withIndex().filter { (n, s) -> n != i && s.colour == colours[n] && !s.isFree() }.associate { (n, s) -> colours[n] to s.name },
+                    ) { c ->
+                        seats = seats.mapIndexed { n, s -> if (n == i) s.copy(colour = c) else if (s.colour == c) s.copy(colour = null) else s }
+                        players.find { it.id == seat.playerId }?.let { saveColour(it, c) }
+                    }
                     Column(Modifier.weight(1f).padding(bottom = 8.dp)) {
                         OutlinedTextField(
                             seat.name, { name -> edit(i) { it.copy(name = name.take(MAX_NAME)) } }, singleLine = true,
@@ -340,6 +357,22 @@ private fun FriendsRow(friends: FriendsInSetup, unseated: List<Guest>) {
     }
     if (unseated.isNotEmpty()) Text("There's no free seat for ${unseated.joinToString { it.name }}.", color = MaterialTheme.colorScheme.error)
     friends.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+}
+
+/** A seat's colour. Tap to change it. */
+@Composable
+private fun SeatColour(name: String, colour: Int, enabled: Boolean, taken: Map<Int, String>, onPick: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box(
+        Modifier.size(44.dp).clip(CircleShape).clickable(enabled = enabled, onClickLabel = "Change", role = Role.Button) { open = true }
+            .semantics { contentDescription = "Colour of $name, ${COLOUR_NAMES[colour]}" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.size(30.dp).background(SeatColors[colour], CircleShape).border(1.dp, Ink.copy(alpha = 0.25f), CircleShape))
+        DropdownMenu(open, onDismissRequest = { open = false }) {
+            Box(Modifier.width(272.dp).padding(horizontal = 8.dp)) { ColourPicker(colour, taken) { open = false; onPick(it) } }
+        }
+    }
 }
 
 /** Seats a saved player, or with null makes the seat a guest's. */

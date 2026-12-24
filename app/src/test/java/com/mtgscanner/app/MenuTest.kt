@@ -60,6 +60,7 @@ class MenuTest {
                         game = models[GameViewModel::class.java],
                         account = app.account,
                         valueAlert = app.valueAlert,
+                        look = app.look,
                         onCheckUpdates = { updateChecks++ },
                         hasCamera = false,
                         cameraPermissionScreen = { Text("Camera needed") },

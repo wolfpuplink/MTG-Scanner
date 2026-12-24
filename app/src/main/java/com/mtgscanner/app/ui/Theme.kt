@@ -1,5 +1,10 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
+import com.mtgscanner.app.Brightness
+import com.mtgscanner.app.Look
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -18,14 +23,16 @@ import com.mtgscanner.app.R
 
 /** The look is foil on dark ink: quiet surfaces, with the shimmer kept for foils, packs and headline values. */
 val Ink = Color(0xFF0E1518)
-val InkRaised = Color(0xFF1D3F44)
 val OnInk = Color(0xFFF2FBF9)
 
 val FoilColors = listOf(
     Color(0xFF7FE7D0), Color(0xFF8CC8FF), Color(0xFFC6A8FF), Color(0xFFFFB0D0), Color(0xFFFFD9A0),
 )
 val FoilBrush = Brush.linearGradient(FoilColors)
-val InkBrush = Brush.linearGradient(listOf(InkRaised, Color(0xFF15262B)))
+
+private val LocalInkBrush = staticCompositionLocalOf { inkBrush(Look()) }
+private fun inkBrush(look: Look) = Brush.linearGradient(listOf(Color(0xFF1D3F44).themed(look), Color(0xFF15262B).themed(look)))
+val InkBrush: Brush @Composable get() = LocalInkBrush.current
 
 private val dark = darkColorScheme(
     primary = Color(0xFF86DCC9), onPrimary = Color(0xFF00382F),
@@ -83,6 +90,15 @@ private val shapes = Shapes(
 )
 
 @Composable
-fun AppTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
-    MaterialTheme(if (darkTheme) dark else light, shapes, type, content)
+fun AppTheme(look: Look = Look(), content: @Composable () -> Unit) {
+    val darkTheme = look.isDark()
+    val scheme = remember(look, darkTheme) { (if (darkTheme) dark else light).themed(look) }
+    CompositionLocalProvider(LocalInkBrush provides remember(look) { inkBrush(look) }) { MaterialTheme(scheme, shapes, type, content) }
+}
+
+@Composable
+fun Look.isDark() = when (brightness) {
+    Brightness.PHONE -> isSystemInDarkTheme()
+    Brightness.LIGHT -> false
+    Brightness.DARK -> true
 }
