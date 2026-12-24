@@ -76,8 +76,9 @@ class FriendsTest {
             until("done") { !state.working }
         }
         /** The friends' side of a sync comes after it. Whatever is asked next waits its turn, so this does too. */
-        private fun settle() { Thread.sleep(20); val on = Share.DECKS in state.profile?.shares.orEmpty(); act { setSharing(Share.DECKS, on) } }
-        fun profile(vararg shares: Share) = act { saveProfile(name, shares.toSet()) }
+        private fun settle() { Thread.sleep(20); act { setName(this@Person.state.profile?.name ?: return@act) } }
+        fun profile() = act { setName(name) }
+        fun share(with: Person, share: Share, on: Boolean = true) = act { setSharing(uidOf(with), share, on) }
         fun sync() { val at = account.state.value.savedAt; Thread.sleep(5); account.syncNow(); until("synced") { account.state.value.savedAt != at && !account.state.value.working }; settle() }
         fun refresh(what: String, done: () -> Boolean) = until(what) { friends.refresh(); friends.updateGuests(); Thread.sleep(50); done() }
         suspend fun record(deck: String) = repo.decks.first().first { it.name == deck }.record
@@ -122,7 +123,7 @@ class FriendsTest {
         ann.act { add(bo.state.profile!!.code) }
         assertEquals("You and Bo are already friends.", ann.state.error)
 
-        ann.act { saveProfile("Annie", emptySet()) }
+        ann.act { setName("Annie") }
         bo.refresh("renamed") { bo.state.friends.single().name == "Annie" }
         bo.act { remove(bo.state.friends.single().uid) }
         ann.refresh("gone") { ann.state.friends.isEmpty() }
@@ -135,9 +136,8 @@ class FriendsTest {
         assertTrue(code, code.matches(Regex("[A-Z2-9]{8}")))
         assertFalse(code == bo.state.profile!!.code)
         assertEquals("nobody gave a name", "Player ${code.takeLast(4)}", ann.state.profile!!.name)
-        assertEquals(Share.entries.toSet(), ann.state.profile!!.shares)
         assertEquals(ann.state.profile, Person("Ann", ann.email, new = false).state.profile)
-        ann.act { saveProfile("Ann", emptySet()) }
+        ann.act { setName("Ann") }
         assertEquals("a new name doesn't change it", code to "Ann", ann.state.profile!!.let { it.code to it.name })
     }
 
@@ -148,7 +148,7 @@ class FriendsTest {
         ann.repo.setDeckFormat(elves, DeckFormat.COMMANDER)
         ann.repo.changeDeck(elves, "b", true, 1)
         ann.repo.toggleCommander(elves, "b", true)
-        ann.profile(Share.COLLECTION, Share.DECKS)
+        ann.profile()
         val bo = Person("Bo").apply { profile() }
         val uid = ann.repo.syncStore.read().synced!!.uid
         assertNull("not a friend yet", bo.friends.collectionOf(uid))
@@ -156,6 +156,9 @@ class FriendsTest {
         bo.refresh("asked") { bo.state.requests.isNotEmpty() }
         assertNull("not accepted yet", bo.friends.collectionOf(uid))
         bo.act { accept(uid) }
+        assertNull("nothing is shared until Ann says so", bo.friends.collectionOf(uid))
+        ann.refresh("friends") { ann.state.friends.single().accepted }
+        Share.entries.forEach { ann.share(bo, it) }
 
         assertEquals(setOf(SharedCard("a", false, 3), SharedCard("b", true, 1)), bo.friends.collectionOf(uid)!!.toSet())
         val deck = bo.friends.decksOf(uid)!!.single()
@@ -166,11 +169,118 @@ class FriendsTest {
         ann.repo.changeCollection("a", false, 1)
         ann.sync()
         assertEquals(4, bo.friends.collectionOf(uid)!!.first { it.id == "a" }.quantity)
-        ann.act { setSharing(Share.COLLECTION, false) }
-        assertNull("stopped sharing", bo.friends.collectionOf(uid))
+        // Each friend sees only what's meant for them.
+        val cy = Person("Cy").apply { profile() }
+        befriend(cy, ann)
+        assertNull(cy.friends.collectionOf(uid))
+        ann.refresh("cy") { ann.state.friends.size == 2 }
+        ann.share(cy, Share.COLLECTION)
+        assertEquals(setOf(Share.COLLECTION) to Share.entries.toSet(), ann.state.friends.let { f -> f.first { it.name == "Cy" }.shares to f.first { it.name == "Bo" }.shares })
+        ann.share(bo, Share.COLLECTION, false)
+        assertNull("stopped sharing with Bo", bo.friends.collectionOf(uid))
+        assertEquals(4, cy.friends.collectionOf(uid)!!.first { it.id == "a" }.quantity)
+        assertNull(cy.friends.decksOf(uid))
         assertEquals(1, bo.friends.decksOf(uid)!!.size)
         ann.act { remove(ann.uidOf(bo)) }
         assertNull("no longer friends", bo.friends.decksOf(uid))
+        befriend(ann, bo)
+        assertNull("friends again, but it's up to Ann again", bo.friends.decksOf(uid))
+        assertEquals(emptySet<Share>(), ann.state.friends.first { it.name == "Bo" }.shares)
+    }
+
+    @Test fun `friends from before carry on seeing what they did`() = runBlocking {
+        val ann = Person("Ann").apply { profile() }
+        val bo = Person("Bo").apply { profile() }
+        ann.repo.changeCollection("a", false, 3)
+        befriend(ann, bo)
+        val login = FirebaseClient(project).logIn(ann.email, "password1")
+        // As the last version left it.
+        val code = ann.state.profile!!.code
+        FirebaseClient(project).write(login, listOf(Write("profiles/${login.uid}", mapOf("name" to "Ann", "code" to code, "shares" to "collection"))))
+        ann.refresh("moved over") { ann.state.friends.single().shares == setOf(Share.COLLECTION) }
+        ann.sync()
+        assertEquals(3, bo.friends.collectionOf(login.uid)!!.single().quantity)
+        assertNull(bo.friends.decksOf(login.uid))
+        ann.share(bo, Share.COLLECTION, false)
+        ann.refresh("only once") { true }
+        ann.sync()
+        assertNull(bo.friends.collectionOf(login.uid))
+    }
+
+    @Test fun `everyone in a game sees it and can count`() = runBlocking {
+        val ann = Person("Ann").apply { profile() }
+        val bo = Person("Bo").apply { profile() }
+        befriend(ann, bo)
+        fun Person.shared() = friends.game.state.value
+        fun Person.agree() = runBlocking { friends.game.sync() }
+        fun Person.life() = shared()?.game?.players?.map { it.life }
+        fun seats(vararg guests: Guest) = seatGuests(List(6) { Seat("Player ${it + 1}") }, 2, guests.toList(), emptyList()).first.take(2)
+
+        ann.act { openTable() }
+        bo.refresh("table") { bo.state.tables.isNotEmpty() }
+        bo.act { join(bo.state.tables.single(), null) }
+        bo.agree()
+        assertEquals("waiting" to null, (if (bo.shared() != null) "waiting" else "") to bo.life())
+        ann.refresh("guest") { ann.state.hosting!!.guests.isNotEmpty() }
+        val game = LifeGame.newGame(seats(ann.state.hosting!!.guests.single()), 40, 1)
+        ann.friends.startGame(game)
+        until("bo sees it") { bo.agree(); bo.life() == listOf(40, 40) }
+        until("table gone") { bo.agree(); bo.friends.refreshTables(); Thread.sleep(50); bo.state.tables.isEmpty() }
+
+        // Both at once, without either having heard of the other.
+        ann.friends.game.change { changeLife(0, -3) }
+        bo.friends.game.change { changeLife(0, -2).changeLife(1, 5) }
+        bo.friends.game.change { changePoison(1, 1) }
+        repeat(2) { ann.agree(); bo.agree() }
+        ann.agree()
+        assertEquals(listOf(35, 45) to listOf(35, 45), ann.life() to bo.life())
+        assertEquals(1, ann.shared()!!.game!!.players[1].poison)
+
+        if (fake != null) {
+            // It arrives, but the phone never hears of it.
+            fake.loseNextAnswer = true
+            until("lost") { bo.friends.game.change { changeLife(1, -1) }; bo.agree(); !fake.loseNextAnswer }
+            val bos = bo.life()
+            repeat(3) { bo.agree(); ann.agree() }
+            assertEquals("counted once", bos to bos, ann.life() to bo.life())
+            fake.offline = true
+            bo.friends.game.change { changeLife(0, -10) }
+            bo.agree()
+            assertTrue(bo.shared()!!.offline)
+            ann.friends.game.change { changeLife(0, 1) }
+            fake.offline = false
+            repeat(2) { bo.agree(); ann.agree() }
+            bo.agree()
+            assertEquals(listOf(26, bos!![1]) to false, bo.life() to bo.shared()!!.offline)
+            assertEquals(bo.life(), ann.life())
+        }
+
+        ann.friends.game.change { reset(2) }
+        until("a new game") { bo.agree(); bo.life() == listOf(40, 40) }
+        // Not on this phone's own terms: the host starts one without friends.
+        ann.friends.startGame(LifeGame.newGame(List(2) { Seat("Player ${it + 1}") }, 20, 3))
+        until("over") { bo.agree(); bo.shared() == null }
+        assertNull(ann.shared())
+    }
+
+    @Test fun `a friend's seat is gone if the game is called off, or they leave`() = runBlocking {
+        val ann = Person("Ann").apply { profile() }
+        val bo = Person("Bo").apply { profile() }
+        befriend(ann, bo)
+        repeat(2) { time ->
+            ann.act { openTable() }
+            bo.refresh("table") { bo.state.tables.isNotEmpty() }
+            bo.act { join(bo.state.tables.single(), null) }
+            if (time == 0) {
+                ann.friends.closeTable()
+                until("called off") { runBlocking { bo.friends.game.sync() }; bo.friends.game.state.value == null }
+            } else {
+                bo.act { leave(bo.friends.game.state.value!!.host) }
+                assertNull(bo.friends.game.state.value)
+                ann.refresh("nobody") { ann.state.hosting!!.guests.isEmpty() }
+            }
+            bo.refresh("closed") { time == 1 || bo.state.tables.isEmpty() }
+        }
     }
 
     @Test fun `a friend joins a game with their own deck and gets the result`() = runBlocking {
@@ -234,17 +344,19 @@ class FriendsTest {
     }
 
     @Test fun `deleting an account leaves nothing behind`() {
-        val ann = Person("Ann").apply { profile(Share.COLLECTION) }
+        val ann = Person("Ann").apply { profile() }
         val bo = Person("Bo").apply { profile() }
         befriend(ann, bo)
         val code = ann.state.profile!!.code
+        ann.share(bo, Share.COLLECTION)
+        bo.share(ann, Share.COLLECTION)
         ann.act { openTable() }
         ann.account.deleteAccount("password1")
         until("deleted") { ann.account.state.value.email == null }
         bo.refresh("gone") { bo.state.friends.isEmpty() }
         bo.act { add(code) }
         assertTrue(bo.state.error!!.startsWith("Nobody"))
-        if (fake != null) assertTrue(fake.paths().toString(), fake.paths().none { ann.name in it || "tables" in it || "shares" in it })
+        if (fake != null) assertTrue(fake.paths().toString(), fake.paths().none { ann.name in it || "tables" in it || "games" in it || "/with/" in it })
     }
 
     @Test fun `the rules hold against someone who doesn't use the app`() = runBlocking {
@@ -290,7 +402,24 @@ class FriendsTest {
         refused("changing who's in it", b, Write(pair(a, b), mapOf("accepted" to true, "users" to listOf(b.uid, c.uid)), partly = true))
         client.write(b, listOf(Write(pair(a, b), mapOf("accepted" to true), partly = true)))
 
+        hidden("what a friend doesn't share", b, "shares/${a.uid}/kinds/decks")
+        refused("helping oneself to it", b, Write("shares/${a.uid}/with/${b.uid}", mapOf("decks" to true)))
+        client.write(a, listOf(Write("shares/${a.uid}/with/${b.uid}", mapOf("decks" to true, "collection" to false))))
         assertEquals(1, client.read(b, listOf("shares/${a.uid}/kinds/decks")).filterNotNull().size)
+        hidden("the other kind", b, "shares/${a.uid}/kinds/collection")
+        client.write(a, listOf(Write("shares/${a.uid}/with/${c.uid}", mapOf("decks" to true))))
+        hidden("shares of someone who isn't a friend", c, "shares/${a.uid}/kinds/decks")
+        hidden("what's shared with others", b, "shares/${a.uid}/with/${c.uid}")
+
+        assertNull(client.read(c, listOf("games/${a.uid}")).single())
+        refused("a game in someone's name", b, Write("games/${a.uid}", mapOf("players" to listOf(b.uid), "state" to "x")))
+        client.write(a, listOf(Write("games/${a.uid}", mapOf("players" to listOf(a.uid, b.uid), "state" to "x", "table" to "t"))))
+        assertEquals("x", client.read(b, listOf("games/${a.uid}")).single()!!.text("state"))
+        client.write(b, listOf(Write("games/${a.uid}", mapOf("state" to "y", "sent" to "1"), partly = true)))
+        refused("letting others in", b, Write("games/${a.uid}", mapOf("players" to listOf(b.uid, c.uid)), partly = true))
+        refused("ending a friend's game", b, Write("games/${a.uid}", null))
+        hidden("others' game", c, "games/${a.uid}")
+        refused("counting in others' game", c, Write("games/${a.uid}", mapOf("state" to "z"), partly = true))
         client.write(b, listOf(seat(b)))
         client.write(b, listOf(result))
         refused("changing a result", b, result)

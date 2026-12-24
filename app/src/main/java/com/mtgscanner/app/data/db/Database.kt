@@ -209,6 +209,8 @@ data class FolderSummary(
     val coverUrl: String? get() = artUrl(coverImages)
 }
 
+data class CardFinish(val cardId: String, val foil: Boolean)
+
 data class FolderQuantity(val folderId: Long, val name: String, val foil: Boolean, val quantity: Int)
 
 data class SessionSummary(
@@ -250,7 +252,7 @@ data class SetProgress(
 data class SetCard(@Embedded val card: Card, val quantity: Int)
 
 /** Just the artwork from a card's stored pictures. Scryfall image URLs differ only by the size folder. */
-private fun artUrl(images: String?) = images?.lines()?.first()?.ifEmpty { null }?.replace("/normal/", "/art_crop/")
+fun artUrl(images: String?) = images?.lines()?.first()?.ifEmpty { null }?.replace("/normal/", "/art_crop/")
 
 data class BoxSummary(
     @Embedded val box: BoosterBox,
@@ -355,6 +357,10 @@ private const val PACK_CARD_VALUE = """COALESCE(SUM(CAST(
 private const val COPIES_VALUE = """COALESCE(SUM(q.quantity * CAST(
     CASE WHEN q.foil THEN COALESCE(c.priceEurFoil, c.priceEur) ELSE COALESCE(c.priceEur, c.priceEurFoil) END
     AS REAL)), 0.0)"""
+
+/** Owned copies of `e` that decks list. */
+private const val IN_DECKS = """COALESCE((SELECT SUM(d.quantity - d.wanted) FROM deck_cards d
+    WHERE d.cardId = e.cardId AND d.foil = e.foil), 0)"""
 
 private const val PACK_SUMMARY = """SELECT p.*, b.name AS boxName, COUNT(pc.id) AS cardCount, $PACK_CARD_VALUE AS value
     FROM packs p JOIN boxes b ON b.id = p.boxId
@@ -552,13 +558,20 @@ interface MtgDao {
     )
     fun observeFolderCards(folderId: Long): Flow<List<CardWithQuantity>>
 
-    /** The collection, counting only copies that aren't in a folder. Can include zeroes. */
+    /** The copies that decks use, however many decks there are. Can include zeroes. */
     @Query(
-        """SELECT c.*, e.foil, e.quantity - COALESCE((SELECT SUM(f.quantity) FROM folder_cards f
+        """SELECT c.*, e.foil, MIN(e.quantity, $IN_DECKS) AS quantity
+           FROM collection e JOIN cards c ON c.id = e.cardId ORDER BY c.name, c.setCode, c.collectorNumber, e.foil"""
+    )
+    fun observeInDecks(): Flow<List<CardWithQuantity>>
+
+    /** The collection, counting only copies that are in neither a folder nor a deck. Can include zeroes. */
+    @Query(
+        """SELECT c.*, e.foil, e.quantity - $IN_DECKS - COALESCE((SELECT SUM(f.quantity) FROM folder_cards f
                WHERE f.cardId = e.cardId AND f.foil = e.foil), 0) AS quantity
            FROM collection e JOIN cards c ON c.id = e.cardId ORDER BY c.name, c.setCode, c.collectorNumber, e.foil"""
     )
-    fun observeOutsideFolders(): Flow<List<CardWithQuantity>>
+    fun observeUnsorted(): Flow<List<CardWithQuantity>>
 
     @Query(
         """SELECT f.id AS folderId, f.name, fc.foil, fc.quantity FROM folder_cards fc
@@ -568,6 +581,9 @@ interface MtgDao {
 
     @Query("SELECT * FROM folder_cards WHERE cardId = :cardId AND foil = :foil ORDER BY folderId DESC")
     suspend fun getFolderCards(cardId: String, foil: Boolean): List<FolderCard>
+
+    @Query("SELECT DISTINCT f.cardId, f.foil FROM folder_cards f JOIN deck_cards d ON d.cardId = f.cardId AND d.foil = f.foil")
+    suspend fun getFiledAndInDecks(): List<CardFinish>
 
     @Insert suspend fun insertFolder(folder: Folder): Long
     @Upsert suspend fun upsertFolderCard(card: FolderCard)

@@ -110,10 +110,12 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         repo.changeDeck(id, cardId, foil, quantity)
     }
 
-    // Folders
+    // Folders, which the app calls boxes
+    init { launch { repo.tidyFolders() } }
     val folders: StateFlow<List<FolderSummary>?> =
         repo.folders.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-    val outsideFolders = repo.outsideFolders
+    val unsorted: StateFlow<List<CardWithQuantity>?> = repo.unsorted.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    val inDecks: StateFlow<List<CardWithQuantity>?> = repo.inDecks.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     fun folder(id: Long) = repo.observeFolder(id)
     fun folderCards(id: Long) = repo.observeFolderCards(id)
     fun foldersForCard(cardId: String) = repo.observeFoldersForCard(cardId)

@@ -8,6 +8,9 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import com.mtgscanner.app.Guest
+import com.mtgscanner.app.OpenTable
+import androidx.compose.material3.Card
+import androidx.compose.material3.ModalBottomSheet
 import com.mtgscanner.app.data.db.PlayerSummary
 import com.mtgscanner.app.data.seatColours
 import androidx.compose.foundation.background
@@ -75,8 +78,10 @@ internal class FriendsInSetup(
     /** Those who joined, or null while nobody can. */
     val guests: List<Guest>?,
     val error: String?,
-    /** Who has a game of their own to join. */
-    val canJoin: List<String>,
+    /** Friends' games to join. */
+    val tables: List<OpenTable>,
+    val working: Boolean,
+    val onJoin: (OpenTable, deckId: Long?) -> Unit,
     val onOpen: (Boolean) -> Unit,
     val onRemove: (String) -> Unit,
     val onFriends: () -> Unit,
@@ -191,6 +196,13 @@ internal fun GameSetup(
             Modifier.padding(padding).consumeWindowInsets(padding).imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            var joining by remember { mutableStateOf<OpenTable?>(null) }
+            if (guests == null) friends?.tables.orEmpty().forEach { table -> TableCard(table, enabled = !friends!!.working) { joining = table } }
+            joining?.let { table ->
+                ModalBottomSheet(onDismissRequest = { joining = null }) {
+                    JoinContent(table, decks) { deck -> joining = null; friends?.onJoin?.invoke(table, deck) }
+                }
+            }
             Text("Players", style = MaterialTheme.typography.titleMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 (MIN_PLAYERS..MAX_PLAYERS).forEach { n -> FilterChip(count == n, onClick = { count = n }, label = { Text("$n") }) }
@@ -253,10 +265,18 @@ internal fun GameSetup(
     }
 }
 
+/** A friend's game that can be joined. */
+@Composable
+internal fun TableCard(table: OpenTable, enabled: Boolean, onJoin: () -> Unit) = Card(Modifier.fillMaxWidth()) {
+    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("${table.hostName} is setting up a game", style = MaterialTheme.typography.titleMedium)
+        Button(onClick = onJoin, enabled = enabled) { Text("Join with a deck") }
+    }
+}
+
 @Composable
 private fun FriendsRow(friends: FriendsInSetup, unseated: List<Guest>) {
     val open = friends.guests != null
-    if (friends.canJoin.isNotEmpty() && !open) TextButton(onClick = friends.onFriends) { Text("Join ${friends.canJoin.first()}'s game instead") }
     if (!friends.ready) {
         TextButton(onClick = friends.onFriends) { Text("Play with friends on their own phones") }
         return
@@ -268,8 +288,8 @@ private fun FriendsRow(friends: FriendsInSetup, unseated: List<Guest>) {
         Column(Modifier.weight(1f)) {
             Text("Let friends join", style = MaterialTheme.typography.titleMedium)
             Text(
-                if (open) "Friends can now open Friends in the side menu and choose their deck. They appear here when they do."
-                else "They choose their own deck on their own phone, and the result goes on their record.",
+                if (open) "Friends can now open the life counter on their own phone and join. They appear here when they do."
+                else "They choose their own deck, count along on their own phone, and get the result on their record.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

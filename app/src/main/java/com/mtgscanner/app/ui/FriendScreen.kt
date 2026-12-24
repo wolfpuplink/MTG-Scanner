@@ -1,5 +1,13 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Card
+import androidx.compose.material3.Switch
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
+import com.mtgscanner.app.sync.Share
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -80,6 +88,16 @@ fun FriendScreen(uid: String, friends: FriendsManager, onBack: () -> Unit, onOpe
                 FriendDeck(deck, friends, onOpenCard)
                 return@Column
             }
+            state.friends.find { it.uid == uid && it.accepted }?.let { friend ->
+                Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                        Text("What $name can see of yours", style = MaterialTheme.typography.titleSmall)
+                        SharingSwitch("My collection", Share.COLLECTION in friend.shares) { if (!state.working) friends.setSharing(uid, Share.COLLECTION, it) }
+                        SharingSwitch("My decks", Share.DECKS in friend.shares) { if (!state.working) friends.setSharing(uid, Share.DECKS, it) }
+                        state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    }
+                }
+            }
             Tabs(listOf("Collection", "Decks"), tab, onPick = { tab = it })
             if (tab == 0) Shown(collection, "collection", name) { cards ->
                 if (cards.isEmpty()) EmptyState("No cards yet", "$name's collection is empty.") else FriendCollection(cards, friends, onOpenCard)
@@ -92,9 +110,17 @@ fun FriendScreen(uid: String, friends: FriendsManager, onBack: () -> Unit, onOpe
 }
 
 @Composable
+private fun SharingSwitch(label: String, on: Boolean, onChange: (Boolean) -> Unit) = Row(
+    Modifier.fillMaxWidth().heightIn(min = 44.dp).toggleable(on, role = Role.Switch, onValueChange = onChange), verticalAlignment = Alignment.CenterVertically,
+) {
+    Text(label, Modifier.weight(1f))
+    Switch(on, onCheckedChange = null)
+}
+
+@Composable
 private fun <T> Shown(fetched: Fetched<T>, what: String, name: String, content: @Composable (T) -> Unit) = when (fetched) {
     Fetched.Waiting -> Loading()
-    Fetched.NotShared -> EmptyState("Not shared", "$name doesn't share their $what.")
+    Fetched.NotShared -> EmptyState("Not shared", "$name doesn't share their $what with you.")
     Fetched.Failed -> EmptyState("Couldn't connect", "Check your connection and open this again.")
     is Fetched.Here -> content(fetched.value)
 }

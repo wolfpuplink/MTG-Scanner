@@ -68,10 +68,10 @@ class FolderSessionTest {
         repo.changeFolder(a, "bear", false, 1)
         repo.changeFolder(b, "bear", false, 1)
         assertEquals("filing uses copies already owned", mapOf(false to 3), owned("bear"))
-        assertEquals(listOf(1), repo.outsideFolders.first().map { it.quantity })
+        assertEquals(listOf(1), repo.unsorted.first().map { it.quantity })
 
-        repo.addToFolder(a, repo.outsideFolders.first())
-        assertEquals(emptyList<Any>(), repo.outsideFolders.first())
+        repo.addToFolder(a, repo.unsorted.first())
+        assertEquals(emptyList<Any>(), repo.unsorted.first())
         repo.changeFolder(a, "bear", false, 1)
         assertEquals("one more than owned is a new copy", mapOf(false to 4), owned("bear"))
         assertEquals(listOf("Binder" to 1, "Trades" to 3), repo.folders.first().map { it.name to it.cardCount })
@@ -82,6 +82,35 @@ class FolderSessionTest {
         repo.deleteFolder(a)
         repo.deleteFolder(b)
         assertEquals("cards outlive their folder", mapOf(false to 1), owned("bear"))
+    }
+
+    @Test fun `a copy is in a box or a deck, not both`() = runBlocking {
+        val box = repo.createFolder("Box")
+        val deck = repo.createDeck("Bears")
+        suspend fun places() = listOf(repo.unsorted, repo.inDecks).map { f -> f.first().sumOf { it.quantity } } + folder(box).sumOf { it.third }
+        repo.changeCollection("bear", false, 3)
+        repo.changeFolder(box, "bear", false, 2)
+        repo.changeDeck(deck, "bear", false, 1)
+        assertEquals("the unsorted one goes first", listOf(0, 1, 2), places())
+        repo.changeDeck(deck, "bear", false, 1)
+        assertEquals("then one out of the box", listOf(0, 2, 1), places())
+        repo.changeDeck(deck, "bear", false, -1)
+        assertEquals("back to unsorted", listOf(1, 1, 1), places())
+        repo.changeFolder(box, "bear", false, 2)
+        assertEquals("one was free, one is new", listOf(0, 1, 3) to mapOf(false to 4), places() to owned("bear"))
+        repo.replaceCopy(Place.InDeck(deck), "bear", false, "bear-alt", false)
+        assertEquals("the box keeps its own", listOf(0, 1, 3), places())
+        assertEquals(listOf(Triple("bear", false, 3)), folder(box))
+
+        // As it could be before this version.
+        db.dao().upsertFolderCard(com.mtgscanner.app.data.db.FolderCard(box, "bear-alt", false, 1))
+        repo.tidyFolders()
+        assertEquals(listOf(Triple("bear", false, 3)), folder(box))
+        val scan = repo.addToSession(elf, Filing(owned = true, deckId = deck))
+        repo.moveSessionCards(listOf(scan), Filing(owned = true, folderId = box))
+        assertEquals("from a deck to a box", listOf(0, 1, 4), places())
+        repo.moveSessionCards(listOf(scan), Filing(owned = true, deckId = deck))
+        assertEquals("and back", listOf(0, 2, 3), places())
     }
 
     @Test fun `corrected cards stay in their folder`() = runBlocking {

@@ -12,7 +12,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -32,7 +31,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -46,7 +44,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -79,6 +76,8 @@ internal fun WhileShown(key: Any?, every: Long, action: () -> Unit) {
 @Composable
 fun FriendsScreen(
     account: AccountManager, decks: List<DeckSummary>, onBack: () -> Unit, onAccount: () -> Unit, onOpenFriend: (String) -> Unit,
+    /** Opens the life counter. */
+    onGame: () -> Unit,
 ) {
     val login by account.state.collectAsStateWithLifecycle()
     val friends = account.friends
@@ -95,7 +94,7 @@ fun FriendsScreen(
                     Button(onClick = onAccount, modifier = Modifier.fillMaxWidth()) { Text("Log in or create an account") }
                 }
                 state.profile == null -> state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) } ?: Text("Looking up your friends…")
-                else -> FriendsContent(state, decks, friends, onOpenFriend)
+                else -> FriendsContent(state, decks, friends, onOpenFriend, onGame)
             }
         }
     }
@@ -107,17 +106,15 @@ private fun Messages(state: FriendsState) {
     state.message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
 }
 
-@Composable
-private fun SharingSwitch(label: String, on: Boolean, onChange: (Boolean) -> Unit) = Row(
-    Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = onChange), verticalAlignment = Alignment.CenterVertically,
-) {
-    Text(label, Modifier.weight(1f))
-    Switch(on, onCheckedChange = null)
+private fun sharedWith(friend: Friend) = when {
+    friend.shares.isEmpty() -> "You share nothing yet. Tap to choose."
+    friend.shares.size == Share.entries.size -> "You share your collection and decks"
+    else -> "You share your ${friend.shares.single().path}"
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun FriendsContent(state: FriendsState, decks: List<DeckSummary>, friends: FriendsManager, onOpenFriend: (String) -> Unit) {
+private fun FriendsContent(state: FriendsState, decks: List<DeckSummary>, friends: FriendsManager, onOpenFriend: (String) -> Unit, onGame: () -> Unit) {
     val context = LocalContext.current
     val profile = state.profile!!
     var joining by remember { mutableStateOf<OpenTable?>(null) }
@@ -142,19 +139,11 @@ private fun FriendsContent(state: FriendsState, decks: List<DeckSummary>, friend
         }
     }
     state.tables.forEach { table ->
-        Card(Modifier.fillMaxWidth()) {
+        if (!table.joined) TableCard(table, enabled = !state.working) { joining = table }
+        else Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("${table.hostName} is setting up a game", style = MaterialTheme.typography.titleMedium)
-                if (table.joined) {
-                    Text(
-                        table.myDeck?.let { "You're in, with $it. When the game ends, the result is added to its record by itself." }
-                            ?: "You're in, without a deck. Choose one to keep a record of the result.",
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { joining = table }, enabled = !state.working) { Text("Change deck") }
-                        TextButton(onClick = { friends.leave(table) }, enabled = !state.working) { Text("Leave") }
-                    }
-                } else Button(onClick = { joining = table }, enabled = !state.working) { Text("Join with a deck") }
+                Text("You're in ${table.hostName}'s game" + table.myDeck?.let { ", with $it" }.orEmpty(), style = MaterialTheme.typography.titleMedium)
+                Button(onClick = onGame) { Text("Go to the game") }
             }
         }
     }
@@ -174,7 +163,7 @@ private fun FriendsContent(state: FriendsState, decks: List<DeckSummary>, friend
             Avatar(friend.name, friendColour(friend.uid), 40.dp)
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 Text(friend.name, style = MaterialTheme.typography.titleMedium)
-                Text("See collection and decks", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(sharedWith(friend), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             FriendMenu(friend.name) { removing = friend }
         }
@@ -195,13 +184,10 @@ private fun FriendsContent(state: FriendsState, decks: List<DeckSummary>, friend
         Button(onClick = { friends.add(code); code = "" }, enabled = code.isNotBlank() && !state.working) { Text("Add") }
     }
     Messages(state)
-    Text("Sharing", style = MaterialTheme.typography.titleMedium)
-    SharingSwitch("Friends can see my collection", Share.COLLECTION in profile.shares) { if (!state.working) friends.setSharing(Share.COLLECTION, it) }
-    SharingSwitch("Friends can see my decks", Share.DECKS in profile.shares) { if (!state.working) friends.setSharing(Share.DECKS, it) }
 
     joining?.let { table ->
         ModalBottomSheet(onDismissRequest = { joining = null }) {
-            JoinContent(table, decks) { deckId -> joining = null; friends.join(table, deckId) }
+            JoinContent(table, decks) { deckId -> joining = null; friends.join(table, deckId); onGame() }
         }
     }
     removing?.let { friend ->
@@ -212,7 +198,7 @@ private fun FriendsContent(state: FriendsState, decks: List<DeckSummary>, friend
     }
     if (renaming) NameDialog(
         title = "Your name", initial = profile.name, confirmLabel = "Save", fieldLabel = "Name",
-        onConfirm = { renaming = false; friends.saveProfile(it, profile.shares) }, onDismiss = { renaming = false },
+        onConfirm = { renaming = false; friends.setName(it) }, onDismiss = { renaming = false },
     )
 }
 
@@ -236,7 +222,7 @@ internal fun JoinContent(table: OpenTable, decks: List<DeckSummary>, onPick: (Lo
         item {
             Text("Which deck are you playing?", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.headlineSmall)
             Text(
-                "${table.hostName} counts the game on their phone.", Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
+                "The result goes on its record when the game ends.", Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

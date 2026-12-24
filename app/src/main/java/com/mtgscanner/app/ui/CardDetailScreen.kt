@@ -212,7 +212,7 @@ fun CardDetailScreen(
                     }
 
                     OutlinedButton(onClick = { showAddToFolder = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Add to folder…")
+                        Text("Add to box…")
                     }
                     OutlinedButton(onClick = { showAddToDeck = true }, modifier = Modifier.fillMaxWidth()) {
                         Text("Add to deck…")
@@ -287,10 +287,10 @@ fun CardDetailScreen(
     if (showAddToFolder) {
         fun done() {
             showAddToFolder = false
-            Toast.makeText(context, "Added to folder", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Added to box", Toast.LENGTH_SHORT).show()
         }
         DestinationDialog(
-            title = "Add to folder",
+            title = "Add to box",
             collection = false,
             folders = allFolders.orEmpty(),
             decks = null,

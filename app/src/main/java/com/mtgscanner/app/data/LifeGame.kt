@@ -163,6 +163,25 @@ data class LifeGame(val startingLife: Int, val players: List<Player>, val starte
     }
 }
 
+/** Adds what [local] and [online] each counted since they were both [agreed]. A new game replaces the old one. */
+fun mergeGames(agreed: LifeGame, local: LifeGame, online: LifeGame): LifeGame {
+    if (local.startedAt != agreed.startedAt) return local
+    if (online.startedAt != agreed.startedAt || online.players.size != agreed.players.size) return online
+    fun <T> pick(a: T, l: T, o: T) = if (l != a) l else o
+    fun sum(a: Int, l: Int, o: Int) = o + l - a
+    fun count(a: Int, l: Int, o: Int) = sum(a, l, o).coerceAtLeast(0)
+    fun counts(a: List<Int>, l: List<Int>, o: List<Int>) = o.mapIndexed { i, n -> count(a[i], l[i], n) }
+    return online.copy(players = online.players.mapIndexed { i, o ->
+        val a = agreed.players[i]
+        val l = local.players[i]
+        Player(
+            pick(a.seat, l.seat, o.seat), sum(a.life, l.life, o.life), count(a.poison, l.poison, o.poison),
+            count(a.experience, l.experience, o.experience), counts(a.casts, l.casts, o.casts), counts(a.damage, l.damage, o.damage),
+            pick(a.left, l.left, o.left),
+        )
+    })
+}
+
 private fun List<Int>.add(index: Int, by: Int) = mapIndexed { i, n -> if (i == index) (n + by).coerceAtLeast(0) else n }
 
 data class GameRecord(val wins: Int, val losses: Int, val draws: Int) {

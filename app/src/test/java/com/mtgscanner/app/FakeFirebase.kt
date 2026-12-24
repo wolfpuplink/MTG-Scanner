@@ -82,7 +82,9 @@ class FakeFirebase : Dispatcher() {
                 "profiles" -> p[1] == uid || reading && friendship(p[1]) != null
                 "codes" -> true
                 "friends" -> uid in p[1].split("_")
-                "shares" -> p[1] == uid || reading && friend(p[1])
+                "shares" -> p[1] == uid || (if (p[2] == "with") p[3] == uid else reading && friend(p[1]) &&
+                    data("shares/${p[1]}/with/$uid")?.optJSONObject(p[3])?.optBoolean("booleanValue") == true)
+                "games" -> p[1] == uid || data("games/${p[1]}").let { g -> if (g == null) reading else "\"$uid\"" in g.getJSONObject("players").toString() }
                 "tables" -> p[1] == uid || (if (p.size > 2) p[3] == uid && (reading || friend(p[1])) else reading && friend(p[1]))
                 "inbox" -> p[1] == uid || !reading && friend(p[1])
                 else -> false

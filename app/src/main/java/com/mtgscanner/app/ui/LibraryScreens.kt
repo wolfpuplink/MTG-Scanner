@@ -181,6 +181,7 @@ fun CollectionScreen(
     onOpenCard: (String) -> Unit,
     onOpenSet: (String) -> Unit,
     onOpenFolder: (Long) -> Unit,
+    onOpenPile: (Pile) -> Unit,
 ) {
     val context = LocalContext.current
     val collection by library.collection.collectAsStateWithLifecycle()
@@ -221,24 +222,20 @@ fun CollectionScreen(
             )
         },
         floatingActionButton = {
-            if (tab == 2) ExtendedFloatingActionButton(
+            if (tab == 0 && !showFilter && chosen.count == 0) ExtendedFloatingActionButton(
                 onClick = { creating = true },
-                icon = { Icon(Icons.Filled.Add, contentDescription = "New folder") },
-                text = { Text("New folder") },
+                icon = { Icon(Icons.Filled.Add, contentDescription = "New box") },
+                text = { Text("New box") },
             )
         },
     ) { padding ->
         Column(Modifier.padding(padding)) {
-            Tabs(listOf("Cards", "Sets", "Folders"), tab, onPick = { tab = it })
+            Tabs(listOf("Cards", "Sets"), tab, onPick = { tab = it })
             val all = collection
             when {
                 tab == 1 -> SetList(library, onOpenSet)
-                tab == 2 -> FolderList(library, onOpenFolder)
                 all == null -> Loading()
-                all.isEmpty() -> EmptyState(
-                    "Your collection is empty",
-                    "Scan some cards, then move the session here. Cards you put in a folder or deck count too.",
-                )
+                !showFilter && chosen.count == 0 -> BoxList(library, all, onOpenFolder, onOpenPile)
                 else -> {
                     if (showFilter) {
                         OutlinedTextField(
@@ -290,12 +287,12 @@ fun CollectionScreen(
 
     if (creating) {
         NameDialog(
-            title = "New folder",
+            title = "New box",
             initial = "",
             confirmLabel = "Create",
             onConfirm = { creating = false; library.createFolder(it, onOpenFolder) },
             onDismiss = { creating = false },
-            fieldLabel = "Folder name",
+            fieldLabel = "Box name",
         )
     }
     if (choosing) ModalBottomSheet(onDismissRequest = { choosing = false }) {

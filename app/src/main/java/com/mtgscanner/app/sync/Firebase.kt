@@ -47,7 +47,7 @@ class ConflictException : IOException()
 data class Head(val revisions: List<Long>, val saves: List<String>, val format: Int, val updateTime: String)
 
 /** A document's contents: texts, yes or no, lists of texts, and bytes. [path] starts below the database's root. */
-data class Document(val path: String, val fields: Map<String, Any>) {
+data class Document(val path: String, val fields: Map<String, Any>, val updateTime: String = "") {
     fun text(field: String) = fields[field] as? String ?: ""
     val name get() = path.substringAfterLast("/")
 }
@@ -60,6 +60,8 @@ class Write(
     val exists: Boolean? = null,
     /** Leaves the document's other fields as they are. */
     val partly: Boolean = false,
+    /** Only if nobody changed the document after this [Document.updateTime]. */
+    val unchangedSince: String? = null,
 )
 
 /** Talks to Firebase's login service and its Firestore database. */
@@ -202,6 +204,7 @@ class FirebaseClient(private val project: FirebaseProject) {
             else json.put("update", JSONObject().put("name", name).put("fields", JSONObject(w.fields.mapValues { value(it.value) })))
             if (w.partly) json.put("updateMask", JSONObject().put("fieldPaths", JSONArray(w.fields.orEmpty().keys)))
             if (w.exists != null) json.put("currentDocument", JSONObject().put("exists", w.exists))
+            if (w.unchangedSince != null) json.put("currentDocument", JSONObject().put("updateTime", w.unchangedSince))
             json
         }))
     }
@@ -218,6 +221,7 @@ class FirebaseClient(private val project: FirebaseProject) {
         return Document(
             document.getString("name").substringAfter("/documents/"),
             fields.keys().asSequence().mapNotNull { key -> parseValue(fields.getJSONObject(key))?.let { key to it } }.toMap(),
+            document.optString("updateTime"),
         )
     }
 
