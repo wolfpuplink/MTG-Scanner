@@ -166,7 +166,7 @@ fun HistoryScreen(library: LibraryViewModel, onOpenCard: (String) -> Unit, onOpe
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Tabs(labels: List<String>, selected: Int, onPick: (Int) -> Unit) {
+internal fun Tabs(labels: List<String>, selected: Int, onPick: (Int) -> Unit) {
     PrimaryTabRow(selected) {
         labels.forEachIndexed { i, label -> Tab(selected == i, onClick = { onPick(i) }, text = { Text(label) }) }
     }

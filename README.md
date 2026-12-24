@@ -29,9 +29,10 @@ Android app that photographs a Magic: The Gathering card, reads it on-device wit
 - **Players** — a profile for everyone you play with, with their colour. Pick them when setting up the life counter, and each player gets a record of wins, losses and draws, overall and with each deck.
 - **Deck records** — pick the decks in play and the result goes on each one's record of wins, losses and draws, with who it was against. Results can be added and removed by hand too.
 - **Suggestions** — for Commander decks: how many lands, ramp, card draw, removal and board wipes you have against common rules of thumb, and cards that suit the commander or fill the gaps, most played first. Cards you own can be added straight away.
+- **Account** — optional. Log in with an email and password and everything above is saved online and kept the same on every phone you log in on, apart from settings and a game in progress. It works offline and catches up later.
 - **Card page** — image (tap to flip double-faced cards), rules text, set, rarity, Cardmarket and USD prices with a refresh button, and your copies in the collection and each deck.
 
-Everything is stored locally on the phone (Room database); the app only goes online to look cards up on Scryfall, download Cardmarket's price guide and Scryfall's card tags, check Commander decks with Commander Spellbook, and check GitHub for app updates.
+Everything is stored locally on the phone (Room database). Without an account, the app only goes online to look cards up on Scryfall, download Cardmarket's price guide and Scryfall's card tags, check Commander decks with Commander Spellbook, and check GitHub for app updates.
 
 ## How it identifies a card
 
@@ -61,3 +62,4 @@ Requires Android 8.0 (API 26)+.
 - Combos, extra turns and mass land denial come from [Commander Spellbook](https://commanderspellbook.com). Checking a Commander deck, or working out its bracket badge, sends it the card names and quantities. EDHREC's terms don't allow automated requests, so the app links to its commander pages and orders suggestions by the EDHREC rank that Scryfall publishes. Card roles come from Scryfall's tags.
 - Name search is English-only; non-English cards still work when the set/number line is readable.
 - Scryfall's API is free and needs no key; the client sends a User-Agent and stays under their 10 requests/second guideline.
+- Accounts live in a Firebase project, named in `sync/Firebase.kt`; leave it blank and the app hides them. Each table's rows are sent as compressed records in 32 parts, and only the parts that changed. When two phones change things apart, copies of cards are added up, the newest change wins for the rest, and what was deleted stays deleted. `firestore.rules` holds the access rules, which have to be published in the Firebase console. To test against Google's emulator, start it with those rules and run the tests with `FIREBASE_EMULATOR=1`.

@@ -1,0 +1,102 @@
+package com.mtgscanner.app
+
+import com.mtgscanner.app.sync.FirebaseProject
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** As much of Firebase as the app uses, in memory. */
+class FakeFirebase : Dispatcher() {
+    private class User(val uid: String, val email: String, var password: String)
+
+    private val server = MockWebServer().also { it.dispatcher = this; it.start() }
+    private val users = ArrayList<User>()
+    private val documents = HashMap<String, JSONObject>()
+    private var clock = 0L
+    /** Carries out the next save, but breaks the connection before saying so. */
+    @Volatile var loseNextAnswer = false
+    @Volatile var saves = 0
+    /** Runs once, just before the next save. */
+    @Volatile var beforeSave: (() -> Unit)? = null
+
+    val project = server.url("").toString().trimEnd('/').let { FirebaseProject("test", "key", "$it/auth", "$it/tokens", "$it/store") }
+
+    fun documentCount() = synchronized(this) { documents.size }
+    fun setFormat(format: Int) = synchronized(this) {
+        documents.values.first { it.getJSONObject("fields").has("format") }.getJSONObject("fields").getJSONObject("format").put("stringValue", "$format")
+    }
+    fun removeUsers() = synchronized(this) { users.clear() }
+    fun close() = server.shutdown()
+
+    override fun dispatch(request: RecordedRequest): MockResponse {
+        val path = request.requestUrl!!.encodedPath
+        val body = JSONObject(request.body.readUtf8())
+        if (path.endsWith(":commit")) beforeSave?.let { beforeSave = null; it() }
+        return synchronized(this) {
+            when {
+                path.startsWith("/auth/") -> auth(path.substringAfter("accounts:"), body)
+                path == "/tokens/token" -> user(body.getString("refresh_token"))?.let {
+                    answer(JSONObject().put("id_token", it.uid).put("expires_in", "3600"))
+                } ?: error(400, "INVALID_REFRESH_TOKEN")
+                else -> {
+                    val uid = user(request.getHeader("Authorization")!!.removePrefix("Bearer "))?.uid
+                    if (uid == null) error(401, "bad token", "UNAUTHENTICATED") else store(path, uid, body)
+                }
+            }
+        }
+    }
+
+    private fun user(uid: String) = users.find { it.uid == uid }
+
+    private fun auth(action: String, body: JSONObject): MockResponse {
+        val email = body.optString("email")
+        val known = users.find { it.email == email }
+        fun login(user: User) = answer(
+            JSONObject().put("localId", user.uid).put("email", user.email).put("idToken", user.uid).put("refreshToken", user.uid).put("expiresIn", "3600")
+        )
+        return when (action) {
+            "signUp" -> if (known != null) error(400, "EMAIL_EXISTS")
+            else login(User("u${++clock}", email, body.getString("password")).also { users += it })
+            "signInWithPassword" -> if (known?.password == body.getString("password")) login(known!!) else error(400, "INVALID_LOGIN_CREDENTIALS")
+            "delete" -> { users.removeAll { it.uid == body.getString("idToken") }; answer(JSONObject()) }
+            else -> answer(JSONObject())
+        }
+    }
+
+    private fun store(path: String, uid: String, body: JSONObject): MockResponse {
+        fun allowed(name: String) = name.substringAfter("/documents/").split("/").take(2) == listOf("users", uid)
+        if (path.endsWith(":batchGet")) {
+            val names = body.getJSONArray("documents").let { a -> List(a.length(), a::getString) }
+            if (!names.all(::allowed)) return error(403, "no", "PERMISSION_DENIED")
+            return answer(JSONArray(names.map { n -> documents[n]?.let { JSONObject().put("found", it) } ?: JSONObject().put("missing", n) }))
+        }
+        val writes = body.getJSONArray("writes").let { a -> List(a.length(), a::getJSONObject) }
+        writes.forEach { write ->
+            val name = write.optJSONObject("update")?.getString("name") ?: write.getString("delete")
+            if (!allowed(name)) return error(403, "no", "PERMISSION_DENIED")
+            val condition = write.optJSONObject("currentDocument") ?: return@forEach
+            val time = documents[name]?.getString("updateTime")
+            if (condition.has("exists") && time != null) return error(409, "exists", "ALREADY_EXISTS")
+            if (condition.has("updateTime") && condition.getString("updateTime") != time) return error(400, "changed", "FAILED_PRECONDITION")
+        }
+        clock++
+        writes.forEach { write ->
+            write.optJSONObject("update")?.let { documents[it.getString("name")] = it.put("updateTime", "t$clock") }
+                ?: documents.remove(write.getString("delete"))
+        }
+        saves++
+        if (loseNextAnswer) {
+            loseNextAnswer = false
+            return MockResponse().setBody(" ".repeat(100_000)).setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY)
+        }
+        return answer(JSONObject())
+    }
+
+    private fun answer(json: Any) = MockResponse().setBody(json.toString())
+    private fun error(code: Int, message: String, status: String = "INVALID_ARGUMENT") =
+        MockResponse().setResponseCode(code).setBody(JSONObject().put("error", JSONObject().put("message", message).put("status", status)).toString())
+}

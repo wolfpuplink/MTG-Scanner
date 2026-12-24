@@ -58,6 +58,7 @@ class BoxFlowTest {
                         library = models[LibraryViewModel::class.java],
                         boxes = models[BoxesViewModel::class.java],
                         game = models[GameViewModel::class.java],
+                        account = app.account,
                         valueAlert = app.valueAlert,
                         onCheckUpdates = {},
                         hasCamera = false,

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.AllInbox
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Menu
@@ -27,13 +28,17 @@ import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mtgscanner.app.AccountManager
 import com.mtgscanner.app.BuildConfig
 import com.mtgscanner.app.R
 
@@ -49,7 +54,10 @@ internal fun MenuButton(tint: Color = LocalContentColor.current) {
 }
 
 @Composable
-internal fun SideMenu(onPlayers: () -> Unit, onBoxes: () -> Unit, onSettings: () -> Unit, onUpdates: () -> Unit) {
+internal fun SideMenu(
+    account: AccountManager, onAccount: () -> Unit, onPlayers: () -> Unit, onBoxes: () -> Unit, onSettings: () -> Unit, onUpdates: () -> Unit,
+) {
+    val login by account.state.collectAsStateWithLifecycle()
     ModalDrawerSheet(Modifier.width(300.dp)) {
         Row(
             Modifier.padding(12.dp).fillMaxWidth().background(InkBrush, MaterialTheme.shapes.medium).padding(8.dp),
@@ -62,6 +70,10 @@ internal fun SideMenu(onPlayers: () -> Unit, onBoxes: () -> Unit, onSettings: ()
             Text("ScryWolf", style = MaterialTheme.typography.headlineMedium, color = OnInk)
         }
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
+            if (account.available) Item(
+                Icons.Filled.AccountCircle, "Account", onAccount,
+                detail = if (login.choosing || login.error != null) "Needs a look" else login.email ?: "Log in to save online",
+            )
             Item(Icons.Filled.Group, "Players", onPlayers)
             Item(Icons.Filled.AllInbox, "Booster boxes", onBoxes)
             Item(Icons.Filled.Settings, "Settings", onSettings)
@@ -76,5 +88,13 @@ internal fun SideMenu(onPlayers: () -> Unit, onBoxes: () -> Unit, onSettings: ()
 }
 
 @Composable
-private fun Item(icon: ImageVector, label: String, onClick: () -> Unit) =
-    NavigationDrawerItem(icon = { Icon(icon, contentDescription = null) }, label = { Text(label) }, selected = false, onClick = onClick)
+private fun Item(icon: ImageVector, label: String, onClick: () -> Unit, detail: String? = null) = NavigationDrawerItem(
+    icon = { Icon(icon, contentDescription = null) },
+    label = {
+        Column {
+            Text(label)
+            if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    },
+    selected = false, onClick = onClick,
+)
