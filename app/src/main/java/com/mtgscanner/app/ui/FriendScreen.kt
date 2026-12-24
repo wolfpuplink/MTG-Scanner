@@ -1,5 +1,20 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.TextButton
+import com.mtgscanner.app.LibraryViewModel
+import com.mtgscanner.app.Reviews
+import com.mtgscanner.app.data.CardFilter
+import com.mtgscanner.app.data.CardTag
+import com.mtgscanner.app.sync.SharedCollection
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.selection.toggleable
@@ -67,28 +82,37 @@ private suspend fun <T : Any> fetch(get: suspend () -> T?): Fetched<T> = try {
 /** A friend's collection and decks, to look at. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun FriendScreen(uid: String, friends: FriendsManager, onBack: () -> Unit, onOpenCard: (String) -> Unit) {
+fun FriendScreen(
+    uid: String, friends: FriendsManager, library: LibraryViewModel, onBack: () -> Unit, onOpenCard: (String) -> Unit,
+    onReviews: (owner: String, deck: String) -> Unit,
+) {
     val state by friends.state.collectAsStateWithLifecycle()
     val name = state.friends.find { it.uid == uid }?.name ?: "Friend"
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var deckId by rememberSaveable { mutableStateOf<String?>(null) }
-    val collection by produceState<Fetched<List<SharedCard>>>(Fetched.Waiting, uid) { value = fetch { friends.collectionOf(uid) } }
+    val collection by produceState<Fetched<SharedCollection>>(Fetched.Waiting, uid) { value = fetch { friends.collectionOf(uid) } }
     val decks by produceState<Fetched<List<SharedDeck>>>(Fetched.Waiting, uid) { value = fetch { friends.decksOf(uid) } }
     val deck = (decks as? Fetched.Here)?.value?.find { it.id == deckId }
     BackHandler(deck != null) { deckId = null }
+    // The part of the collection that's open, such as a box.
+    var place by rememberSaveable { mutableStateOf<String?>(null) }
+    val opened = (collection as? Fetched.Here)?.value?.places()?.find { it.first == place }
+    BackHandler(opened != null) { place = null }
+    val reviews by produceState<Reviews?>(null, uid) { value = try { friends.reviews.of(uid) } catch (e: IOException) { null } }
 
     Scaffold(topBar = {
         TopAppBar(
-            title = { Text(deck?.name ?: name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            navigationIcon = { BackButton { if (deck != null) deckId = null else onBack() } },
+            title = { Text(deck?.name ?: opened?.second ?: name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            navigationIcon = { BackButton { if (deck != null) deckId = null else if (opened != null) place = null else onBack() } },
         )
     }) { padding ->
         Column(Modifier.padding(padding)) {
             if (deck != null) {
+                ReviewsLine(reviews?.of(deck.id)?.summary?.let { "$it · Rate or comment" } ?: "Rate or comment") { onReviews(uid, deck.id) }
                 FriendDeck(deck, friends, onOpenCard)
                 return@Column
             }
-            state.friends.find { it.uid == uid && it.accepted }?.let { friend ->
+            if (opened == null) state.friends.find { it.uid == uid && it.accepted }?.let { friend ->
                 Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                         Text("What $name can see of yours", style = MaterialTheme.typography.titleSmall)
@@ -98,12 +122,13 @@ fun FriendScreen(uid: String, friends: FriendsManager, onBack: () -> Unit, onOpe
                     }
                 }
             }
-            Tabs(listOf("Collection", "Decks"), tab, onPick = { tab = it })
-            if (tab == 0) Shown(collection, "collection", name) { cards ->
-                if (cards.isEmpty()) EmptyState("No cards yet", "$name's collection is empty.") else FriendCollection(cards, friends, onOpenCard)
+            if (opened == null) Tabs(listOf("Collection", "Decks"), tab, onPick = { tab = it })
+            if (tab == 0) Shown(collection, "collection", name) { shared ->
+                if (shared.cards.isEmpty()) EmptyState("No cards yet", "$name's collection is empty.")
+                else FriendCollection(shared, opened?.first, friends, library, onOpenPlace = { place = it }, onOpenCard)
             } else Shown(decks, "decks", name) { list ->
                 if (list.isEmpty()) EmptyState("No decks yet", "$name hasn't made any decks.")
-                else LazyColumn { items(list, key = { it.id }) { DeckLine(it) { deckId = it.id } } }
+                else LazyColumn { items(list, key = { it.id }) { DeckLine(it, reviews?.of(it.id)?.summary) { deckId = it.id } } }
             }
         }
     }
@@ -126,13 +151,14 @@ private fun <T> Shown(fetched: Fetched<T>, what: String, name: String, content: 
 }
 
 @Composable
-private fun DeckLine(deck: SharedDeck, onClick: () -> Unit) {
+private fun DeckLine(deck: SharedDeck, reviews: String?, onClick: () -> Unit) {
     Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp)) {
         Text(deck.name, style = MaterialTheme.typography.titleMedium)
         Text(
             listOfNotNull(DeckFormat.of(deck.format)?.label, cardCount(deck.cards.sumOf { it.quantity })).joinToString(" · "),
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        reviews?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary) }
     }
 }
 
@@ -153,26 +179,62 @@ private fun details(cards: List<SharedCard>, friends: FriendsManager): Pair<Map<
     return found ?: (emptyMap<String, Card>() to "Getting card details…")
 }
 
+private const val ALL = "all"
+
+/** A key, a title and the cards of each part of a collection. Only the whole of it if it's from an older version. */
+private fun SharedCollection.places(): List<Triple<String, String, List<SharedCard>>> =
+    listOf(Triple(ALL, Pile.ALL.title, cards)) + if (boxes == null) emptyList() else listOf(
+        Triple("unsorted", Pile.UNSORTED.title, unsorted), Triple("decks", Pile.DECKS.title, inDecks.orEmpty()),
+    ) + boxes.mapIndexed { i, box -> Triple("box $i", box.name, box.cards) }
+
+/** The friend's boxes, or the cards in one of them. Searching or filtering looks through everything that's open. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun FriendCollection(cards: List<SharedCard>, friends: FriendsManager, onOpenCard: (String) -> Unit) {
-    val (known, note) = details(cards, friends)
-    var filter by rememberSaveable { mutableStateOf("") }
-    val all = remember(cards, known) {
-        cards.mapNotNull { c -> known[c.id]?.let { CardWithQuantity(it, c.foil, c.quantity) } }.sortedBy { it.card.name }
-    }
-    val shown = remember(all, filter) { all.filter { it.card.matchesText(filter) } }
-    ValuePanel(totalEur(shown), "${cardCount(if (filter.isBlank()) cards.sumOf { it.quantity } else totalCount(shown))} · ${shown.distinctBy { it.card.id }.size} different")
-    note?.let { SummaryLine(it) }
-    OutlinedTextField(
-        filter, { filter = it }, singleLine = true, placeholder = { Text("Name or type, such as Elf") },
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-    )
-    LazyColumn(state = rememberLazyListState()) {
-        items(shown, key = { "${it.card.id} ${it.foil}" }) {
-            CardRow(it.card, it.card.setLine(), onClick = { onOpenCard(it.card.id) }, price = it.card.eurValue(it.foil), foil = it.foil) {
-                Text("×${it.quantity}", style = MaterialTheme.typography.titleMedium)
-            }
+private fun FriendCollection(
+    shared: SharedCollection, place: String?, friends: FriendsManager, library: LibraryViewModel,
+    onOpenPlace: (String) -> Unit, onOpenCard: (String) -> Unit,
+) {
+    val (known, note) = details(shared.cards, friends)
+    var text by rememberSaveable { mutableStateOf("") }
+    var filter by remember { mutableStateOf(CardFilter()) }
+    var filtering by remember { mutableStateOf(false) }
+    val tags by produceState(emptyMap<String, List<CardTag>>(), known) { value = friends.tagsOf(known.values) }
+    val tagStatus by library.tagStatus.collectAsStateWithLifecycle()
+    val places = remember(shared, known) {
+        shared.places().map { (key, title, cards) ->
+            Triple(key, title, cards.mapNotNull { c -> known[c.id]?.let { CardWithQuantity(it, c.foil, c.quantity) } }.sortedBy { it.card.name })
         }
+    }
+    val open = places.find { it.first == place } ?: places.first()
+    val narrowed = text.isNotBlank() || filter.count > 0
+    val shown = remember(open, text, filter, tags) {
+        open.third.filter { it.card.matchesText(text) && filter.matches(it, tags[it.card.id].orEmpty()) }
+    }
+    ValuePanel(totalEur(shown), "${cardCount(totalCount(shown))} · ${shown.distinctBy { it.card.id }.size} different")
+    note?.let { SummaryLine(it) }
+    Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        OutlinedTextField(
+            text, { text = it }, singleLine = true, placeholder = { Text("Name or type, such as Elf") }, modifier = Modifier.weight(1f),
+        )
+        IconButton(onClick = { filtering = true }) {
+            BadgedBox(badge = { if (filter.count > 0) Badge { Text("${filter.count}") } }) { Icon(Icons.Filled.FilterList, contentDescription = "Filter") }
+        }
+    }
+    if (place == null && places.size > 1 && !narrowed) LazyColumn(
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item { TextButton(onClick = { onOpenPlace(ALL) }) { Text("See all cards in one list") } }
+        items(places.drop(1), key = { it.first }) { (key, title, cards) -> CardsTile(title, cards) { onOpenPlace(key) } }
+    } else LazyColumn(state = rememberLazyListState()) {
+        items(shown, key = { "${it.card.id} ${it.foil}" }) {
+            CardRow(
+                it.card, it.card.setLine(), onClick = { onOpenCard(it.card.id) }, price = it.card.eurValue(it.foil), foil = it.foil,
+                tags = tags[it.card.id].orEmpty(),
+            ) { Text("×${it.quantity}", style = MaterialTheme.typography.titleMedium) }
+        }
+    }
+    if (filtering) ModalBottomSheet(onDismissRequest = { filtering = false }) {
+        FilterContent(filter, totalCount(shown), tagStatus, onChange = { filter = it }, onDownloadTags = library::updateTags)
     }
 }
 

@@ -15,7 +15,7 @@ import com.mtgscanner.app.sync.Kind
 import com.mtgscanner.app.sync.Login
 import com.mtgscanner.app.sync.NotAllowedException
 import com.mtgscanner.app.sync.Share
-import com.mtgscanner.app.sync.SharedCard
+import com.mtgscanner.app.sync.SharedCollection
 import com.mtgscanner.app.sync.SharedDeck
 import com.mtgscanner.app.sync.Write
 import com.mtgscanner.app.sync.newId
@@ -88,6 +88,7 @@ class FriendsManager(
     private var deleted: String? = null
 
     val game = SharedGame(firebase, prefs, scope, login)
+    val reviews = DeckReviews(firebase, login)
 
     // ---------- Friends ----------
 
@@ -168,9 +169,11 @@ class FriendsManager(
 
     /** Ends a friendship, or turns down or takes back a request. */
     fun remove(uid: String) = act {
+        val written = reviews.paths(it, uid, author = it.uid) + reviews.paths(it, it.uid, author = uid)
         firebase.write(
             it,
-            listOf(Write(pair(it.uid, uid), null), Write("shares/${it.uid}/with/$uid", null), Write("shares/$uid/with/${it.uid}", null), Write("tables/$uid/seats/${it.uid}", null), Write("tables/${it.uid}/seats/$uid", null)),
+            listOf(Write(pair(it.uid, uid), null), Write("shares/${it.uid}/with/$uid", null), Write("shares/$uid/with/${it.uid}", null), Write("tables/$uid/seats/${it.uid}", null), Write("tables/${it.uid}/seats/$uid", null)) +
+                written.map { path -> Write(path, null) },
         )
         load(it)
         publish(it)
@@ -272,9 +275,10 @@ class FriendsManager(
         }
     }
 
-    suspend fun collectionOf(uid: String): List<SharedCard>? = shared(uid, Share.COLLECTION)?.let(SharedCard::list)
+    suspend fun collectionOf(uid: String): SharedCollection? = shared(uid, Share.COLLECTION)?.let(SharedCollection::read)
     suspend fun decksOf(uid: String): List<SharedDeck>? = shared(uid, Share.DECKS)?.let(SharedDeck::list)
     fun cardDetails(ids: Collection<String>): Flow<Map<String, Card>> = repo.cardDetails(ids)
+    suspend fun tagsOf(cards: Collection<Card>) = repo.tagsOf(cards)
 
     // ---------- Joining a friend's game ----------
 
@@ -413,12 +417,12 @@ class FriendsManager(
             val me = login.uid
             val code = firebase.read(login, listOf("profiles/$me")).single()?.text("code")
             val pairs = firebase.find(login, "friends", member = me)
-            val others = pairs.flatMap { (it.fields["users"] as? List<*>).orEmpty() }.filter { it != me }
+            val others = pairs.flatMap { (it.fields["users"] as? List<*>).orEmpty().filterIsInstance<String>() }.filter { it != me }
             val paths = pairs.map { it.path } + others.map { "tables/$it/seats/$me" } + listOfNotNull(code?.let { "codes/$it" }) +
                 (firebase.find(login, "inbox/$me/results") + firebase.find(login, "tables/$me/seats")).map { it.path } +
                 Share.entries.map { "shares/$me/kinds/${it.path}" } +
                 (others + firebase.find(login, "shares/$me/with").map { it.name }).distinct().map { "shares/$me/with/$it" } +
-                others.map { "shares/$it/with/$me" } + "games/$me" + "tables/$me" + "profiles/$me"
+                others.map { "shares/$it/with/$me" } + others.flatMap { reviews.paths(login, it, author = me) } + reviews.paths(login, me) + "games/$me" + "tables/$me" + "profiles/$me"
             paths.chunked(400).forEach { some -> firebase.write(login, some.map { Write(it, null) }) }
         } catch (e: NotAllowedException) {
             // Without the rules for friends, nothing of the kind has been saved.

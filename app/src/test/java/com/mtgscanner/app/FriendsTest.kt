@@ -21,6 +21,7 @@ import com.mtgscanner.app.sync.Login
 import com.mtgscanner.app.sync.NotAllowedException
 import com.mtgscanner.app.sync.Share
 import com.mtgscanner.app.sync.SharedCard
+import com.mtgscanner.app.sync.SharedCollection
 import com.mtgscanner.app.sync.Write
 import com.mtgscanner.app.ui.friendsFirst
 import com.mtgscanner.app.ui.seatGuests
@@ -161,7 +162,7 @@ class FriendsTest {
         ann.refresh("friends") { ann.state.friends.single().accepted }
         Share.entries.forEach { ann.share(bo, it) }
 
-        assertEquals(setOf(SharedCard("a", false, 3), SharedCard("b", true, 1)), bo.friends.collectionOf(uid)!!.toSet())
+        assertEquals(setOf(SharedCard("a", false, 3), SharedCard("b", true, 1)), bo.friends.collectionOf(uid)!!.cards.toSet())
         val deck = bo.friends.decksOf(uid)!!.single()
         assertEquals(listOf("Elves", "commander", listOf(SharedCard("b", true, 1, commander = true))), listOf(deck.name, deck.format, deck.cards))
         assertEquals("Card a", bo.friends.cardDetails(listOf("a")).first().getValue("a").name)
@@ -169,7 +170,7 @@ class FriendsTest {
 
         ann.repo.changeCollection("a", false, 1)
         ann.sync()
-        assertEquals(4, bo.friends.collectionOf(uid)!!.first { it.id == "a" }.quantity)
+        assertEquals(4, bo.friends.collectionOf(uid)!!.cards.first { it.id == "a" }.quantity)
         // Each friend sees only what's meant for them.
         val cy = Person("Cy").apply { profile() }
         befriend(cy, ann)
@@ -179,7 +180,7 @@ class FriendsTest {
         assertEquals(setOf(Share.COLLECTION) to Share.entries.toSet(), ann.state.friends.let { f -> f.first { it.name == "Cy" }.shares to f.first { it.name == "Bo" }.shares })
         ann.share(bo, Share.COLLECTION, false)
         assertNull("stopped sharing with Bo", bo.friends.collectionOf(uid))
-        assertEquals(4, cy.friends.collectionOf(uid)!!.first { it.id == "a" }.quantity)
+        assertEquals(4, cy.friends.collectionOf(uid)!!.cards.first { it.id == "a" }.quantity)
         assertNull(cy.friends.decksOf(uid))
         assertEquals(1, bo.friends.decksOf(uid)!!.size)
         ann.act { remove(ann.uidOf(bo)) }
@@ -187,6 +188,61 @@ class FriendsTest {
         befriend(ann, bo)
         assertNull("friends again, but it's up to Ann again", bo.friends.decksOf(uid))
         assertEquals(emptySet<Share>(), ann.state.friends.first { it.name == "Bo" }.shares)
+    }
+
+    @Test fun `friends see the boxes too`() = runBlocking {
+        val ann = Person("Ann").apply { profile() }
+        val bo = Person("Bo").apply { profile() }
+        befriend(ann, bo)
+        ann.repo.changeCollection("a", false, 5)
+        ann.repo.changeFolder(ann.repo.createFolder("Trades"), "a", false, 2)
+        ann.repo.createFolder("Empty")
+        ann.repo.changeDeck(ann.repo.createDeck("Elves"), "a", false, 1)
+        ann.sync()
+        ann.share(bo, Share.COLLECTION)
+        val shared = bo.friends.collectionOf(bo.uidOf(ann))!!
+        assertEquals(listOf(SharedCard("a", false, 5)), shared.cards)
+        assertEquals(listOf(SharedCard("a", false, 1)) to listOf(SharedCard("a", false, 2)), shared.inDecks to shared.unsorted)
+        assertEquals(mapOf("Trades" to 2, "Empty" to 0), shared.boxes!!.associate { b -> b.name to b.cards.sumOf { it.quantity } })
+        // What the last version sent.
+        val old = SharedCollection.read("""["a","0","5"]""")
+        assertEquals(listOf(SharedCard("a", false, 5)) to null, old.cards to old.boxes)
+        assertEquals(emptyList<SharedCard>(), SharedCollection.read("[]").cards)
+    }
+
+    @Test fun `friends rate decks and comment on them`() = runBlocking {
+        val ann = Person("Ann").apply { profile() }
+        val bo = Person("Bo").apply { profile() }
+        val cy = Person("Cy").apply { profile() }
+        befriend(ann, bo)
+        befriend(cy, ann)
+        ann.refresh("both") { ann.state.friends.count { it.accepted } == 2 }
+        val uid = bo.uidOf(ann)
+        assertNull("not shared", bo.friends.reviews.of(uid))
+        ann.share(bo, Share.DECKS)
+        ann.share(cy, Share.DECKS)
+
+        bo.friends.reviews.rate(uid, "d1", 3)
+        bo.friends.reviews.rate(uid, "d1", 5)
+        cy.friends.reviews.rate(uid, "d1", 4)
+        bo.friends.reviews.comment(uid, "d1", " Nice elves ")
+        ann.friends.reviews.comment(uid, "d1", "Thanks")
+        cy.friends.reviews.comment(uid, "d2", "Slow")
+        val seen = cy.friends.reviews.of(uid)!!
+        assertEquals("★ 4.5 (2) · 2 comments", seen.of("d1").summary)
+        assertEquals("1 comment" to null, seen.of("d2").summary to seen.of("d3").summary)
+        assertEquals(setOf("Bo" to "Nice elves", "Ann" to "Thanks"), seen.of("d1").comments.map { it.name to it.text }.toSet())
+
+        cy.friends.reviews.rate(uid, "d1", null)
+        // The owner may delete anything, and others their own.
+        ann.friends.reviews.delete(uid, seen.of("d2").comments.single())
+        assertEquals("★ 5.0 (1) · 2 comments", ann.friends.reviews.of(uid)!!.of("d1").summary)
+        assertNull(ann.friends.reviews.of(uid)!!.of("d2").summary)
+
+        ann.share(bo, Share.DECKS, false)
+        assertNull("no longer shared", bo.friends.reviews.of(uid))
+        bo.act { remove(uid) }
+        assertEquals("gone along with the friendship", listOf("Thanks"), ann.friends.reviews.of(uid)!!.let { r -> r.ratings.map { it.name } + r.comments.map { it.text } })
     }
 
     @Test fun `friends from before carry on seeing what they did`() = runBlocking {
@@ -200,7 +256,7 @@ class FriendsTest {
         FirebaseClient(project).write(login, listOf(Write("profiles/${login.uid}", mapOf("name" to "Ann", "code" to code, "shares" to "collection"))))
         ann.refresh("moved over") { ann.state.friends.single().shares == setOf(Share.COLLECTION) }
         ann.sync()
-        assertEquals(3, bo.friends.collectionOf(login.uid)!!.single().quantity)
+        assertEquals(3, bo.friends.collectionOf(login.uid)!!.cards.single().quantity)
         assertNull(bo.friends.decksOf(login.uid))
         ann.share(bo, Share.COLLECTION, false)
         ann.refresh("only once") { true }
@@ -351,13 +407,19 @@ class FriendsTest {
         val code = ann.state.profile!!.code
         ann.share(bo, Share.COLLECTION)
         bo.share(ann, Share.COLLECTION)
+        ann.share(bo, Share.DECKS)
+        bo.share(ann, Share.DECKS)
+        runBlocking {
+            bo.friends.reviews.rate(bo.uidOf(ann), "d", 2)
+            ann.friends.reviews.comment(ann.uidOf(bo), "d", "Bye")
+        }
         ann.act { openTable() }
         ann.account.deleteAccount("password1")
         until("deleted") { ann.account.state.value.email == null }
         bo.refresh("gone") { bo.state.friends.isEmpty() }
         bo.act { add(code) }
         assertTrue(bo.state.error!!.startsWith("Nobody"))
-        if (fake != null) assertTrue(fake.paths().toString(), fake.paths().none { ann.name in it || "tables" in it || "games" in it || "/with/" in it })
+        if (fake != null) assertTrue(fake.paths().toString(), fake.paths().none { ann.name in it || "tables" in it || "games" in it || "reviews" in it || "/with/" in it })
     }
 
     @Test fun `the rules hold against someone who doesn't use the app`() = runBlocking {
@@ -412,6 +474,25 @@ class FriendsTest {
         hidden("shares of someone who isn't a friend", c, "shares/${a.uid}/kinds/decks")
         hidden("what's shared with others", b, "shares/${a.uid}/with/${c.uid}")
 
+        client.write(b, listOf(Write("profiles/${b.uid}", mapOf("name" to "Bo"))))
+        fun rating(by: Login, stars: String = "4", name: String = "Bo", id: String = "d_${by.uid}") =
+            Write("reviews/${a.uid}/ratings/$id", mapOf("users" to listOf(by.uid), "name" to name, "deck" to "d", "stars" to stars))
+        fun comment(by: Login, text: String = "Hi", id: String = "c1", name: String = "Bo") =
+            Write("reviews/${a.uid}/comments/$id", mapOf("users" to listOf(by.uid), "name" to name, "deck" to "d", "text" to text, "at" to "1"))
+        client.write(b, listOf(rating(b), comment(b)))
+        refused("a sixth star", b, rating(b, "6"))
+        refused("a second rating", b, rating(b, id = "x"))
+        refused("a rating under another name", b, rating(b, name = "Ann"))
+        refused("a rating for someone else", b, rating(c))
+        refused("rating one's own deck", a, rating(a, name = "n0"))
+        refused("an endless comment", b, comment(b, "x".repeat(501), "c2"))
+        refused("a comment under another name", b, comment(b, id = "c2", name = "n0"))
+        refused("rewriting a comment", b, comment(b, "Changed"))
+        refused("a stranger's comment", c, comment(c, id = "c2", name = "n2"))
+        client.write(a, listOf(comment(a, "Mine", "c3", "n0")))
+        refused("deleting the owner's comment", b, Write("reviews/${a.uid}/comments/c3", null))
+        try { client.find(c, "reviews/${a.uid}/comments"); throw AssertionError("Strangers can read comments") } catch (e: NotAllowedException) { }
+        assertEquals(2, client.find(b, "reviews/${a.uid}/comments").size)
         assertNull(client.read(c, listOf("games/${a.uid}")).single())
         refused("a game in someone's name", b, Write("games/${a.uid}", mapOf("players" to listOf(b.uid), "state" to "x")))
         client.write(a, listOf(Write("games/${a.uid}", mapOf("players" to listOf(a.uid, b.uid), "state" to "x", "table" to "t"))))

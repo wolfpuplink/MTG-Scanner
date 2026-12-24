@@ -182,6 +182,7 @@ fun CollectionScreen(
     onOpenSet: (String) -> Unit,
     onOpenFolder: (Long) -> Unit,
     onOpenPile: (Pile) -> Unit,
+    onImport: () -> Unit,
 ) {
     val context = LocalContext.current
     val collection by library.collection.collectAsStateWithLifecycle()
@@ -204,6 +205,7 @@ fun CollectionScreen(
                 title = { Text("Collection") },
                 navigationIcon = { MenuButton() },
                 actions = {
+                    if (tab == 0) TextButton(onClick = onImport) { Text("Import") }
                     val cards = collection
                     if (tab == 0 && !cards.isNullOrEmpty()) {
                         IconButton(onClick = { showFilter = !showFilter; if (!showFilter) filter = "" }) {
@@ -380,6 +382,8 @@ fun DeckDetailScreen(
     onCheck: () -> Unit,
     onIdeas: () -> Unit,
     onPlay: () -> Unit,
+    /** What friends think of it. */
+    reviews: @Composable () -> Unit = {},
 ) {
     val context = LocalContext.current
     val deckFlow = remember(deckId) { library.deck(deckId) }
@@ -430,6 +434,7 @@ fun DeckDetailScreen(
             val columns by library.deckColumns.collectAsStateWithLifecycle()
             val grouping by library.deckGrouping.collectAsStateWithLifecycle()
             val header = @Composable {
+                reviews()
                 DeckHeader(
                     list.orEmpty(), format, deck?.bracket, deck?.tags.orEmpty(), columns, grouping,
                     onFormat = { library.setDeckFormat(deckId, it) },

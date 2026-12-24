@@ -1,5 +1,6 @@
 package com.mtgscanner.app
 
+import com.mtgscanner.app.ui.ReviewsScreen
 import androidx.compose.ui.test.hasContentDescription
 import com.mtgscanner.app.ui.GameScreen
 import androidx.activity.ComponentActivity
@@ -86,6 +87,7 @@ class FriendsScreenTest {
         val (boRepo, bo) = phone("Bo")
         runBlocking {
             annRepo.changeCollection("c0", false, 3)
+            annRepo.changeFolder(annRepo.createFolder("Trades"), "c0", false, 2)
             val deck = boRepo.createDeck("Burn")
             boRepo.changeDeck(deck, "c1", false, 4)
         }
@@ -96,6 +98,8 @@ class FriendsScreenTest {
 
         var shown by mutableStateOf("ann")
         var opened by mutableStateOf("")
+        var review = "" to ""
+        val library = LibraryViewModel(compose.activity.application)
         var started: List<Seat>? = null
         // Someone else was in seat 2 last time, and there were four.
         val last = LifeGame.newGame(listOf("Player 1", "Zed", "Player 3", "Yan").map { Seat(it) }, 40, 1)
@@ -107,9 +111,10 @@ class FriendsScreenTest {
                     when (shown) {
                         "ann" -> FriendsScreen(ann, emptyList(), {}, {}, { opened = it; shown = "friend" }, {})
                         "bo" -> FriendsScreen(bo, boDecks, {}, {}, { opened = it; shown = "friend of bo" }, { shown = "bo plays" })
-                        "bo plays" -> GameScreen(GameViewModel(compose.activity.application), LibraryViewModel(compose.activity.application), bo, null, {}, {})
-                        "friend" -> FriendScreen(opened, ann.friends, {}, {})
-                        "friend of bo" -> FriendScreen(opened, bo.friends, {}, {})
+                        "bo plays" -> GameScreen(GameViewModel(compose.activity.application), library, bo, null, {}, {})
+                        "friend" -> FriendScreen(opened, ann.friends, library, {}, {}, { o, d -> review = o to d; shown = "review" })
+                        "review" -> ReviewsScreen(review.first, review.second, ann.uid, ann.friends.reviews) { shown = "friend" }
+                        "friend of bo" -> FriendScreen(opened, bo.friends, library, {}, {}, { _, _ -> })
                         "life" -> GameSetup(
                             last, emptyList(), emptyList(), null, { false }, { _, _ -> 0 }, null, {}, { seats, _ -> started = seats },
                             FriendsInSetup(
@@ -144,9 +149,16 @@ class FriendsScreenTest {
         shown = "bo"
         wait("You share your decks")
         compose.onNodeWithText("Ann").performClick()
-        wait("Llanowar Elves")
-        compose.onNodeWithText("×3").assertExists()
+        wait("Trades")
         compose.onNodeWithText("€7.50").assertExists()
+        compose.onNodeWithText("Trades").performClick()
+        wait("Llanowar Elves")
+        compose.onNodeWithText("×2").assertExists()
+        compose.onNodeWithContentDescription("Back").performClick()
+        wait("See all cards in one list")
+        compose.onNode(hasSetTextAction()).performTextInput("bolt")
+        wait("0 cards")
+        compose.onNodeWithText("Trades").assertDoesNotExist()
         compose.onNodeWithText("Decks").performClick()
         wait("hasn't made any decks")
 
@@ -159,6 +171,15 @@ class FriendsScreenTest {
         compose.onNodeWithText("Burn").performClick()
         wait("Lightning Bolt")
         compose.onNodeWithText("×4").assertExists()
+        compose.onNodeWithText("Rate or comment").performClick()
+        wait("No ratings yet")
+        compose.waitUntilAtLeastOneExists(hasContentDescription("4 stars") and isEnabled(), 10_000)
+        compose.onNodeWithContentDescription("4 stars").performClick()
+        wait("4.0 out of 5 from 1 friend")
+        compose.onNode(hasSetTextAction()).performTextInput("Hot stuff")
+        compose.waitUntilAtLeastOneExists(hasContentDescription("Send comment") and isEnabled(), 10_000)
+        compose.onNodeWithContentDescription("Send comment").performClick()
+        wait("Hot stuff")
 
         shown = "life"
         wait("Let friends join")

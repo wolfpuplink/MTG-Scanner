@@ -12,6 +12,7 @@ data class DeckLine(
     val number: String? = null,
     val foil: Boolean = false,
     val commander: Boolean = false,
+    val scryfallId: String? = null,
 )
 
 data class DeckText(
@@ -33,8 +34,11 @@ private val CATEGORY = Regex("""\s*\[([^\]]*)]""")
 private val NOTES = Regex("""\s+\^.*$|\s+#.*$|\s*<[^>]*>""")
 private val FINISH = Regex("""\s+\*([A-Za-z]+)\*""")
 
-/** Reads the text that Moxfield, Archidekt, MTG Arena, Magic Online and this app export. */
-fun parseDeckText(text: String): DeckText {
+/**
+ * Reads the text that Moxfield, Archidekt, MTG Arena, Magic Online and this app export.
+ * With [everything] the sideboard and such are included.
+ */
+fun parseDeckText(text: String, everything: Boolean = false): DeckText {
     val lines = mutableListOf<DeckLine>()
     var leftOut = 0
     var section = "deck"
@@ -64,7 +68,7 @@ fun parseDeckText(text: String): DeckText {
         val side = section == "left out" || counted?.groupValues?.get(1).orEmpty().isNotEmpty() || LEFT_OUT.any { it in category }
         when {
             quantity == 0 || name.isEmpty() -> Unit
-            side -> leftOut += quantity
+            side && !everything -> leftOut += quantity
             else -> lines += DeckLine(
                 quantity, name, printing?.groupValues?.get(1), printing?.groupValues?.get(2)?.ifEmpty { null }, foil,
                 commander = section == "commander" || "commander" in category,
