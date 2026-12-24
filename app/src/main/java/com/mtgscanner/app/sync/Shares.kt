@@ -12,10 +12,22 @@ import java.util.zip.GZIPOutputStream
 /** What friends can be shown. */
 enum class Share(val path: String) {
     COLLECTION("collection") {
-        // Three entries a card: its id, whether it's foil, and how many.
-        override fun content(records: Records) = JSONArray().also { list ->
-            records.of(Kind.COLLECTION).forEach { row -> row.forEach { list.put(it.toString()) } }
-        }.toString()
+        // Three entries a card: its id, whether it's foil, and how many. The last entry says where they are, and
+        // apps from before that leave it be, as it's no whole card.
+        override fun content(records: Records): String {
+            fun list(rows: List<List<Any?>>) = JSONArray().also { list -> rows.forEach { row -> row.forEach { list.put(it.toString()) } } }
+            val cards = records.of(Kind.COLLECTION)
+            val used = HashMap<List<Any?>, Long>()
+            records.of(Kind.DECK_CARD).forEach { used.merge(it.subList(1, 3), (it[3] as Number).toLong() - (it[4] as Number).toLong(), Long::plus) }
+            val inDecks = cards.mapNotNull { (id, foil, quantity) ->
+                minOf(used[listOf(id, foil)] ?: 0, (quantity as Number).toLong()).takeIf { it > 0 }?.let { listOf(id, foil, it) }
+            }
+            val filed = records.of(Kind.FOLDER_CARD).groupBy({ it[0] }, { it.drop(1) })
+            val boxes = records.filterKeys { Kind.of(it) == Kind.FOLDER }.toSortedMap().map { (key, record) ->
+                JSONObject().put("name", Kind.FOLDER.row(key, record.value)[0]).put("cards", list(filed[key.substringAfter('|')].orEmpty()))
+            }
+            return list(cards).put(JSONObject().put("decks", list(inDecks)).put("boxes", JSONArray(boxes))).toString()
+        }
     },
     DECKS("decks") {
         override fun content(records: Records): String {
@@ -40,9 +52,30 @@ enum class Share(val path: String) {
 
 data class SharedCard(val id: String, val foil: Boolean, val quantity: Int, val commander: Boolean = false) {
     companion object {
-        fun list(json: String): List<SharedCard> = readable {
-            val a = JSONArray(json)
+        internal fun list(a: JSONArray): List<SharedCard> =
             (0 until a.length() / 3).map { SharedCard(a.getString(it * 3), a.getString(it * 3 + 1) == "1", a.getInt(it * 3 + 2)) }
+    }
+}
+
+data class SharedBox(val name: String, val cards: List<SharedCard>)
+
+/** A friend's collection. Without [inDecks] and [boxes] it was shared by an older version of the app. */
+data class SharedCollection(val cards: List<SharedCard>, val inDecks: List<SharedCard>?, val boxes: List<SharedBox>?) {
+    /** What's in neither a box nor a deck. */
+    val unsorted: List<SharedCard> by lazy {
+        val sorted = (inDecks.orEmpty() + boxes.orEmpty().flatMap { it.cards }).groupBy { it.id to it.foil }.mapValues { (_, c) -> c.sumOf { it.quantity } }
+        cards.map { it.copy(quantity = it.quantity - (sorted[it.id to it.foil] ?: 0)) }.filter { it.quantity > 0 }
+    }
+
+    companion object {
+        fun read(json: String): SharedCollection = readable {
+            val a = JSONArray(json)
+            val places = a.optJSONObject(a.length() - 1)
+            val boxes = places?.getJSONArray("boxes")
+            SharedCollection(
+                SharedCard.list(a), places?.getJSONArray("decks")?.let(SharedCard::list),
+                boxes?.let { List(it.length(), it::getJSONObject).map { b -> SharedBox(b.getString("name"), SharedCard.list(b.getJSONArray("cards"))) } },
+            )
         }
     }
 }

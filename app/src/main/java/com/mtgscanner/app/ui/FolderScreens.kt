@@ -72,8 +72,8 @@ internal fun BoxList(library: LibraryViewModel, all: List<CardWithQuantity>, onO
         if (all.isNotEmpty()) item(key = "all") {
             TextButton(onClick = { onOpenPile(Pile.ALL) }) { Text("See all cards in one list") }
         }
-        item(key = "unsorted") { PileTile(Pile.UNSORTED, loose, onOpenPile) }
-        item(key = "decks") { PileTile(Pile.DECKS, used, onOpenPile) }
+        item(key = "unsorted") { CardsTile(Pile.UNSORTED.title, loose) { onOpenPile(Pile.UNSORTED) } }
+        item(key = "decks") { CardsTile(Pile.DECKS.title, used) { onOpenPile(Pile.DECKS) } }
         items(boxes, key = { it.id }) { f ->
             ArtTile(
                 f.name, "${cardCount(f.cardCount)} · ${formatEur(f.value)}", f.coverUrl, f.coverArtist,
@@ -87,11 +87,11 @@ internal fun BoxList(library: LibraryViewModel, all: List<CardWithQuantity>, onO
 }
 
 @Composable
-private fun PileTile(pile: Pile, cards: List<CardWithQuantity>, onOpen: (Pile) -> Unit) {
+internal fun CardsTile(title: String, cards: List<CardWithQuantity>, onClick: () -> Unit) {
     val dearest = remember(cards) { cards.maxByOrNull { it.card.eurValue(it.foil) ?: 0.0 }?.card }
     ArtTile(
-        pile.title, "${cardCount(totalCount(cards))} · ${formatEur(totalEur(cards))}", artUrl(dearest?.imageUrls?.firstOrNull()), dearest?.artist,
-        onClick = { onOpen(pile) },
+        title, "${cardCount(totalCount(cards))} · ${formatEur(totalEur(cards))}", artUrl(dearest?.imageUrls?.firstOrNull()), dearest?.artist,
+        onClick = onClick,
     )
 }
 
@@ -204,6 +204,7 @@ fun FolderScreen(
     onBack: () -> Unit,
     onOpenCard: (String) -> Unit,
     onAddCards: () -> Unit,
+    onImport: () -> Unit,
 ) {
     val folderFlow = remember(folderId) { library.folder(folderId) }
     val cardsFlow = remember(folderId) { library.folderCards(folderId) }
@@ -222,6 +223,7 @@ fun FolderScreen(
                     }
                 },
                 actions = {
+                    TextButton(onClick = onImport) { Text("Import") }
                     IconButton(onClick = { renaming = true }) {
                         Icon(Icons.Filled.Edit, contentDescription = "Rename box")
                     }

@@ -146,6 +146,11 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
     // Card tags
     val storedTags = dao.observeTags().map { list -> list.associate { it.cardId to it.tags } }
     fun observeTags(cardId: String) = dao.observeTags(cardId)
+    /** What any known cards do, such as a friend's. */
+    suspend fun tagsOf(cards: Collection<Card>): Map<String, List<CardTag>> = withContext(Dispatchers.Default) {
+        val stored = cards.map { it.id }.chunked(500).flatMap { dao.getTags(it) }.associate { it.cardId to it.tags }
+        cards.associate { it.id to cardTags(it, stored[it.id]) }
+    }
 
     /** Replaces the stored tags with Scryfall's gzipped [file]. */
     suspend fun importTags(file: File) = withContext(Dispatchers.IO) {
@@ -573,14 +578,45 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
     /** Matches a pasted decklist to real cards. */
     suspend fun readDeckList(text: String): DeckImport {
         val parsed = parseDeckText(text)
+        val (cards, notFound, corrected) = matchCards(parsed.lines)
+        return DeckImport(
+            cards = cards,
+            notFound = notFound,
+            corrected = corrected,
+            leftOut = parsed.leftOut,
+            plan = planImport(cards, spareCopies(collection.first(), dao.getAllDeckCards())),
+        )
+    }
+
+    /** Matches a list of cards the user owns to real ones. */
+    suspend fun readCollection(text: String): CollectionImport {
+        val found = matchCards(parseCollectionText(text))
+        val together = found.cards.groupBy { it.card.id to (it.foil || it.card.foilOnly) }.map { (key, same) ->
+            ImportCard(same.first().card, same.sumOf { it.quantity }, key.second, commander = false)
+        }
+        return found.copy(cards = together.sortedBy { it.card.name })
+    }
+
+    /** Adds copies to the collection, on top of those already in it. They go in the folder, or stay unsorted without one. */
+    suspend fun importCollection(cards: List<ImportCard>, folderId: Long?) = db.withTransaction {
+        cards.map { it.card }.distinctBy { it.id }.chunked(500).forEach { dao.upsertCards(it) }
+        dao.applyPrices()
+        cards.forEach {
+            adjustOwned(it.card.id, it.foil, it.quantity)
+            if (folderId != null) adjustFolder(folderId, it.card.id, it.foil, it.quantity)
+        }
+    }
+
+    private suspend fun matchCards(lines: List<DeckLine>): CollectionImport {
+        val byId = scryfall.byIds(lines.mapNotNull { it.scryfallId }.distinct()).associateBy { it.id }
         val exact = scryfall.byNumbers(
-            parsed.lines.mapNotNull { line -> line.number?.let { line.setCode!! to it } }.distinct()
+            lines.filter { it.scryfallId !in byId }.mapNotNull { line -> line.number?.let { n -> line.setCode?.let { it to n } } }.distinct()
         ).associateBy { it.setCode.lowercase() to it.collectorNumber.lowercase() }
-        fun listed(line: DeckLine) = exact[line.setCode?.lowercase() to line.number?.lowercase()]
+        fun listed(line: DeckLine) = byId[line.scryfallId] ?: exact[line.setCode?.lowercase() to line.number?.lowercase()]
             ?.takeIf { nameKey(it.name) == nameKey(line.name) }
 
         // Versions Scryfall doesn't know, or that don't fit the name, are looked up by name alone.
-        val names = parsed.lines.filter { listed(it) == null }.map { frontName(it.name) }.distinctBy(::nameKey)
+        val names = lines.filter { listed(it) == null }.map { frontName(it.name) }.distinctBy(::nameKey)
         val byName = scryfall.byNames(names).associateByTo(HashMap()) { nameKey(it.name) }
         val corrected = mutableListOf<Pair<String, String>>()
         names.filter { nameKey(it) !in byName }.take(MAX_GUESSES).forEach { name ->
@@ -591,15 +627,9 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
             scryfall.mostPlayed("!\"${card.name}\" game:paper eur>0").firstOrNull()?.let { byName[key] = it }
         }
 
-        val found = parsed.lines.map { it to (listed(it) ?: byName[nameKey(it.name)]) }
+        val found = lines.map { it to (listed(it) ?: byName[nameKey(it.name)]) }
         val cards = found.mapNotNull { (line, card) -> card?.let { ImportCard(it, line.quantity, line.foil, line.commander) } }
-        return DeckImport(
-            cards = cards,
-            notFound = found.filter { it.second == null }.map { it.first.name },
-            corrected = corrected,
-            leftOut = parsed.leftOut,
-            plan = planImport(cards, spareCopies(collection.first(), dao.getAllDeckCards())),
-        )
+        return CollectionImport(cards, found.filter { it.second == null }.map { it.first.name }.distinct(), corrected)
     }
 
     /** Creates a deck from a list. Cards that aren't owned are marked as wanted unless [owns] says otherwise. */

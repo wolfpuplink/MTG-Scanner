@@ -732,6 +732,9 @@ interface MtgDao {
     )
     fun observeTags(): Flow<List<StoredTags>>
 
+    @Query("SELECT c.id AS cardId, t.tags FROM cards c JOIN card_tags t ON t.oracleId = c.oracleId WHERE c.id IN (:cardIds)")
+    suspend fun getTags(cardIds: List<String>): List<StoredTags>
+
     @Query("SELECT t.tags FROM cards c JOIN card_tags t ON t.oracleId = c.oracleId WHERE c.id = :cardId")
     fun observeTags(cardId: String): Flow<String?>
 

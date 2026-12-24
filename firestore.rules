@@ -65,6 +65,37 @@ service cloud.firestore {
       }
     }
 
+    // What friends think of someone's decks, for all who may see those decks.
+    match /reviews/{uid} {
+      function sees() {
+        return isMe(uid)
+          || (isFriend(uid) && get(/databases/$(database)/documents/shares/$(uid)/with/$(me())).data.decks == true);
+      }
+      function signed() {
+        return request.resource.data.users == [me()]
+          && request.resource.data.name == get(/databases/$(database)/documents/profiles/$(me())).data.name
+          && request.resource.data.deck is string && request.resource.data.deck.size() <= 40;
+      }
+      function mayDelete() { return isMe(uid) || (request.auth != null && me() in resource.data.users); }
+      match /ratings/{id} {
+        allow read: if sees() || me() in resource.data.users;
+        allow create, update: if sees() && !isMe(uid) && signed()
+          && id == request.resource.data.deck + '_' + me()
+          && request.resource.data.keys().hasOnly(['users', 'name', 'deck', 'stars'])
+          && request.resource.data.stars in ['1', '2', '3', '4', '5'];
+        allow delete: if mayDelete();
+      }
+      match /comments/{id} {
+        allow read: if sees() || me() in resource.data.users;
+        allow create: if sees() && signed()
+          && request.resource.data.keys().hasOnly(['users', 'name', 'deck', 'text', 'at'])
+          && request.resource.data.text is string && request.resource.data.text.size() > 0
+          && request.resource.data.text.size() <= 500
+          && request.resource.data.at is string && request.resource.data.at.size() <= 20;
+        allow delete: if mayDelete();
+      }
+    }
+
     // A game being set up, and the friends who joined it.
     match /tables/{host} {
       allow get: if isMe(host) || isFriend(host);

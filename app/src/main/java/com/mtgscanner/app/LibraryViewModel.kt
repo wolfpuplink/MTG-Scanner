@@ -15,7 +15,9 @@ import kotlinx.coroutines.flow.flowOn
 import com.mtgscanner.app.data.DeckIdeas
 import android.content.Context
 import com.mtgscanner.app.data.Card
+import com.mtgscanner.app.data.CollectionImport
 import com.mtgscanner.app.data.DeckGrouping
+import com.mtgscanner.app.sync.Kind
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -254,6 +256,16 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Null if Scryfall couldn't be reached. */
     suspend fun readDeckList(text: String): DeckImport? = try { repo.readDeckList(text) } catch (e: IOException) { null }
+
+    /** Null if Scryfall couldn't be reached. */
+    suspend fun readCollection(text: String): CollectionImport? = try { repo.readCollection(text) } catch (e: IOException) { null }
+
+    /** Into a box, a new one if [newBox] names it, or else unsorted. */
+    suspend fun importCollection(cards: List<ImportCard>, folderId: Long?, newBox: String?) =
+        repo.importCollection(cards, newBox?.let { repo.createFolder(it) } ?: folderId)
+
+    /** What the deck is known by online, or null if it hasn't been saved there. */
+    suspend fun onlineId(deckId: Long): String? = repo.syncStore.idOf(Kind.DECK, deckId)
 
     suspend fun importDeck(name: String, format: DeckFormat?, cards: List<ImportCard>, ownAll: Boolean, ownBasics: Boolean): Long =
         repo.importDeck(name, format, cards) { ownAll || (ownBasics && it.isBasic) }
