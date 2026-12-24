@@ -1,0 +1,317 @@
+package com.mtgscanner.app
+
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.mtgscanner.app.data.DeckFormat
+import com.mtgscanner.app.data.FriendOutcome
+import com.mtgscanner.app.data.GameRecord
+import com.mtgscanner.app.data.GameResult
+import com.mtgscanner.app.data.LifeGame
+import com.mtgscanner.app.data.Repository
+import com.mtgscanner.app.data.ScryfallClient
+import com.mtgscanner.app.data.Seat
+import com.mtgscanner.app.data.db.MtgDatabase
+import com.mtgscanner.app.data.parseCard
+import com.mtgscanner.app.sync.FirebaseClient
+import com.mtgscanner.app.sync.FirebaseProject
+import com.mtgscanner.app.sync.Kind
+import com.mtgscanner.app.sync.Login
+import com.mtgscanner.app.sync.NotAllowedException
+import com.mtgscanner.app.sync.Share
+import com.mtgscanner.app.sync.SharedCard
+import com.mtgscanner.app.sync.Write
+import com.mtgscanner.app.ui.seatGuests
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+
+/** Several people with a phone each. Like [AccountTest], it can also run against Google's emulator and the real rules. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class FriendsTest {
+    private val context = ApplicationProvider.getApplicationContext<Context>()
+    private val fake = if (System.getenv("FIREBASE_EMULATOR") == null) FakeFirebase() else null
+    private val project = fake?.project ?: FirebaseProject(
+        "scrywolf-test", "key", "http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1",
+        "http://127.0.0.1:9099/securetoken.googleapis.com/v1", "http://127.0.0.1:8085/v1",
+    )
+    private val people = ArrayList<Person>()
+
+    private inner class Person(val name: String, val email: String = "$name${System.nanoTime()}@example.com", new: Boolean = true) {
+        val db = Room.inMemoryDatabaseBuilder(context, MtgDatabase::class.java).allowMainThreadQueries().build()
+        val repo = Repository(db, ScryfallClient())
+        private val phone = "$name${people.size}"
+        val account = AccountManager(
+            object : ContextWrapper(context) {
+                override fun getSharedPreferences(file: String, mode: Int) = super.getSharedPreferences("$phone-$file", mode)
+            }, repo, File(context.cacheDir, phone), project,
+        )
+        val friends get() = account.friends
+        val state get() = friends.state.value
+
+        init {
+            people += this
+            runBlocking { listOf("a", "b").forEach { repo.saveVersion(card(it)) } }
+            if (new) account.signUp(email, "password1") else account.logIn(email, "password1")
+            until("$name logged in") { account.state.value.savedAt != null && state.loaded }
+            settle()
+        }
+
+        /** Does something, and waits for it to be over. */
+        fun act(what: FriendsManager.() -> Unit) {
+            friends.what()
+            until("done") { !state.working }
+        }
+        /** The friends' side of a sync comes after it. Whatever is asked next waits its turn, so this does too. */
+        private fun settle() { Thread.sleep(20); val on = Share.DECKS in state.profile?.shares.orEmpty(); act { setSharing(Share.DECKS, on) } }
+        fun profile(vararg shares: Share) = act { saveProfile(name, shares.toSet()) }.also { until("profile") { state.profile != null } }
+        fun sync() { val at = account.state.value.savedAt; Thread.sleep(5); account.syncNow(); until("synced") { account.state.value.savedAt != at && !account.state.value.working }; settle() }
+        fun refresh(what: String, done: () -> Boolean) = until(what) { friends.refresh(); friends.updateGuests(); Thread.sleep(50); done() }
+        suspend fun record(deck: String) = repo.decks.first().first { it.name == deck }.record
+    }
+
+    private fun card(id: String) = parseCard(
+        JSONObject("""{"id":"$id","name":"Card $id","set":"mkm","set_name":"Karlov","collector_number":"1","rarity":"rare","finishes":["nonfoil","foil"]}""")
+    )
+
+    private fun until(what: String, done: () -> Boolean) {
+        val end = System.currentTimeMillis() + 10_000
+        while (!done()) { check(System.currentTimeMillis() < end) { "Not in time: $what. ${people.map { it.state }}" }; Thread.sleep(10) }
+    }
+
+    private fun befriend(a: Person, b: Person) {
+        a.act { add(b.state.profile!!.code) }
+        b.refresh("asked") { b.state.requests.any { it.name == a.name } }
+        b.act { accept(b.state.requests.first { it.name == a.name }.uid) }
+        a.refresh("friends") { a.state.friends.any { it.name == b.name && it.accepted } }
+    }
+    private fun Person.uidOf(other: Person) = state.friends.first { it.name == other.name }.uid
+
+    @After fun close() { people.forEach { it.db.close() }; fake?.close() }
+
+    @Test fun `friends are asked by code and have to accept`() {
+        val ann = Person("Ann").apply { profile() }
+        val bo = Person("Bo").apply { profile() }
+        ann.act { add("nope") }
+        assertTrue(ann.state.error!!.startsWith("Nobody has that code"))
+        ann.act { add(ann.state.profile!!.code) }
+        assertTrue(ann.state.error!!.startsWith("That's your own"))
+
+        // However it's typed.
+        ann.act { add(bo.state.profile!!.code.lowercase().chunked(4).joinToString(" - ")) }
+        assertEquals("Bo has been asked.", ann.state.message)
+        assertFalse(ann.state.friends.single().accepted)
+        bo.refresh("asked") { bo.state.requests.isNotEmpty() }
+        assertEquals("Ann", bo.state.requests.single().name)
+        // Adding someone who already asked is the same as accepting.
+        bo.act { add(ann.state.profile!!.code) }
+        assertEquals("You and Ann are now friends.", bo.state.message)
+        ann.act { add(bo.state.profile!!.code) }
+        assertEquals("You and Bo are already friends.", ann.state.error)
+
+        ann.act { saveProfile("Annie", emptySet()) }
+        bo.refresh("renamed") { bo.state.friends.single().name == "Annie" }
+        bo.act { remove(bo.state.friends.single().uid) }
+        ann.refresh("gone") { ann.state.friends.isEmpty() }
+    }
+
+    @Test fun `friends see what is shared and nobody else does`() = runBlocking {
+        val ann = Person("Ann")
+        ann.repo.changeCollection("a", false, 3)
+        val elves = ann.repo.createDeck("Elves")
+        ann.repo.setDeckFormat(elves, DeckFormat.COMMANDER)
+        ann.repo.changeDeck(elves, "b", true, 1)
+        ann.repo.toggleCommander(elves, "b", true)
+        ann.profile(Share.COLLECTION, Share.DECKS)
+        val bo = Person("Bo").apply { profile() }
+        val uid = ann.repo.syncStore.read().synced!!.uid
+        assertNull("not a friend yet", bo.friends.collectionOf(uid))
+        ann.act { add(bo.state.profile!!.code) }
+        bo.refresh("asked") { bo.state.requests.isNotEmpty() }
+        assertNull("not accepted yet", bo.friends.collectionOf(uid))
+        bo.act { accept(uid) }
+
+        assertEquals(setOf(SharedCard("a", false, 3), SharedCard("b", true, 1)), bo.friends.collectionOf(uid)!!.toSet())
+        val deck = bo.friends.decksOf(uid)!!.single()
+        assertEquals(listOf("Elves", "commander", listOf(SharedCard("b", true, 1, commander = true))), listOf(deck.name, deck.format, deck.cards))
+        assertEquals("Card a", bo.friends.cardDetails(listOf("a")).first().getValue("a").name)
+        assertNull("Bo shares nothing", ann.friends.collectionOf(ann.run { refresh("bo") { state.friends.any { it.accepted } }; uidOf(bo) }))
+
+        ann.repo.changeCollection("a", false, 1)
+        ann.sync()
+        assertEquals(4, bo.friends.collectionOf(uid)!!.first { it.id == "a" }.quantity)
+        ann.act { setSharing(Share.COLLECTION, false) }
+        assertNull("stopped sharing", bo.friends.collectionOf(uid))
+        assertEquals(1, bo.friends.decksOf(uid)!!.size)
+        ann.act { remove(ann.uidOf(bo)) }
+        assertNull("no longer friends", bo.friends.decksOf(uid))
+    }
+
+    @Test fun `a friend joins a game with their own deck and gets the result`() = runBlocking {
+        val ann = Person("Ann").apply { profile() }
+        val bo = Person("Bo").apply { profile() }
+        befriend(ann, bo)
+        val burn = bo.repo.createDeck("Burn")
+        bo.repo.changeDeck(burn, "a", false, 1)
+        bo.repo.createPlayer("Bo", 2)
+
+        ann.act { openTable() }
+        bo.refresh("table") { bo.state.tables.isNotEmpty() }
+        assertFalse(bo.state.tables.single().joined)
+        bo.act { join(bo.state.tables.single(), burn) }
+        assertEquals("Burn", bo.state.tables.single().myDeck)
+        ann.refresh("guest") { ann.state.hosting!!.guests.isNotEmpty() }
+        val guest = ann.state.hosting!!.guests.single()
+        assertEquals("Bo" to "Burn", guest.name to guest.deckName)
+        val (seats, _) = seatGuests(List(6) { Seat("Player ${it + 1}") }, 4, listOf(guest), emptyList())
+        ann.friends.closeTable()
+        bo.refresh("closed") { bo.state.tables.isEmpty() }
+
+        val game = LifeGame.fromJson(LifeGame.newGame(seats.take(2), 40, 1).toJson())
+        ann.friends.sendResults(game.friendOutcomes(1))
+        until("result") { bo.sync(); runBlocking { bo.record("Burn").games > 0 } }
+        assertEquals(GameRecord(1, 0, 0), bo.record("Burn"))
+        val played = bo.repo.observeResults(burn).first().single()
+        assertEquals("Player 1", played.opponents)
+        assertEquals("the saved player with the same name", bo.repo.players.first().single().id, played.playerId)
+
+        // Another phone of Bo's has it once, and a result that arrives twice counts once.
+        bo.sync()
+        val bo2 = Person("Bo", bo.email, new = false)
+        assertEquals(GameRecord(1, 0, 0), bo2.record("Burn"))
+        val id = bo.repo.syncStore.read().records.keys.first { it.startsWith("game|") }.substringAfter("|")
+        listOf(bo, bo2).forEach { it.repo.addFriendResult(id, guest.deckId, "Bo", GameResult.WIN, "x", 1) }
+        assertEquals(GameRecord(1, 0, 0) to GameRecord(1, 0, 0), bo.record("Burn") to bo2.record("Burn"))
+    }
+
+    @Test fun `results wait for a connection and are not sent to former friends`() = runBlocking {
+        assumeTrue(fake != null)
+        val ann = Person("Ann").apply { profile() }
+        val bo = Person("Bo").apply { profile() }
+        befriend(ann, bo)
+        val burn = bo.repo.createDeck("Burn")
+        val deck = bo.repo.syncStore.idOf(Kind.DECK, burn)
+        bo.sync()
+        fake!!.offline = true
+        ann.friends.sendResults(listOf(FriendOutcome(ann.uidOf(bo), deck, GameResult.LOSS, "Ann")))
+        until("failed") { ann.state.error != null }
+        fake.offline = false
+        ann.sync()
+        until("result") { bo.sync(); runBlocking { bo.record("Burn").losses == 1 } }
+
+        val uid = ann.uidOf(bo)
+        bo.act { remove(bo.uidOf(ann)) }
+        ann.friends.sendResults(listOf(FriendOutcome(uid, deck, GameResult.LOSS, "Ann")))
+        ann.sync(); bo.sync()
+        assertEquals(1, bo.record("Burn").losses)
+        assertNull(ann.state.error)
+    }
+
+    @Test fun `deleting an account leaves nothing behind`() {
+        val ann = Person("Ann").apply { profile(Share.COLLECTION) }
+        val bo = Person("Bo").apply { profile() }
+        befriend(ann, bo)
+        val code = ann.state.profile!!.code
+        ann.act { openTable() }
+        ann.account.deleteAccount("password1")
+        until("deleted") { ann.account.state.value.email == null }
+        bo.refresh("gone") { bo.state.friends.isEmpty() }
+        bo.act { add(code) }
+        assertTrue(bo.state.error!!.startsWith("Nobody"))
+        if (fake != null) assertTrue(fake.paths().toString(), fake.paths().none { ann.name in it || "tables" in it || "shares" in it })
+    }
+
+    @Test fun `the rules hold against someone who doesn't use the app`() = runBlocking {
+        assumeTrue("only the real rules are worth trying this on", fake == null)
+        val client = FirebaseClient(project)
+        suspend fun person() = client.signUp("x${System.nanoTime()}@example.com", "password1")
+        val (a, b, c) = List(3) { person() }
+        fun pair(x: Login, y: Login) = "friends/" + listOf(x.uid, y.uid).sorted().joinToString("_")
+        fun ask(from: String, accepted: Boolean, x: Login = a, y: Login = b) =
+            Write(pair(x, y), mapOf("users" to listOf(x.uid, y.uid).sorted(), "from" to from, "accepted" to accepted))
+        suspend fun refused(what: String, who: Login, vararg writes: Write) {
+            try { client.write(who, writes.toList()) } catch (e: NotAllowedException) { return }
+            throw AssertionError("Allowed: $what")
+        }
+        suspend fun hidden(what: String, who: Login, path: String) {
+            try { client.read(who, listOf(path)) } catch (e: NotAllowedException) { return }
+            throw AssertionError("Readable: $what")
+        }
+        listOf(a, b, c).forEachIndexed { i, who ->
+            client.write(who, listOf(
+                Write("profiles/${who.uid}", mapOf("name" to "n$i")), Write("codes/${who.uid}", mapOf("uid" to who.uid)),
+                Write("shares/${who.uid}/kinds/decks", mapOf("data" to byteArrayOf(1))), Write("tables/${who.uid}", mapOf("id" to "t")),
+            ))
+        }
+        val seat = { who: Login -> Write("tables/${a.uid}/seats/${who.uid}", mapOf("table" to "t")) }
+        val result = Write("inbox/${a.uid}/results/r1", mapOf("result" to "WIN"))
+        refused("a friendship nobody asked for", a, ask(a.uid, accepted = true))
+        refused("asking in someone's name", a, ask(b.uid, accepted = false))
+        refused("a friendship between others", c, ask(c.uid, accepted = false))
+        refused("someone else's code", b, Write("codes/${a.uid}", mapOf("uid" to b.uid)))
+        refused("someone else's profile", b, Write("profiles/${a.uid}", mapOf("name" to "x")))
+        hidden("a stranger's profile", b, "profiles/${a.uid}")
+        try { client.find(b, "codes"); throw AssertionError("The codes can be listed") } catch (e: NotAllowedException) { }
+
+        client.write(a, listOf(ask(a.uid, accepted = false)))
+        refused("accepting one's own request", a, Write(pair(a, b), mapOf("accepted" to true), partly = true))
+        hidden("shares before accepting", a, "shares/${b.uid}/kinds/decks")
+        hidden("a table before accepting", b, "tables/${a.uid}")
+        refused("a seat before accepting", b, seat(b))
+        refused("a result before accepting", b, result)
+        hidden("others' friendship", c, pair(a, b))
+        refused("ending others' friendship", c, Write(pair(a, b), null))
+        refused("changing who's in it", b, Write(pair(a, b), mapOf("accepted" to true, "users" to listOf(b.uid, c.uid)), partly = true))
+        client.write(b, listOf(Write(pair(a, b), mapOf("accepted" to true), partly = true)))
+
+        assertEquals(1, client.read(b, listOf("shares/${a.uid}/kinds/decks")).filterNotNull().size)
+        client.write(b, listOf(seat(b)))
+        client.write(b, listOf(result))
+        refused("changing a result", b, result)
+        hidden("the inbox", b, "inbox/${a.uid}/results/r1")
+        hidden("all of the account", b, "users/${a.uid}")
+        refused("a friend's shares", b, Write("shares/${a.uid}/kinds/decks", null))
+        refused("a friend's table", b, Write("tables/${a.uid}", null))
+        listOf("shares/${a.uid}/kinds/decks", "tables/${a.uid}", "tables/${a.uid}/seats/${b.uid}", "profiles/${a.uid}").forEach { hidden(it, c, it) }
+        refused("a stranger's seat", c, seat(c))
+        refused("a stranger's result", c, Write("inbox/${a.uid}/results/r2", mapOf("result" to "WIN")))
+        refused("a seat for someone else", b, seat(c))
+        // As many friends as are looked up in one go.
+        val many = List(10) { person() }
+        many.forEach { m ->
+            client.write(m, listOf(Write("tables/${m.uid}", mapOf("id" to "t")), Write("profiles/${m.uid}", mapOf("name" to "m")), ask(m.uid, false, m, a)))
+            client.write(a, listOf(Write(pair(m, a), mapOf("accepted" to true), partly = true)))
+        }
+        assertEquals(10, client.read(a, many.map { "tables/${it.uid}" } + many.map { "tables/${it.uid}/seats/${a.uid}" }).filterNotNull().size)
+        assertEquals(10, client.read(a, many.map { "profiles/${it.uid}" }).filterNotNull().size)
+    }
+
+    @Test fun `friends take the free seats`() {
+        val empty = List(6) { Seat("Player ${it + 1}") }
+        fun guest(id: String, deck: String? = null) = Guest(id, id, deck, deck, false)
+        val named = empty.mapIndexed { i, s -> if (i == 1) s.copy(name = "Cy") else if (i == 2) s.copy(deckId = 5) else s }
+        val (seats, count) = seatGuests(named, 4, listOf(guest("A", "x"), guest("B")), emptyList())
+        assertEquals(listOf("Player 1", "Cy", "Player 3", "A", "B", "Player 6") to 5, seats.map { it.name } to count)
+        // One changes deck, the other leaves.
+        val (later, _) = seatGuests(seats, count, listOf(guest("A", "y")), listOf(guest("A", "x"), guest("B")))
+        assertEquals(listOf("Player 1", "Cy", "Player 3", "A", "Player 5", "Player 6"), later.map { it.name })
+        assertEquals("y", later[3].friendDeck)
+        // Somebody from the last game keeps their seat, and there may be too many.
+        val full = seatGuests(empty.mapIndexed { i, s -> if (i == 0) s else s.copy(name = "f$i", friendId = "f$i") }, 6, listOf(guest("Z")), emptyList())
+        assertEquals(null, full.first.find { it.friendId == "Z" })
+        assertEquals("f1", full.first[1].name)
+    }
+}

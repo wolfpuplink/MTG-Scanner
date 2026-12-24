@@ -14,6 +14,7 @@ import kotlinx.coroutines.launch
 /** The life counter. The game is stored after every change, so closing the app doesn't lose it. */
 class GameViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = (app as MtgApp).repository
+    private val friends = (app as MtgApp).account.friends
     private val prefs = app.getSharedPreferences("game", Context.MODE_PRIVATE)
 
     private val _game = MutableStateFlow(
@@ -35,7 +36,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Adds the result to the record of every deck that played, then starts over. No [winner] means a draw. */
     fun finish(winner: Int?) {
-        val outcomes = _game.value?.outcomes(winner) ?: return
+        val game = _game.value ?: return
+        val outcomes = game.outcomes(winner)
+        friends.sendResults(game.friendOutcomes(winner))
         reset()
         viewModelScope.launch { repo.addResults(outcomes) }
     }

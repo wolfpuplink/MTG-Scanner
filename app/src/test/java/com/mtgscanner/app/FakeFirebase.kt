@@ -25,6 +25,8 @@ class FakeFirebase : Dispatcher() {
 
     val project = server.url("").toString().trimEnd('/').let { FirebaseProject("test", "key", "$it/auth", "$it/tokens", "$it/store") }
 
+    @Volatile var offline = false
+    fun paths() = synchronized(this) { documents.keys.map { it.substringAfter("/documents/") } }
     fun documentCount() = synchronized(this) { documents.size }
     fun setFormat(format: Int) = synchronized(this) {
         documents.values.first { it.getJSONObject("fields").has("format") }.getJSONObject("fields").getJSONObject("format").put("stringValue", "$format")
@@ -33,6 +35,7 @@ class FakeFirebase : Dispatcher() {
     fun close() = server.shutdown()
 
     override fun dispatch(request: RecordedRequest): MockResponse {
+        if (offline) return MockResponse().setResponseCode(503)
         val path = request.requestUrl!!.encodedPath
         val body = JSONObject(request.body.readUtf8())
         if (path.endsWith(":commit")) beforeSave?.let { beforeSave = null; it() }
@@ -68,10 +71,36 @@ class FakeFirebase : Dispatcher() {
     }
 
     private fun store(path: String, uid: String, body: JSONObject): MockResponse {
-        fun allowed(name: String) = name.substringAfter("/documents/").split("/").take(2) == listOf("users", uid)
+        fun data(path: String) = documents.entries.find { it.key.endsWith("/documents/$path") }?.value?.getJSONObject("fields")
+        fun friendship(other: String) = data("friends/" + listOf(uid, other).sorted().joinToString("_"))
+        fun friend(other: String) = friendship(other)?.getJSONObject("accepted")?.getBoolean("booleanValue") == true
+        // About what firestore.rules says. The emulator goes by the real ones.
+        fun allowed(name: String, reading: Boolean = false): Boolean {
+            val p = name.substringAfter("/documents/").split("/")
+            return when (p[0]) {
+                "users" -> p[1] == uid
+                "profiles" -> p[1] == uid || reading && friendship(p[1]) != null
+                "codes" -> true
+                "friends" -> uid in p[1].split("_")
+                "shares" -> p[1] == uid || reading && friend(p[1])
+                "tables" -> p[1] == uid || (if (p.size > 2) p[3] == uid && (reading || friend(p[1])) else reading && friend(p[1]))
+                "inbox" -> p[1] == uid || !reading && friend(p[1])
+                else -> false
+            }
+        }
+        if (path.endsWith(":runQuery")) {
+            val query = body.getJSONObject("structuredQuery")
+            val collection = path.removePrefix("/store/").removeSuffix(":runQuery") + "/" + query.getJSONArray("from").getJSONObject(0).getString("collectionId")
+            val member = query.optJSONObject("where")?.getJSONObject("fieldFilter")?.getJSONObject("value")?.getString("stringValue")
+            val found = documents.filter { (name, d) ->
+                name.substringBeforeLast("/") == collection && (member == null || "\"$member\"" in d.getJSONObject("fields").getJSONObject("users").toString())
+            }
+            if (!found.keys.all { allowed(it, reading = true) }) return error(403, "no", "PERMISSION_DENIED")
+            return answer(JSONArray(found.values.map { JSONObject().put("document", it) }.ifEmpty { listOf(JSONObject().put("readTime", "now")) }))
+        }
         if (path.endsWith(":batchGet")) {
             val names = body.getJSONArray("documents").let { a -> List(a.length(), a::getString) }
-            if (!names.all(::allowed)) return error(403, "no", "PERMISSION_DENIED")
+            if (!names.all { allowed(it, reading = true) }) return error(403, "no", "PERMISSION_DENIED")
             return answer(JSONArray(names.map { n -> documents[n]?.let { JSONObject().put("found", it) } ?: JSONObject().put("missing", n) }))
         }
         val writes = body.getJSONArray("writes").let { a -> List(a.length(), a::getJSONObject) }
@@ -80,15 +109,23 @@ class FakeFirebase : Dispatcher() {
             if (!allowed(name)) return error(403, "no", "PERMISSION_DENIED")
             val condition = write.optJSONObject("currentDocument") ?: return@forEach
             val time = documents[name]?.getString("updateTime")
-            if (condition.has("exists") && time != null) return error(409, "exists", "ALREADY_EXISTS")
+            if (condition.has("exists") && condition.getBoolean("exists") && time == null) return error(404, "missing", "NOT_FOUND")
+            if (condition.has("exists") && !condition.getBoolean("exists") && time != null) return error(409, "exists", "ALREADY_EXISTS")
             if (condition.has("updateTime") && condition.getString("updateTime") != time) return error(400, "changed", "FAILED_PRECONDITION")
         }
         clock++
         writes.forEach { write ->
-            write.optJSONObject("update")?.let { documents[it.getString("name")] = it.put("updateTime", "t$clock") }
+            write.optJSONObject("update")?.let {
+                val name = it.getString("name")
+                if (write.has("updateMask")) documents[name]?.getJSONObject("fields")?.let { old ->
+                    val fields = it.getJSONObject("fields")
+                    old.keys().forEach { key -> if (!fields.has(key)) fields.put(key, old.get(key)) }
+                }
+                documents[name] = it.put("updateTime", "t$clock")
+            }
                 ?: documents.remove(write.getString("delete"))
         }
-        saves++
+        if (writes.any { "/documents/users/" in (it.optJSONObject("update")?.getString("name") ?: it.getString("delete")) }) saves++
         if (loseNextAnswer) {
             loseNextAnswer = false
             return MockResponse().setBody(" ".repeat(100_000)).setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY)

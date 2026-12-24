@@ -1,0 +1,171 @@
+package com.mtgscanner.app
+
+import androidx.activity.ComponentActivity
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.room.Room
+import com.mtgscanner.app.data.LifeGame
+import com.mtgscanner.app.data.Repository
+import com.mtgscanner.app.data.ScryfallClient
+import com.mtgscanner.app.data.Seat
+import com.mtgscanner.app.data.db.MtgDatabase
+import com.mtgscanner.app.data.parseCard
+import com.mtgscanner.app.sync.Share
+import com.mtgscanner.app.ui.AppTheme
+import com.mtgscanner.app.ui.FriendScreen
+import com.mtgscanner.app.ui.FriendsInSetup
+import com.mtgscanner.app.ui.FriendsScreen
+import com.mtgscanner.app.ui.GameSetup
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+/** Friends, a friend's cards, and joining a game, through the screens. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w411dp-h1400dp-xhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@OptIn(ExperimentalTestApi::class)
+class FriendsScreenTest {
+
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    private val firebase = FakeFirebase()
+    private val databases = ArrayList<MtgDatabase>()
+
+    @After fun close() { databases.forEach { it.close() }; firebase.close() }
+
+    private fun phone(name: String): Pair<Repository, AccountManager> {
+        val db = Room.inMemoryDatabaseBuilder(compose.activity, MtgDatabase::class.java).allowMainThreadQueries().build().also { databases += it }
+        val repo = Repository(db, ScryfallClient())
+        val context = object : android.content.ContextWrapper(compose.activity) {
+            override fun getSharedPreferences(file: String, mode: Int) = super.getSharedPreferences("$name-$file", mode)
+        }
+        val account = AccountManager(context, repo, File(compose.activity.cacheDir, name), firebase.project)
+        runBlocking {
+            listOf("Llanowar Elves" to "Creature — Elf Druid", "Lightning Bolt" to "Instant").forEachIndexed { i, (card, type) ->
+                repo.saveVersion(parseCard(JSONObject("""{"id":"c$i","name":"$card","type_line":"$type","set":"mkm","set_name":"Karlov","collector_number":"$i","rarity":"rare","finishes":["nonfoil"],"prices":{"eur":"2.50"}}""")))
+            }
+        }
+        account.signUp("$name@example.com", "long enough")
+        compose.waitUntil(10_000) { account.friends.state.value.loaded }
+        return repo to account
+    }
+
+    /** Buttons can't be used until the last thing is done. */
+    private fun press(text: String) {
+        compose.waitUntilAtLeastOneExists(hasText(text) and isEnabled(), 10_000)
+        compose.onNodeWithText(text).performClick()
+    }
+
+    private fun wait(text: String) = compose.waitUntilAtLeastOneExists(hasText(text, substring = true), 10_000)
+
+    @Test fun `from choosing a name to a friend's seat`() {
+        val (annRepo, ann) = phone("ann")
+        val (boRepo, bo) = phone("bo")
+        runBlocking {
+            annRepo.changeCollection("c0", false, 3)
+            val deck = boRepo.createDeck("Burn")
+            boRepo.changeDeck(deck, "c1", false, 4)
+        }
+        bo.friends.saveProfile("Bo", setOf(Share.DECKS))
+        compose.waitUntil(10_000) { bo.friends.state.value.profile != null }
+        val decks = runBlocking { boRepo.decks }
+
+        var shown by mutableStateOf("ann")
+        var opened by mutableStateOf("")
+        var started: List<Seat>? = null
+        compose.setContent {
+            AppTheme {
+                Surface {
+                    val boDecks by decks.collectAsState(emptyList())
+                    val annState by ann.friends.state.collectAsState()
+                    when (shown) {
+                        "ann" -> FriendsScreen(ann, emptyList(), {}, {}, { opened = it; shown = "friend" })
+                        "bo" -> FriendsScreen(bo, boDecks, {}, {}, { opened = it; shown = "friend of bo" })
+                        "friend" -> FriendScreen(opened, ann.friends, {}, {})
+                        "friend of bo" -> FriendScreen(opened, bo.friends, {}, {})
+                        "life" -> GameSetup(
+                            null, emptyList(), emptyList(), null, { false }, { _, _ -> 0 }, null, {}, { seats, _ -> started = seats },
+                            FriendsInSetup(
+                                annState.friends.any { it.accepted }, annState.hosting?.guests, annState.error, emptyList(),
+                                { if (it) ann.friends.openTable() else ann.friends.closeTable() }, ann.friends::removeGuest, {},
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+
+        wait("Your name")
+        compose.onNode(hasSetTextAction()).performTextInput("Ann")
+        press("Continue")
+        wait("Friends see you as Ann")
+        compose.onNode(hasSetTextAction()).performTextInput(bo.friends.state.value.profile!!.code)
+        press("Add")
+        wait("Bo has been asked")
+
+        shown = "bo"
+        wait("Ann wants to be friends")
+        press("Accept")
+        wait("See collection and decks")
+        compose.onNodeWithText("Ann").performClick()
+        wait("Llanowar Elves")
+        compose.onNodeWithText("×3").assertExists()
+        compose.onNodeWithText("€7.50").assertExists()
+        compose.onNodeWithText("Decks").performClick()
+        wait("hasn't made any decks")
+
+        shown = "ann"
+        wait("See collection and decks")
+        compose.onNodeWithText("Bo").performClick()
+        wait("doesn't share their collection")
+        compose.onNodeWithText("Decks").performClick()
+        wait("Burn")
+        compose.onNodeWithText("Burn").performClick()
+        wait("Lightning Bolt")
+        compose.onNodeWithText("×4").assertExists()
+
+        shown = "life"
+        wait("Let friends join")
+        compose.onNodeWithText("Let friends join").performClick()
+        compose.waitUntil(10_000) { ann.friends.state.value.hosting != null }
+        shown = "bo"
+        wait("Ann is setting up a game")
+        press("Join with a deck")
+        wait("Which deck are you playing?")
+        compose.onNodeWithText("Burn").performClick()
+        wait("You're in, with Burn")
+        shown = "life"
+        ann.friends.updateGuests()
+        wait("Burn")
+        compose.onNodeWithText("Bo").assertExists()
+        compose.onNodeWithText("Start game").performClick()
+        assertEquals(listOf("Player 1", "Bo", "Player 3", "Player 4"), started!!.map { it.name })
+        assertTrue(LifeGame.newGame(started!!, 40, 1).friendOutcomes(0).single().deckId!!.isNotEmpty())
+
+        compose.onNodeWithContentDescription("Take Bo out").performScrollTo().performClick()
+        compose.waitUntil(10_000) { ann.friends.state.value.hosting!!.guests.isEmpty() }
+        compose.onNodeWithText("Player 2").assertExists()
+    }
+}

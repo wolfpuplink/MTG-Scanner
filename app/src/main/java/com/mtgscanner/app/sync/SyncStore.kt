@@ -58,6 +58,25 @@ class SyncStore(private val db: MtgDatabase) {
         keys.forEach { (old, new) -> sql.execSQL("UPDATE sync_records SET `key` = ? WHERE `key` = ?", arrayOf<Any?>(new, old)) }
     }
 
+    /** The id a row has in the account, whether or not it's been sent there yet. */
+    suspend fun idOf(kind: Kind, localId: Long): String? = db.withTransaction {
+        val sql = db.openHelper.writableDatabase
+        refresh(sql).rows.entries.find { (key, row) -> row.localId == localId && Kind.of(key) == kind }?.key?.substringAfter('|')
+    }
+
+    suspend fun localId(kind: Kind, id: String): Long? = db.withTransaction {
+        refresh(db.openHelper.writableDatabase).rows["${kind.prefix}|$id"]?.localId
+    }
+
+    /** Adds a row that already has an [id], so that every phone that does this ends up with the same one. Only the first time counts. */
+    suspend fun addOnce(kind: Kind, id: String, add: suspend () -> Long) = db.withTransaction {
+        val sql = db.openHelper.writableDatabase
+        val key = "${kind.prefix}|$id"
+        if (sql.query("SELECT 1 FROM sync_records WHERE `key` = ?", arrayOf<Any?>(key)).use { it.moveToFirst() }) return@withTransaction
+        val localId = add()
+        sql.execSQL("INSERT INTO sync_records (`key`, localId, at) VALUES (?, ?, ?)", arrayOf<Any?>(key, localId, System.currentTimeMillis()))
+    }
+
     /** Notes everything that changed since the last look. */
     private fun refresh(sql: SupportSQLiteDatabase): Local {
         val before = HashMap<String, Row>()

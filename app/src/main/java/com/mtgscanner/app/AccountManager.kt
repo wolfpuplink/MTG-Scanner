@@ -55,6 +55,7 @@ class AccountManager(
     private val prefs = context.getSharedPreferences("account", Context.MODE_PRIVATE)
     private val lock = Mutex()
     private var waiting: Job? = null
+    val friends = FriendsManager(repo, firebase, context.getSharedPreferences("friends", Context.MODE_PRIVATE), scope) { login }
 
     @Volatile private var login: Login? = prefs.getString("uid", null)?.let {
         Login(it, prefs.getString("email", null).orEmpty(), prefs.getString("refreshToken", null).orEmpty())
@@ -94,6 +95,7 @@ class AccountManager(
             val now = System.currentTimeMillis()
             prefs.edit { putLong("savedAt", now) }
             _state.update { it.copy(savedAt = now, choosing = false) }
+            friends.afterSync()
             repo.downloadMissingCards { left -> _state.update { it.copy(cardsToGet = left) } }
         } catch (e: CancellationException) {
             throw e
@@ -101,6 +103,7 @@ class AccountManager(
             _state.update { it.copy(choosing = true) }
         } catch (e: LoggedOutException) {
             clearLogin()
+            friends.forget()
             _state.value = AccountState(error = "You've been logged out. Log in again to carry on saving.")
         } catch (e: AccountException) {
             _state.update { it.copy(error = e.message) }
@@ -142,12 +145,14 @@ class AccountManager(
     /** Everything stays on the phone. */
     fun logOut() = act {
         clearLogin()
+        friends.forget()
         _state.value = AccountState()
     }
 
     /** Deletes the account and everything saved in it, but nothing on the phone. */
     fun deleteAccount(password: String) = act {
         val fresh = firebase.logIn(login?.email ?: return@act, password)
+        friends.deleteData(fresh)
         firebase.deleteData(fresh)
         firebase.deleteLogin(fresh)
         sync.forget()
