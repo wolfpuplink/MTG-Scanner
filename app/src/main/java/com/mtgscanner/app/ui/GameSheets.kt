@@ -75,6 +75,8 @@ import java.util.Date
 internal class FriendsInSetup(
     /** Whether there are any friends to play with. */
     val ready: Boolean,
+    /** How friends know the user. */
+    val myName: String?,
     /** Those who joined, or null while nobody can. */
     val guests: List<Guest>?,
     val error: String?,
@@ -99,13 +101,21 @@ internal fun seatGuests(seats: List<Seat>, count: Int, guests: List<Guest>, befo
     var size = count
     guests.forEach { guest ->
         val seat = result.indexOfFirst { it.friendId == guest.uid }.takeIf { it >= 0 }
-            ?: (1 until result.size).find { i -> result[i].let { it.playerId == null && it.deckId == null && it.friendId == null && it.name.trim().matches(UNNAMED) } }
+            ?: (1 until result.size).find { i -> result[i].isFree() }
             ?: return@forEach
         result[seat] = result[seat].taken(guest)
         size = maxOf(size, seat + 1)
     }
     return result to size
 }
+
+/** Friends sit right after whoever holds the phone, so that a smaller game leaves out the others first. */
+internal fun friendsFirst(seats: List<Seat>): List<Seat> {
+    val (friends, others) = seats.drop(1).partition { it.friendId != null }
+    return (seats.take(1) + friends + others).mapIndexed { i, s -> if (s.isFree()) s.copy(name = "Player ${i + 1}") else s }
+}
+
+private fun Seat.isFree() = playerId == null && deckId == null && friendId == null && name.trim().matches(UNNAMED)
 
 /** Who plays, with which deck. Names and decks can change during a game; anything else starts a new one. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -146,14 +156,36 @@ internal fun GameSetup(
             seat.copy(deckId = deck?.id, deckName = if (seat.friendId != null) seat.deckName else deck?.name).with(players.find { it.id == seat.playerId })
         })
     }
+    // Until a number of players is chosen, there are as many as there are people.
+    var choseCount by remember { mutableStateOf(false) }
+    val people = 1 + seats.drop(1).count { it.friendId != null }
+    /** Moving seats would mix up the life totals of a game that carries on. */
+    fun arrange() {
+        seats = friendsFirst(seats)
+        val needed = maxOf(MIN_PLAYERS, 1 + seats.drop(1).count { it.friendId != null })
+        count = if (choseCount) maxOf(count, needed) else needed
+    }
     val guests = friends?.guests
     var seated by remember { mutableStateOf(emptyList<Guest>()) }
     LaunchedEffect(guests) {
         if (guests != null) {
-            val (with, size) = seatGuests(seats, count, guests, seated)
+            // Without a free seat, someone from an earlier game makes way.
+            val room = if (inProgress) seats else friendsFirst(seats).let { all ->
+                val new = guests.count { g -> all.none { it.friendId == g.uid } }
+                val free = all.drop(1).count { it.isFree() }
+                all.dropLast(minOf(maxOf(new - free, 0), all.drop(1).count { !it.isFree() && it.friendId == null })).let { kept ->
+                    kept + List(all.size - kept.size) { Seat("Player ${kept.size + it + 1}") }
+                }
+            }
+            val (with, size) = seatGuests(room, count, guests, seated)
+            val changed = guests.map { it.uid } != seated.map { it.uid }
             seats = with
-            count = size
             seated = guests
+            if (inProgress) count = size
+            else if (changed) {
+                arrange()
+                if (guests.isNotEmpty() && friends.myName != null && seats[0].isFree()) seats = listOf(seats[0].copy(name = friends.myName)) + seats.drop(1)
+            }
         }
     }
     fun edit(i: Int, change: (Seat) -> Seat) { seats = seats.mapIndexed { n, s -> if (n == i) change(s) else s } }
@@ -205,7 +237,12 @@ internal fun GameSetup(
             }
             Text("Players", style = MaterialTheme.typography.titleMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                (MIN_PLAYERS..MAX_PLAYERS).forEach { n -> FilterChip(count == n, onClick = { count = n }, label = { Text("$n") }) }
+                (MIN_PLAYERS..MAX_PLAYERS).forEach { n -> 
+                    FilterChip(
+                        count == n, enabled = n >= people, label = { Text("$n") },
+                        onClick = { choseCount = true; count = n; if (!inProgress || n != game!!.players.size) seats = friendsFirst(seats) },
+                    )
+                }
             }
             Text("Starting life", style = MaterialTheme.typography.titleMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -231,6 +268,7 @@ internal fun GameSetup(
                                     seated = seated.filter { it.uid != seat.friendId }
                                     if (guests?.any { it.uid == seat.friendId } == true) friends.onRemove(seat.friendId)
                                     edit(i) { Seat("Player ${i + 1}") }
+                                    if (!inProgress) arrange()
                                 }) { Icon(Icons.Filled.Close, contentDescription = "Take ${seat.name} out") }
                                 else PlayerPicker(
                                     seat, players, seated = seats.take(count).mapNotNull { it.playerId },

@@ -22,6 +22,7 @@ import com.mtgscanner.app.sync.NotAllowedException
 import com.mtgscanner.app.sync.Share
 import com.mtgscanner.app.sync.SharedCard
 import com.mtgscanner.app.sync.Write
+import com.mtgscanner.app.ui.friendsFirst
 import com.mtgscanner.app.ui.seatGuests
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -455,5 +456,8 @@ class FriendsTest {
         val full = seatGuests(empty.mapIndexed { i, s -> if (i == 0) s else s.copy(name = "f$i", friendId = "f$i") }, 6, listOf(guest("Z")), emptyList())
         assertEquals(null, full.first.find { it.friendId == "Z" })
         assertEquals("f1", full.first[1].name)
+        // Whoever isn't a friend comes last, and is the first to go from a smaller game.
+        val mixed = listOf(Seat("Me"), Seat("Zed"), Seat("Player 3"), Seat("Bo", friendId = "B"))
+        assertEquals(listOf("Me", "Bo", "Zed", "Player 4"), friendsFirst(mixed).map { it.name })
     }
 }

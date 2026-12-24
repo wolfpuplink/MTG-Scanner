@@ -138,7 +138,7 @@ fun GameScreen(
                 onKeep = { seats -> vm.changeSeats(seats); setupOf = null },
                 onStart = { seats, life -> vm.start(seats, life); setupOf = null },
                 friends = if (!account.available) null else FriendsInSetup(
-                    ready = social.friends.any { it.accepted }, guests = hosting?.guests, error = social.error, 
+                    ready = social.friends.any { it.accepted }, myName = social.profile?.name, guests = hosting?.guests, error = social.error, 
                     tables = if (deckId == null) social.tables else emptyList(), working = social.working, onJoin = friends::join,
                     onOpen = { if (it) friends.openTable() else friends.closeTable() }, onRemove = friends::removeGuest, onFriends = onFriends,
                 ),
