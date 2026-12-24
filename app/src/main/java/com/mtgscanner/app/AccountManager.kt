@@ -56,7 +56,7 @@ class AccountManager(
     private val lock = Mutex()
     private var waiting: Job? = null
 
-    private var login: Login? = prefs.getString("uid", null)?.let {
+    @Volatile private var login: Login? = prefs.getString("uid", null)?.let {
         Login(it, prefs.getString("email", null).orEmpty(), prefs.getString("refreshToken", null).orEmpty())
     }
     private val _state = MutableStateFlow(AccountState(login?.email, savedAt = prefs.getLong("savedAt", 0).takeIf { it > 0 }))
@@ -64,23 +64,23 @@ class AccountManager(
 
     init {
         if (available) scope.launch {
-            repo.syncChanges().collect { if (login != null) syncIn(QUIET_MS) }
+            repo.syncChanges().collect { if (login != null) syncSoon() }
         }
     }
 
-    /** Called when the app is opened, and when it's left. */
+    /** Called when the app is opened, and when it's left. Nothing puts this off, as the app may be closed any moment. */
     fun syncNow() {
-        if (available && login != null) syncIn(0)
+        if (available && login != null) scope.launch { sync() }
     }
 
     /** Waits for a pause, so that a run of scans is sent in one go. */
     @Synchronized
-    private fun syncIn(wait: Long) {
+    private fun syncSoon() {
         waiting?.cancel()
         waiting = scope.launch {
-            delay(wait)
+            delay(QUIET_MS)
             // From here on it isn't to be cancelled by the next change.
-            scope.launch { sync(quiet = wait > 0) }
+            scope.launch { sync(quiet = true) }
         }
     }
 
