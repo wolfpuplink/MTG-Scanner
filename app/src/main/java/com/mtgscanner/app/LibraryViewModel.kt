@@ -1,5 +1,7 @@
 package com.mtgscanner.app
 
+import com.mtgscanner.app.data.GameResult
+import com.mtgscanner.app.data.DeckOutcome
 import com.mtgscanner.app.data.DeckImport
 import com.mtgscanner.app.data.ImportCard
 import com.mtgscanner.app.data.db.DeckCardItem
@@ -252,6 +254,12 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun importDeck(name: String, format: DeckFormat?, cards: List<ImportCard>, ownAll: Boolean, ownBasics: Boolean): Long =
         repo.importDeck(name, format, cards) { ownAll || (ownBasics && it.isBasic) }
+
+    // Results
+    fun results(deckId: Long) = repo.observeResults(deckId)
+    fun addResult(deckId: Long, result: GameResult) = launch { repo.addResults(listOf(DeckOutcome(deckId, result, ""))) }
+    fun deleteResult(id: Long) = launch { repo.deleteResult(id) }
+    suspend fun hasTwoCommanders(deckId: Long) = repo.observeDeckCards(deckId).first().count { it.commander } == 2
 
     fun deleteDeck(id: Long) = launch { repo.deleteDeck(id) }
     fun clearHistory() = launch { repo.clearHistory() }

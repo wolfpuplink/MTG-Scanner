@@ -1,5 +1,6 @@
 package com.mtgscanner.app.ui
 
+import com.mtgscanner.app.GameViewModel
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -42,6 +43,7 @@ private object Routes {
     const val CARD = "card/{id}"
     const val DECK = "deck/{id}"
     const val DECK_IMPORT = "decks/import"
+    const val GAME = "game?deck={deck}"
     const val DECK_IDEAS = "deck/{id}/ideas"
     const val DECK_CHECK = "deck/{id}/check"
     const val SET = "set/{id}"
@@ -49,6 +51,7 @@ private object Routes {
     const val FOLDER_ADD = "folder/{id}/add"
     const val SESSION = "session/{id}"
     const val SETTINGS = "settings"
+    fun game(deckId: Long? = null) = "game?deck=${deckId ?: -1}"
     fun box(id: Long) = "box/$id"
     fun pack(id: Long) = "pack/$id"
     fun scanPack(id: Long) = "pack/$id/scan"
@@ -77,6 +80,7 @@ fun AppNav(
     scanner: ScannerViewModel,
     library: LibraryViewModel,
     boxes: BoxesViewModel,
+    game: GameViewModel,
     valueAlert: ValueAlert,
     hasCamera: Boolean,
     cameraPermissionScreen: @Composable () -> Unit,
@@ -187,7 +191,17 @@ fun AppNav(
             composable(Routes.SESSION, arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
                 SessionScreen(entry.arguments?.getLong("id") ?: 0L, library, onBack = { nav.popBackStack() }, openCard)
             }
-            composable(Routes.DECKS) { DecksScreen(library, onOpenDeck = openDeck, onImport = { nav.navigate(Routes.DECK_IMPORT) }) }
+            composable(Routes.DECKS) { 
+                DecksScreen(
+                    library, onOpenDeck = openDeck, onImport = { nav.navigate(Routes.DECK_IMPORT) },
+                    onPlay = { nav.navigate(Routes.game()) },
+                )
+            }
+            composable(
+                Routes.GAME, arguments = listOf(navArgument("deck") { type = NavType.LongType; defaultValue = -1L }),
+            ) { entry ->
+                GameScreen(game, library, entry.arguments?.getLong("deck")?.takeIf { it >= 0 }, onBack = { nav.popBackStack() })
+            }
             composable(Routes.DECK_IMPORT) {
                 DeckImportScreen(
                     library,
@@ -214,6 +228,7 @@ fun AppNav(
                     onOpenCard = openCard,
                     onCheck = { nav.navigate(Routes.deckCheck(deckId)) },
                     onIdeas = { nav.navigate(Routes.deckIdeas(deckId)) },
+                    onPlay = { nav.navigate(Routes.game(deckId)) },
                 )
             }
             composable(Routes.DECK_IDEAS, arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->

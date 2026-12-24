@@ -207,12 +207,44 @@ class DataTest {
     }
 
     /** Puts deck_cards back to how versions 4 to 8 had it. */
-    private fun removeWanted(db: SQLiteDatabase) = listOf(
-        "DROP TABLE deck_cards",
-        """CREATE TABLE deck_cards (deckId INTEGER NOT NULL, cardId TEXT NOT NULL, foil INTEGER NOT NULL,
-           quantity INTEGER NOT NULL, commander INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(deckId, cardId, foil))""",
-        "CREATE INDEX index_deck_cards_cardId ON deck_cards (cardId)",
+    private fun removeWanted(db: SQLiteDatabase) {
+        removeResults(db)
+        listOf(
+            "DROP TABLE deck_cards",
+            """CREATE TABLE deck_cards (deckId INTEGER NOT NULL, cardId TEXT NOT NULL, foil INTEGER NOT NULL,
+               quantity INTEGER NOT NULL, commander INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(deckId, cardId, foil))""",
+            "CREATE INDEX index_deck_cards_cardId ON deck_cards (cardId)",
+        ).forEach(db::execSQL)
+    }
+
+    /** Takes out what version 10 added. */
+    private fun removeResults(db: SQLiteDatabase) = listOf(
+        "DROP TABLE deck_results", "DROP TABLE session_cards",
+        """CREATE TABLE session_cards (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, sessionId INTEGER NOT NULL,
+           cardId TEXT NOT NULL, foil INTEGER NOT NULL, scannedAt INTEGER NOT NULL, owned INTEGER NOT NULL,
+           folderId INTEGER, deckId INTEGER)""",
+        "CREATE INDEX index_session_cards_sessionId ON session_cards (sessionId)",
+        "CREATE INDEX index_session_cards_cardId ON session_cards (cardId)",
     ).forEach(db::execSQL)
+
+    @Test fun `version 9 decks and scans survive gaining records`() = runBlocking {
+        val now = MtgDatabase.create(context)
+        val old = Repository(now, ScryfallClient())
+        old.recordScan(card("a", cardmarketId = 1))
+        val deck = old.createDeck("Elves")
+        old.changeDeck(deck, "a", false, 2)
+        now.close()
+        SQLiteDatabase.openDatabase(context.getDatabasePath(MtgDatabase.NAME).path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            removeResults(db)
+            db.execSQL("INSERT INTO session_cards VALUES (4, 1, 'a', 0, 5, 1, NULL, $deck)")
+            db.execSQL("PRAGMA user_version = 9")
+        }
+        val upgraded = MtgDatabase.create(context)
+        assertEquals(deck to null, upgraded.dao().getSessionCard(4)!!.let { it.filing.deckId to it.filled })
+        val summary = upgraded.dao().observeDecks().first().single()
+        assertEquals(2 to 0, summary.cardCount to summary.record.games)
+        upgraded.close()
+    }
 
     @Test fun `version 8 decks own all their cards`() = runBlocking {
         val now = MtgDatabase.create(context)

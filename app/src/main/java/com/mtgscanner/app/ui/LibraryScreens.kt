@@ -92,7 +92,7 @@ import java.util.Date
 import java.util.Locale
 
 private val timeFormat = SimpleDateFormat("d MMM, HH:mm", Locale.UK)
-private val dateFormat = SimpleDateFormat("d MMM yyyy", Locale.UK)
+internal val dateFormat = SimpleDateFormat("d MMM yyyy", Locale.UK)
 
 @Composable
 internal fun Loading() {
@@ -309,7 +309,7 @@ fun CollectionScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DecksScreen(library: LibraryViewModel, onOpenDeck: (Long) -> Unit, onImport: () -> Unit) {
+fun DecksScreen(library: LibraryViewModel, onOpenDeck: (Long) -> Unit, onImport: () -> Unit, onPlay: () -> Unit) {
     val decks by library.decks.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { library.updateBrackets() }
     var tag by rememberSaveable { mutableStateOf<String?>(null) }
@@ -317,7 +317,10 @@ fun DecksScreen(library: LibraryViewModel, onOpenDeck: (Long) -> Unit, onImport:
 
     Scaffold(
         contentWindowInsets = WindowInsets(0),
-        topBar = { TopAppBar(title = { Text("Decks") }, actions = { TextButton(onClick = onImport) { Text("Import") } }) },
+        topBar = { TopAppBar(title = { Text("Decks") }, actions = {
+            TextButton(onClick = onPlay) { Text("Life counter") }
+            TextButton(onClick = onImport) { Text("Import") }
+        }) },
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = { creating = true },
@@ -378,6 +381,7 @@ fun DeckDetailScreen(
     onOpenCard: (String) -> Unit,
     onCheck: () -> Unit,
     onIdeas: () -> Unit,
+    onPlay: () -> Unit,
 ) {
     val context = LocalContext.current
     val deckFlow = remember(deckId) { library.deck(deckId) }
@@ -388,6 +392,9 @@ fun DeckDetailScreen(
     var confirmDelete by remember { mutableStateOf(false) }
     var showMissing by remember { mutableStateOf(false) }
     val spareNames by library.spareNames.collectAsStateWithLifecycle()
+    val resultsFlow = remember(deckId) { library.results(deckId) }
+    val results by resultsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    var showRecord by remember { mutableStateOf(false) }
     var tagging by remember { mutableStateOf(false) }
     val cardTags by library.cardTags.collectAsStateWithLifecycle()
     var collapsed by rememberSaveable { mutableStateOf(listOf<String>()) }
@@ -434,6 +441,9 @@ fun DeckDetailScreen(
                     onIdeas = onIdeas,
                     onTags = { tagging = true },
                     onMissing = { showMissing = true },
+                    record = results.record(),
+                    onRecord = { showRecord = true },
+                    onPlay = onPlay,
                 )
             }
             // Works out the bracket once the deck has stopped changing.
@@ -509,6 +519,9 @@ fun DeckDetailScreen(
             onShare = { shareText(context, "Missing from ${deck?.name}", wantedText(missing.map { it.card.name to it.wanted })) },
         )
     }
+    if (showRecord) ModalBottomSheet(onDismissRequest = { showRecord = false }) {
+        RecordContent(results, onAdd = { library.addResult(deckId, it) }, onDelete = library::deleteResult)
+    }
     if (tagging) ModalBottomSheet(onDismissRequest = { tagging = false }) {
         DeckTagsContent(
             deck?.tags.orEmpty(),
@@ -530,7 +543,7 @@ fun DeckDetailScreen(
     if (confirmDelete) {
         ConfirmDialog(
             title = "Delete “${deck?.name.orEmpty()}”?",
-            body = "The cards stay in your collection.",
+            body = "The cards stay in your collection." + if (results.isEmpty()) "" else " Its record goes too.",
             confirmLabel = "Delete",
             onConfirm = {
                 confirmDelete = false
@@ -550,7 +563,8 @@ private fun DeckTile(deck: DeckSummary, onClick: () -> Unit) {
         listOfNotNull(
             DeckFormat.of(deck.format)?.label,
             cardCount(deck.cardCount),
-            if (deck.wanted > 0) "${deck.wanted} missing" else "created ${dateFormat.format(Date(deck.createdAt))}",
+            if (deck.record.games > 0) "${deck.record.short} record" else null,
+            if (deck.wanted > 0) "${deck.wanted} missing" else if (deck.record.games > 0) null else "created ${dateFormat.format(Date(deck.createdAt))}",
         ).joinToString(" · "),
         deck.coverUrl, deck.coverArtist, onClick,
         badge = deck.bracket?.takeIf { deck.format == DeckFormat.COMMANDER.key }?.let { "Bracket $it" },

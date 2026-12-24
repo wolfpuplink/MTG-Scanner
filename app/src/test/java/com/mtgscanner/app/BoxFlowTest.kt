@@ -57,6 +57,7 @@ class BoxFlowTest {
                         scanner = models[ScannerViewModel::class.java],
                         library = models[LibraryViewModel::class.java],
                         boxes = models[BoxesViewModel::class.java],
+                        game = models[GameViewModel::class.java],
                         valueAlert = app.valueAlert,
                         hasCamera = false,
                         cameraPermissionScreen = { Text("Camera needed") },

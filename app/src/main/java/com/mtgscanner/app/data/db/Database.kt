@@ -1,5 +1,7 @@
 package com.mtgscanner.app.data.db
 
+import com.mtgscanner.app.data.DeckRecord
+import com.mtgscanner.app.data.GameResult
 import android.content.Context
 import androidx.room.ColumnInfo
 import androidx.room.Dao
@@ -147,6 +149,21 @@ data class SessionCard(
     val foil: Boolean,
     val scannedAt: Long,
     @Embedded val filing: Filing,
+    /** The missing card of its deck that this one filled in for, so that taking it out lists that as missing again. */
+    @Embedded(prefix = "filled_") val filled: FilledSlot? = null,
+)
+
+data class FilledSlot(val cardId: String, val foil: Boolean)
+
+/** How one game went for a deck. */
+@Entity(tableName = "deck_results", indices = [Index("deckId")])
+data class DeckResult(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val deckId: Long,
+    val playedAt: Long,
+    val result: GameResult,
+    /** Names of the other players and their decks. Empty when it was added by hand. */
+    val opponents: String,
 )
 
 /** Where a scanned card is kept. Nowhere yet by default. */
@@ -276,6 +293,7 @@ data class DeckSummary(
     /** Pictures of the commander, or of the dearest card when there's none. One per line, as cards store them. */
     val coverImages: String?,
     val coverArtist: String?,
+    @Embedded val record: DeckRecord,
 ) {
     val coverUrl: String? get() = artUrl(coverImages)
 }
@@ -576,7 +594,10 @@ interface MtgDao {
     // Decks
     @Query(
         """SELECT d.id, d.name, d.createdAt, d.format, d.bracket, d.bracketAt, d.tags, COALESCE(SUM(dc.quantity), 0) AS cardCount,
-           COALESCE(SUM(dc.wanted), 0) AS wanted, cover.imageUrls AS coverImages, cover.artist AS coverArtist
+           COALESCE(SUM(dc.wanted), 0) AS wanted, cover.imageUrls AS coverImages, cover.artist AS coverArtist,
+           (SELECT COUNT(*) FROM deck_results r WHERE r.deckId = d.id AND r.result = 'WIN') AS wins,
+           (SELECT COUNT(*) FROM deck_results r WHERE r.deckId = d.id AND r.result = 'LOSS') AS losses,
+           (SELECT COUNT(*) FROM deck_results r WHERE r.deckId = d.id AND r.result = 'DRAW') AS draws
            FROM decks d LEFT JOIN deck_cards dc ON dc.deckId = d.id
            LEFT JOIN cards cover ON cover.id = (
                SELECT c.id FROM deck_cards x JOIN cards c ON c.id = x.cardId WHERE x.deckId = d.id
@@ -597,8 +618,15 @@ interface MtgDao {
     suspend fun deleteDeck(id: Long) {
         deleteDeckCards(id)
         forgetDeck(id)
+        deleteResults(id)
         deleteDeckRow(id)
     }
+
+    @Insert suspend fun insertResult(result: DeckResult): Long
+    @Query("SELECT * FROM deck_results WHERE deckId = :deckId ORDER BY playedAt DESC, id DESC")
+    fun observeResults(deckId: Long): Flow<List<DeckResult>>
+    @Query("DELETE FROM deck_results WHERE id = :id") suspend fun deleteResult(id: Long)
+    @Query("DELETE FROM deck_results WHERE deckId = :deckId") suspend fun deleteResults(deckId: Long)
 
     @Query(
         """SELECT c.*, dc.foil, dc.quantity, dc.commander, dc.wanted FROM deck_cards dc
@@ -675,10 +703,10 @@ class Converters {
     entities = [
         Card::class, HistoryEntry::class, CollectionEntry::class, Deck::class, DeckCard::class,
         BoosterBox::class, Pack::class, PackCard::class, CardmarketPrice::class,
-        Folder::class, FolderCard::class, CardSet::class, ScanSession::class, SessionCard::class,
+        Folder::class, FolderCard::class, CardSet::class, ScanSession::class, SessionCard::class, DeckResult::class,
         CardTags::class,
     ],
-    version = 9,
+    version = 10,
     exportSchema = false,
 )
 @TypeConverters(Converters::class)
@@ -690,11 +718,22 @@ abstract class MtgDatabase : RoomDatabase() {
             Room.databaseBuilder(context, MtgDatabase::class.java, NAME)
                 .addMigrations(
                     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
-                    MIGRATION_8_9,
+                    MIGRATION_8_9, MIGRATION_9_10,
                 )
                 .build()
 
         const val NAME = "mtg.db"
+
+        /** Version 10 keeps each deck's results, and which missing card a scan filled in for. */
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) = listOf(
+                "ALTER TABLE session_cards ADD COLUMN filled_cardId TEXT",
+                "ALTER TABLE session_cards ADD COLUMN filled_foil INTEGER",
+                """CREATE TABLE deck_results (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, deckId INTEGER NOT NULL,
+                   playedAt INTEGER NOT NULL, result TEXT NOT NULL, opponents TEXT NOT NULL)""",
+                "CREATE INDEX index_deck_results_deckId ON deck_results (deckId)",
+            ).forEach(db::execSQL)
+        }
 
         /** Version 9 lets decks list cards that aren't owned yet. */
         val MIGRATION_8_9 = object : Migration(8, 9) {

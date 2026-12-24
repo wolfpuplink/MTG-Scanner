@@ -93,6 +93,27 @@ class DeckImportTest {
         assertEquals(1, owned()["bear"])
     }
 
+    @Test fun `undoing a scan lists the card as missing again`() = runBlocking {
+        val deck = repo.importDeck("New", DeckFormat.COMMANDER, listOf(ImportCard(bear, 1, false, true))) { false }
+        val scan = repo.addToSession(bearAlt, Filing(owned = true, deckId = deck))
+        assertEquals(mapOf("bear-alt" to (1 to 0)), deck(deck))
+        repo.replaceCopy(Place.InSession(scan), "bear-alt", false, "bear-alt", true)
+        repo.moveSessionCards(listOf(scan), Filing(owned = true))
+        assertEquals(mapOf("bear" to (1 to 1)), deck(deck))
+        assertEquals(true, repo.observeDeckCards(deck).first().single().commander)
+
+        repo.moveSessionCards(listOf(scan), Filing(owned = true, deckId = deck))
+        repo.removeFromSession(scan)
+        assertEquals(mapOf("bear" to (1 to 1)) to emptyMap<String, Int>(), deck(deck) to owned())
+
+        // A copy that was only added on top leaves nothing behind, nor does one the user has taken out since.
+        repo.removeFromSession(repo.addToSession(elf, Filing(owned = true, deckId = deck)))
+        val again = repo.addToSession(bear, Filing(owned = true, deckId = deck))
+        repo.changeDeck(deck, "bear", false, -1)
+        repo.removeFromSession(again)
+        assertEquals(emptyMap<String, Any>(), deck(deck))
+    }
+
     @Test fun `wanted copies change version and leave without touching the collection`() = runBlocking {
         val deck = repo.importDeck("New", null, listOf(ImportCard(bear, 2, false, false))) { false }
         repo.replaceCopy(Place.InDeck(deck), "bear", false, "bear-alt", true)

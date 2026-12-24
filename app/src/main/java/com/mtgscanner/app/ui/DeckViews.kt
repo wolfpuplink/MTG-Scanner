@@ -1,5 +1,8 @@
 package com.mtgscanner.app.ui
 
+import com.mtgscanner.app.data.DeckRecord
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.filled.ExpandLess
@@ -69,6 +72,9 @@ internal fun DeckHeader(
     onIdeas: () -> Unit,
     onTags: () -> Unit,
     onMissing: () -> Unit,
+    record: DeckRecord,
+    onRecord: () -> Unit,
+    onPlay: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth()) {
         Row(
@@ -78,6 +84,11 @@ internal fun DeckHeader(
         ) {
             FormatPicker(format, onPick = onFormat)
             if (format == DeckFormat.COMMANDER && bracket != null) FoilTag("Bracket $bracket", large = true)
+            Spacer(Modifier.weight(1f))
+            FilledTonalButton(onClick = onPlay, contentPadding = PaddingValues(start = 12.dp, end = 16.dp)) {
+                Icon(Icons.Filled.PlayArrow, contentDescription = null)
+                Text("Play")
+            }
         }
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
@@ -96,6 +107,9 @@ internal fun DeckHeader(
             colours = deckColours(cards),
         )
         val missing = cards.sumOf { it.wanted }
+        TextButton(onClick = onRecord, modifier = Modifier.padding(horizontal = 8.dp)) {
+            Text(if (record.games == 0) "No games recorded yet" else "Record ${record.short} · ${record.winRate}% wins · View")
+        }
         if (missing > 0) TextButton(onClick = onMissing, modifier = Modifier.padding(horizontal = 8.dp)) {
             Text("${cardCount(missing)} missing · ${formatEur(cards.sumOf { (it.card.eurValue(it.foil) ?: 0.0) * it.wanted })} · View")
         }
