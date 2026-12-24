@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mtgscanner.app.AccountManager
 import com.mtgscanner.app.AccountState
+import com.mtgscanner.app.MAX_FRIEND_NAME
 import com.mtgscanner.app.sync.FirstSync
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -77,10 +78,11 @@ private fun Messages(state: AccountState) {
 
 @Composable
 internal fun LogInContent(
-    state: AccountState, onLogIn: (String, String) -> Unit, onSignUp: (String, String) -> Unit, onReset: (String) -> Unit,
+    state: AccountState, onLogIn: (String, String) -> Unit, onSignUp: (String, String, String) -> Unit, onReset: (String) -> Unit,
 ) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var email by rememberSaveable { mutableStateOf("") }
+    var name by rememberSaveable { mutableStateOf("") }
     // Not saved, so that it never leaves memory.
     var password by remember { mutableStateOf("") }
     val creating = tab == 1
@@ -90,6 +92,10 @@ internal fun LogInContent(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     Tabs(listOf("Log in", "Create account"), tab, onPick = { tab = it })
+    if (creating) OutlinedTextField(
+        name, { name = it.take(MAX_FRIEND_NAME) }, singleLine = true, label = { Text("Name") }, modifier = Modifier.fillMaxWidth(),
+        supportingText = { Text("What friends see. They never see your email.") }, keyboardOptions = KeyboardOptions(KeyboardCapitalization.Words),
+    )
     OutlinedTextField(
         email, { email = it }, singleLine = true, label = { Text("Email") }, modifier = Modifier.fillMaxWidth(),
         keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Email),
@@ -97,8 +103,8 @@ internal fun LogInContent(
     PasswordField(password, { password = it }, hint = if (creating) "At least $MIN_PASSWORD characters" else null)
     Messages(state)
     Button(
-        onClick = { if (creating) onSignUp(email, password) else onLogIn(email, password) },
-        enabled = !state.working && email.isNotBlank() && password.length >= if (creating) MIN_PASSWORD else 1,
+        onClick = { if (creating) onSignUp(email, password, name) else onLogIn(email, password) },
+        enabled = !state.working && email.isNotBlank() && (!creating || name.isNotBlank()) && password.length >= if (creating) MIN_PASSWORD else 1,
         modifier = Modifier.fillMaxWidth(),
     ) {
         if (state.working) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)

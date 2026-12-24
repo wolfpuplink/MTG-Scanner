@@ -125,7 +125,10 @@ class AccountManager(
     }
 
     fun logIn(email: String, password: String) = act { start(firebase.logIn(email.trim(), password)) }
-    fun signUp(email: String, password: String) = act { start(firebase.signUp(email.trim(), password)) }
+    /** [name] is what friends will see. */
+    fun signUp(email: String, password: String, name: String = "") = act {
+        start(firebase.signUp(email.trim(), password).also { friends.setFirstName(it.uid, name) })
+    }
 
     private fun start(new: Login) {
         login = new

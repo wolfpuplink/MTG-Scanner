@@ -67,8 +67,8 @@ class FriendsScreenTest {
                 repo.saveVersion(parseCard(JSONObject("""{"id":"c$i","name":"$card","type_line":"$type","set":"mkm","set_name":"Karlov","collector_number":"$i","rarity":"rare","finishes":["nonfoil"],"prices":{"eur":"2.50"}}""")))
             }
         }
-        account.signUp("$name@example.com", "long enough")
-        compose.waitUntil(10_000) { account.friends.state.value.loaded }
+        account.signUp("$name@example.com", "long enough", name)
+        compose.waitUntil(10_000) { account.friends.state.value.profile != null }
         return repo to account
     }
 
@@ -81,15 +81,18 @@ class FriendsScreenTest {
     private fun wait(text: String) = compose.waitUntilAtLeastOneExists(hasText(text, substring = true), 10_000)
 
     @Test fun `from choosing a name to a friend's seat`() {
-        val (annRepo, ann) = phone("ann")
-        val (boRepo, bo) = phone("bo")
+        val (annRepo, ann) = phone("Ann")
+        val (boRepo, bo) = phone("Bo")
         runBlocking {
             annRepo.changeCollection("c0", false, 3)
             val deck = boRepo.createDeck("Burn")
             boRepo.changeDeck(deck, "c1", false, 4)
         }
         bo.friends.saveProfile("Bo", setOf(Share.DECKS))
-        compose.waitUntil(10_000) { bo.friends.state.value.profile != null }
+        compose.waitUntil(10_000) { !bo.friends.state.value.working }
+        // As when the app is left.
+        ann.syncNow()
+        bo.syncNow()
         val decks = runBlocking { boRepo.decks }
 
         var shown by mutableStateOf("ann")
@@ -117,10 +120,8 @@ class FriendsScreenTest {
             }
         }
 
-        wait("Your name")
-        compose.onNode(hasSetTextAction()).performTextInput("Ann")
-        press("Continue")
         wait("Friends see you as Ann")
+        compose.onNodeWithText(ann.friends.state.value.profile!!.code.chunked(4).joinToString("-")).assertExists()
         compose.onNode(hasSetTextAction()).performTextInput(bo.friends.state.value.profile!!.code)
         press("Add")
         wait("Bo has been asked")

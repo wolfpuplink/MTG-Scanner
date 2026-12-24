@@ -12,7 +12,6 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -68,11 +67,11 @@ class AccountScreenTest {
     }
 
     private fun fill(email: String, password: String) {
-        val fields = compose.onAllNodes(hasSetTextAction())
-        fields.onFirst().performTextClearance()
-        fields.onFirst().performTextInput(email)
-        fields.onLast().performTextClearance()
-        fields.onLast().performTextInput(password)
+        listOf("Email" to email, "Password" to password).forEach { (label, text) ->
+            val field = compose.onNode(hasSetTextAction() and hasText(label))
+            field.performTextClearance()
+            field.performTextInput(text)
+        }
     }
 
     private fun wait(text: String) = compose.waitUntilAtLeastOneExists(hasText(text, substring = true), 10_000)
@@ -89,8 +88,12 @@ class AccountScreenTest {
         val button = compose.onAllNodes(hasText("Create account") and hasClickAction()).onLast()
         button.assertIsNotEnabled()
         fill("me@example.com", "long enough")
+        button.assertIsNotEnabled()
+        compose.onNode(hasSetTextAction() and hasText("Name")).performTextInput("Wolfie")
         button.performClick()
         wait("Everything saved")
+        compose.waitUntil("a friend code by registering", 10_000) { a.friends.state.value.profile?.name == "Wolfie" }
+        assertEquals(8, a.friends.state.value.profile!!.code.length)
 
         shown = b
         fill("me@example.com", "wrong")
