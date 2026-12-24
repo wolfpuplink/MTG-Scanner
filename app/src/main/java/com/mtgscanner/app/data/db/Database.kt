@@ -678,6 +678,7 @@ interface MtgDao {
     @Insert suspend fun insertResult(result: PlayedGame): Long
     @Query("SELECT * FROM played_games WHERE deckId = :deckId ORDER BY playedAt DESC, id DESC")
     fun observeResults(deckId: Long): Flow<List<PlayedGame>>
+    @Query("SELECT * FROM played_games WHERE opponents != ''") fun observeGamesWithOthers(): Flow<List<PlayedGame>>
     @Query("DELETE FROM played_games WHERE id = :id") suspend fun deleteResult(id: Long)
     // A game goes once neither its deck nor its player is left.
     @Query("DELETE FROM played_games WHERE deckId = :deckId AND playerId IS NULL") suspend fun deleteDeckGames(deckId: Long)

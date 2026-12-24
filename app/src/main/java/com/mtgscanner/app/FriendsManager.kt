@@ -1,5 +1,11 @@
 package com.mtgscanner.app
 
+import java.util.concurrent.ConcurrentHashMap
+import com.mtgscanner.app.data.GameRecord
+import com.mtgscanner.app.data.Together
+import com.mtgscanner.app.data.together
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import com.mtgscanner.app.data.Card
@@ -56,6 +62,9 @@ data class OpenTable(
 
 /** A friend who joined the user's game. */
 data class Guest(val uid: String, val name: String, val deckId: String?, val deckName: String?, val partners: Boolean, val colour: Int? = null)
+
+/** What a friend shares, in numbers. Null for what they don't share, or haven't got. */
+data class FriendTotals(val decks: Int?, val cards: Int?, val record: GameRecord?)
 
 data class Hosting(
     val id: String,
@@ -292,6 +301,31 @@ class FriendsManager(
 
     suspend fun collectionOf(uid: String): SharedCollection? = shared(uid, Share.COLLECTION)?.let(SharedCollection::read)
     suspend fun decksOf(uid: String): List<SharedDeck>? = shared(uid, Share.DECKS)?.let(SharedDeck::list)
+
+    private val totals = ConcurrentHashMap<String, Pair<Long, FriendTotals>>()
+
+    /** Remembered for a while, as it takes all that they share to count it. Null without a connection. */
+    suspend fun totalsOf(uid: String): FriendTotals? {
+        val now = System.currentTimeMillis()
+        totals[uid]?.let { (at, known) -> if (now - at < TOTALS_MS) return known }
+        return try {
+            val decks = decksOf(uid)
+            val games = decks?.mapNotNull { it.record }?.ifEmpty { null }
+            FriendTotals(
+                decks?.size, collectionOf(uid)?.cards?.sumOf { it.quantity },
+                games?.reduce { a, b -> GameRecord(a.wins + b.wins, a.losses + b.losses, a.draws + b.draws) },
+            ).also { totals[uid] = now to it }
+        } catch (e: IOException) {
+            null
+        }
+    }
+
+    /** The games played with each friend, by their id. */
+    val together: Flow<Map<String, Together>> = combine(_state, repo.gamesWithOthers, repo.players) { state, games, players ->
+        val names = players.associate { it.id to it.name }
+        state.friends.filter { it.accepted }.associate { it.uid to together(it.name, state.profile?.name.orEmpty(), games, names) }
+    }.distinctUntilChanged()
+
     fun cardDetails(ids: Collection<String>): Flow<Map<String, Card>> = repo.cardDetails(ids)
     suspend fun tagsOf(cards: Collection<Card>) = repo.tagsOf(cards)
 
@@ -465,7 +499,7 @@ class FriendsManager(
         publish(it)
     }
 
-    fun forget() { _state.value = FriendsState(); game.forget() }
+    fun forget() { _state.value = FriendsState(); totals.clear(); game.forget() }
 
     suspend fun deleteData(login: Login) = lock.withLock {
         deleted = login.uid
@@ -533,6 +567,7 @@ class FriendsManager(
 const val MAX_FRIEND_NAME = 20
 
 /** A game nobody started is no longer shown after this. */
+private const val TOTALS_MS = 5 * 60 * 1000L
 private const val TABLE_MS = 2 * 60 * 60 * 1000L
 /** Null for a game that every friend may join, as in older versions. */
 private fun Document.invited() = fields["invited"] as? List<*>
