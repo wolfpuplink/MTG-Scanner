@@ -114,6 +114,20 @@ class AccountScreenTest {
         assertEquals("logging out is for one phone", "me@example.com" to null, a.state.value.email to b.state.value.email)
     }
 
+    @Test fun `leaving right after a change saves it at once`() {
+        val (repo, account) = phone("a")
+        account.signUp("me@example.com", "long enough")
+        compose.waitUntil(10_000) { account.state.value.savedAt != null }
+        // Noticing the change, at whatever moment that happens, mustn't put the save off.
+        repeat(60) {
+            val saves = firebase.saves
+            runBlocking { repo.changeCollection("a", false, 1) }
+            Thread.sleep(it / 20L, it % 20 * 50_000)
+            account.syncNow()
+            compose.waitUntil("change $it is saved", 5_000) { firebase.saves > saves }
+        }
+    }
+
     @Test fun `a phone with its own cards waits for an answer`() {
         val (repoA, a) = phone("a")
         val (repoB, b) = phone("b")
