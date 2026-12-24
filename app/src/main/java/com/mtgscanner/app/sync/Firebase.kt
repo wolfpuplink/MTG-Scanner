@@ -23,8 +23,8 @@ data class FirebaseProject(
     val store: String = "https://firestore.googleapis.com/v1",
 ) {
     companion object {
-        /** Blank until the project exists, which hides accounts from the app. */
-        val LIVE = FirebaseProject(id = "", apiKey = "")
+        /** Leave the id blank to hide accounts from the app. */
+        val LIVE = FirebaseProject(id = "scrywolf-c46e7", apiKey = "AIzaSyCt41A1oEytXdTXljUQVgwffV5r3cVONiM")
     }
 }
 
