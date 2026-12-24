@@ -1,5 +1,7 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -47,7 +49,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mtgscanner.app.LibraryViewModel
 
 internal const val MAX_NAME = 24
-private val COLOUR_NAMES = listOf("Green", "Blue", "Purple", "Pink", "Orange", "Lime")
+internal val COLOUR_NAMES = listOf("Green", "Blue", "Purple", "Pink", "Orange", "Lime", "Red", "Yellow", "Turquoise", "White", "Grey", "Bronze")
 
 /** A player's initial on their colour. */
 @Composable
@@ -198,20 +200,26 @@ private fun PlayerDialog(
     )
 }
 
+/** Colours to choose from. Those that are [taken] show whose they are. */
 @Composable
-private fun ColourPicker(picked: Int, onPick: (Int) -> Unit) {
-    Row {
-        SeatColors.forEachIndexed { i, color ->
-            Box(
-                Modifier.weight(1f).selectable(i == picked, role = Role.RadioButton) { onPick(i) }
-                    .semantics { contentDescription = COLOUR_NAMES[i] }.padding(vertical = 6.dp),
-                contentAlignment = Alignment.Center,
-            ) {
+internal fun ColourPicker(
+    picked: Int?, taken: Map<Int, String> = emptyMap(), ring: Color = MaterialTheme.colorScheme.onSurface, onPick: (Int) -> Unit,
+) = Column {
+    SeatColors.indices.chunked(6).forEach { row ->
+        Row(Modifier.fillMaxWidth()) {
+            row.forEach { i ->
+                val by = taken[i]
                 Box(
-                    Modifier.size(38.dp)
-                        .then(if (i == picked) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier)
-                        .padding(6.dp).background(color, CircleShape),
-                )
+                    Modifier.weight(1f).selectable(i == picked, enabled = by == null, role = Role.RadioButton) { onPick(i) }
+                        .semantics { contentDescription = COLOUR_NAMES[i] + if (by != null) ", taken by $by" else "" }.padding(vertical = 5.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier.size(38.dp).then(if (i == picked) Modifier.border(3.dp, ring, CircleShape) else Modifier).padding(6.dp)
+                            .alpha(if (by == null) 1f else 0.45f).background(SeatColors[i], CircleShape).border(1.dp, Ink.copy(alpha = 0.25f), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) { if (by != null) Text(by.take(1).uppercase(), color = Ink, style = MaterialTheme.typography.labelMedium) }
+                }
             }
         }
     }

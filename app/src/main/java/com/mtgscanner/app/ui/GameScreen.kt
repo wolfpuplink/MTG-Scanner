@@ -93,7 +93,9 @@ private const val TABLES_MS = 10_000L
 private const val SHARED_MS = 3_000L
 
 /** One per seat. */
-internal val SeatColors = FoilColors + Color(0xFFDDEB8A)
+internal val SeatColors = FoilColors + listOf(
+    Color(0xFFDDEB8A), Color(0xFFFF8F85), Color(0xFFFFE14D), Color(0xFF4FC4DC), Color(0xFFF1F4F4), Color(0xFFAAB8C0), Color(0xFFCB9C6E),
+)
 
 /** [deckId] is a deck to play with, when opened from its page. [onPlaying] tells when a game fills the screen. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -143,6 +145,7 @@ fun GameScreen(
                     tables = if (deckId == null) social.tables else emptyList(), working = social.working, onJoin = friends::join,
                     onOpen = { if (it) friends.openTable() else friends.closeTable() }, onRemove = friends::removeGuest, onFriends = onFriends,
                 ),
+                saveColour = { p, colour -> library.updatePlayer(p.id, p.name, colour) },
                 onPlayers = onPlayers,
             )
         }
@@ -154,6 +157,12 @@ fun GameScreen(
     GameBoard(
         current, vm::change, onBack = onBack, onPlayers = { setupOf = current.startedAt }, onEnd = { ending = true },
         offline = shared?.offline == true,
+        // Friends choose on their own phones. Saved players keep theirs for the next game.
+        onColour = { seat, colour ->
+            vm.change { setColour(seat, colour) }
+            players?.find { it.id == current.seats[seat].playerId }?.let { library.updatePlayer(it.id, it.name, colour) }
+        },
+        mayColour = { current.seats[it].friendId == null },
     )
     if (ending) ModalBottomSheet(onDismissRequest = { ending = false }) {
         EndGameContent(
@@ -184,9 +193,11 @@ private fun JoinedGame(joined: Shared, account: AccountManager, decks: List<Deck
     if (game != null) {
         FullScreen(onPlaying)
         BackHandler(onBack = onBack)
+        val mine = game.seats.indexOfFirst { it.friendId == me }.takeIf { it >= 0 }
         GameBoard(
-            game, account.game::change, onBack = onBack, onPlayers = null, onEnd = { leaving = true }, offline = joined.offline,
-            mine = game.seats.indexOfFirst { it.friendId == me }.takeIf { it >= 0 },
+            game, account.game::change, onBack = onBack, onPlayers = null, onEnd = { leaving = true }, offline = joined.offline, mine = mine,
+            onColour = { seat, colour -> account.friends.myColour = colour; account.game.change { setColour(seat, colour) } },
+            mayColour = { it == mine },
         )
     } else {
         var choosing by remember { mutableStateOf(false) }
@@ -198,6 +209,9 @@ private fun JoinedGame(joined: Shared, account: AccountManager, decks: List<Deck
                 Text(joined.deckName?.let { "You're playing $it." } ?: "You haven't chosen a deck.")
                 Text("The life totals show up here when ${joined.hostName} starts the game.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text("Your colour", style = MaterialTheme.typography.titleMedium)
+                var colour by remember { mutableStateOf(account.friends.myColour) }
+                ColourPicker(colour) { colour = it; account.friends.chooseColour(joined.host, joined.table, it) }
                 if (joined.offline) Text("No connection. Trying again…", color = MaterialTheme.colorScheme.error)
                 social.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -251,6 +265,9 @@ internal fun GameBoard(
     offline: Boolean = false,
     /** The seat of whoever holds the phone. It's at the bottom, and all of the others face the same way. */
     mine: Int? = null,
+    onColour: (seat: Int, colour: Int) -> Unit = { _, _ -> },
+    /** Whether a seat's colour can be changed from this phone. */
+    mayColour: (seat: Int) -> Boolean = { false },
 ) {
     fun turn(players: Int, seat: Int) = if (mine != null) 0 else seatRotation(players, seat)
     var counting by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -280,7 +297,7 @@ internal fun GameBoard(
         counting?.takeIf { it < count }?.let { seat ->
             BackHandler { counting = null }
             Box(Modifier.fillMaxSize().turned(turn(count, seat))) {
-                CountersPanel(game, seat, colours, change, onDone = { counting = null })
+                CountersPanel(game, seat, colours, change, onColour = if (mayColour(seat)) ({ c -> onColour(seat, c) }) else null, onDone = { counting = null })
             }
         }
     }
@@ -389,7 +406,8 @@ private fun CounterStrip(player: Player, onClick: () -> Unit, modifier: Modifier
 /** Every counter of one player, facing them. */
 @Composable
 private fun CountersPanel(
-    game: LifeGame, seat: Int, colours: List<Color>, change: (LifeGame.() -> LifeGame) -> Unit, onDone: () -> Unit,
+    game: LifeGame, seat: Int, colours: List<Color>, change: (LifeGame.() -> LifeGame) -> Unit,
+    onColour: ((Int) -> Unit)?, onDone: () -> Unit,
 ) {
     val player = game.players[seat]
     Column(Modifier.fillMaxSize().background(colours[seat]).padding(12.dp)) {
@@ -432,6 +450,15 @@ private fun CountersPanel(
                             "${player.damageFrom(from, which)}", colours[from],
                         ) { change { changeDamage(seat, from, which, it) } }
                     }
+                }
+            }
+            if (onColour != null) item {
+                val shown = seatColours(game.seats)
+                Column(Modifier.fillMaxWidth().background(OnInk.copy(alpha = 0.55f), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    Text("Your colour", style = MaterialTheme.typography.titleSmall, color = Ink)
+                    ColourPicker(
+                        shown[seat], taken = game.seats.indices.minus(seat).associate { shown[it] to game.seats[it].name }, ring = Ink, onPick = onColour,
+                    )
                 }
             }
         }

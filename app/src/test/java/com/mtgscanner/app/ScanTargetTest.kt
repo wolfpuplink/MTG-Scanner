@@ -159,7 +159,7 @@ class ScanTargetTest {
             var settings by remember { mutableStateOf(false) }
             AppTheme {
                 Surface {
-                    if (settings) SettingsScreen(app.valueAlert, onBack = {})
+                    if (settings) SettingsScreen(app.valueAlert, app.look, onBack = {})
                     else Box(Modifier.background(Color.Black).padding(16.dp)) {
                         ScanControls(
                             autoScan = true, onAutoScan = {}, target = target, decks = decks, folders = emptyList(),

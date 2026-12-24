@@ -1,5 +1,8 @@
 package com.mtgscanner.app
 
+import android.graphics.Color
+import androidx.activity.SystemBarStyle
+import com.mtgscanner.app.ui.isDark
 import android.widget.Toast
 import android.Manifest
 import android.content.pm.PackageManager
@@ -45,7 +48,16 @@ class MainActivity : ComponentActivity() {
         (application as MtgApp).tagUpdater.updateIfStale()
         (application as MtgApp).updater.check()
         setContent {
-            AppTheme {
+            val look by (application as MtgApp).look.look.collectAsStateWithLifecycle()
+            val dark = look.isDark()
+            // The clock and battery have to stand out too.
+            LaunchedEffect(dark) {
+                enableEdgeToEdge(
+                    SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark },
+                    SystemBarStyle.auto(Color.argb(0xe6, 0xff, 0xff, 0xff), Color.argb(0x80, 0x1b, 0x1b, 0x1b)) { dark },
+                )
+            }
+            AppTheme(look) {
                 Surface(Modifier.fillMaxSize()) { App() }
             }
         }
@@ -96,6 +108,7 @@ private fun App(
         game = game,
         account = (context.applicationContext as MtgApp).account,
         valueAlert = (context.applicationContext as MtgApp).valueAlert,
+        look = (context.applicationContext as MtgApp).look,
         onCheckUpdates = { updater.checkNow { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } },
         hasCamera = hasCamera,
         cameraPermissionScreen = {

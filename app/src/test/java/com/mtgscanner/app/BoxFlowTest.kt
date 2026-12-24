@@ -60,6 +60,7 @@ class BoxFlowTest {
                         game = models[GameViewModel::class.java],
                         account = app.account,
                         valueAlert = app.valueAlert,
+                        look = app.look,
                         onCheckUpdates = {},
                         hasCamera = false,
                         cameraPermissionScreen = { Text("Camera needed") },

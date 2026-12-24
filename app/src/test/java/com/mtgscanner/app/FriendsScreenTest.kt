@@ -9,6 +9,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -54,6 +55,7 @@ class FriendsScreenTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val firebase = FakeFirebase()
     private val databases = ArrayList<MtgDatabase>()
+    private val accounts = ArrayList<AccountManager>()
 
     @After fun close() { databases.forEach { it.close() }; firebase.close() }
 
@@ -71,6 +73,7 @@ class FriendsScreenTest {
         }
         account.signUp("$name@example.com", "long enough", name)
         compose.waitUntil(10_000) { account.friends.state.value.profile != null }
+        accounts += account
         return repo to account
     }
 
@@ -80,7 +83,12 @@ class FriendsScreenTest {
         compose.onNodeWithText(text).performClick()
     }
 
-    private fun wait(text: String) = compose.waitUntilAtLeastOneExists(hasText(text, substring = true), 10_000)
+    /** Long enough for the app to look a second time, which it does after 15 seconds. */
+    private fun wait(text: String) = try {
+        compose.waitUntilAtLeastOneExists(hasText(text, substring = true), 30_000)
+    } catch (e: ComposeTimeoutException) {
+        throw AssertionError("No “$text”. " + accounts.joinToString { "${it.friends.state.value}" }, e)
+    }
 
     @Test fun `from choosing a name to a friend's seat`() {
         val (annRepo, ann) = phone("Ann")
