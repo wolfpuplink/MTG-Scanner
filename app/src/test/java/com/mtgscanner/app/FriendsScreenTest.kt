@@ -97,6 +97,8 @@ class FriendsScreenTest {
         var shown by mutableStateOf("ann")
         var opened by mutableStateOf("")
         var started: List<Seat>? = null
+        // Someone else was in seat 2 last time, and there were four.
+        val last = LifeGame.newGame(listOf("Player 1", "Zed", "Player 3", "Yan").map { Seat(it) }, 40, 1)
         compose.setContent {
             AppTheme {
                 Surface {
@@ -109,9 +111,9 @@ class FriendsScreenTest {
                         "friend" -> FriendScreen(opened, ann.friends, {}, {})
                         "friend of bo" -> FriendScreen(opened, bo.friends, {}, {})
                         "life" -> GameSetup(
-                            null, emptyList(), emptyList(), null, { false }, { _, _ -> 0 }, null, {}, { seats, _ -> started = seats },
+                            last, emptyList(), emptyList(), null, { false }, { _, _ -> 0 }, null, {}, { seats, _ -> started = seats },
                             FriendsInSetup(
-                                annState.friends.any { it.accepted }, annState.hosting?.guests, annState.error, emptyList(), false, { _, _ -> },
+                                annState.friends.any { it.accepted }, annState.profile?.name, annState.hosting?.guests, annState.error, emptyList(), false, { _, _ -> },
                                 { if (it) ann.friends.openTable() else ann.friends.closeTable() }, ann.friends::removeGuest, {},
                             ),
                         )
@@ -174,15 +176,22 @@ class FriendsScreenTest {
         ann.friends.updateGuests()
         wait("Burn")
         compose.onNodeWithText("Bo").assertExists()
+        compose.onNodeWithText("Zed").assertDoesNotExist()
+        // More can still be added, and taken out again without losing the friend.
+        compose.onNodeWithText("3").performClick()
+        compose.onNodeWithText("Zed").assertExists()
+        compose.onNodeWithText("2").performClick()
+        compose.onNodeWithText("Zed").assertDoesNotExist()
+        compose.onNodeWithText("Bo").assertExists()
         compose.onNodeWithText("Start game").performClick()
-        assertEquals(listOf("Player 1", "Bo", "Player 3", "Player 4"), started!!.map { it.name })
+        assertEquals("just the two of them", listOf("Ann", "Bo"), started!!.map { it.name })
         assertTrue(LifeGame.newGame(started!!, 40, 1).friendOutcomes(0).single().deckId!!.isNotEmpty())
 
         ann.friends.startGame(LifeGame.newGame(started!!, 40, 1))
         shown = "bo plays"
         compose.waitUntilAtLeastOneExists(hasContentDescription("Bo, 40 life"), 10_000)
-        compose.onNodeWithContentDescription("Player 1, lose life").performClick()
-        compose.onNodeWithContentDescription("Player 1, 39 life").assertExists()
+        compose.onNodeWithContentDescription("Ann, lose life").performClick()
+        compose.onNodeWithContentDescription("Ann, 39 life").assertExists()
         compose.waitUntil(10_000) { ann.friends.game.refresh(); ann.friends.game.state.value!!.game!!.players[0].life == 39 }
         ann.friends.game.change { changeLife(1, -7) }
         compose.waitUntilAtLeastOneExists(hasContentDescription("Bo, 33 life"), 15_000)
