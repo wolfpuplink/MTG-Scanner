@@ -1,5 +1,6 @@
 package com.mtgscanner.app
 
+import android.widget.Toast
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Bundle
@@ -83,6 +84,7 @@ private fun App(
         boxes = boxes,
         game = game,
         valueAlert = (context.applicationContext as MtgApp).valueAlert,
+        onCheckUpdates = { updater.checkNow { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } },
         hasCamera = hasCamera,
         cameraPermissionScreen = {
             PermissionScreen { permissionLauncher.launch(Manifest.permission.CAMERA) }

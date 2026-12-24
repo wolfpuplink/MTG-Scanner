@@ -86,13 +86,12 @@ internal fun BackButton(onBack: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BoxesScreen(vm: BoxesViewModel, onNewBox: () -> Unit, onOpenBox: (Long) -> Unit) {
+fun BoxesScreen(vm: BoxesViewModel, onBack: () -> Unit, onNewBox: () -> Unit, onOpenBox: (Long) -> Unit) {
     val boxes by vm.boxes.collectAsStateWithLifecycle()
     val prices by vm.priceStatus.collectAsStateWithLifecycle()
 
     Scaffold(
-        contentWindowInsets = WindowInsets(0),
-        topBar = { TopAppBar(title = { Text("Booster boxes") }) },
+        topBar = { TopAppBar(title = { Text("Booster boxes") }, navigationIcon = { BackButton(onBack) }) },
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = onNewBox,

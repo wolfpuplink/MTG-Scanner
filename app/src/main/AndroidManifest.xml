@@ -12,7 +12,7 @@
     <application
         android:name=".MtgApp"
         android:allowBackup="true"
-        android:label="MTG Scanner"
+        android:label="ScryWolf"
         android:supportsRtl="true"
         android:icon="@mipmap/ic_launcher"
         android:theme="@style/Theme.MtgScanner">

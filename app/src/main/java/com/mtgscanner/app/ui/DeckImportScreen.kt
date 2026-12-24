@@ -1,5 +1,6 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -60,7 +61,7 @@ fun DeckImportScreen(library: LibraryViewModel, onBack: () -> Unit, onImported: 
         },
     ) { padding ->
         val list = read
-        Column(Modifier.fillMaxSize().padding(padding).imePadding().navigationBarsPadding()) {
+        Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
             if (list != null) {
                 DeckImportPreview(list, busy) { name, format, ownAll, ownBasics ->
                     busy = true

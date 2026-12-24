@@ -114,6 +114,7 @@ fun HistoryScreen(library: LibraryViewModel, onOpenCard: (String) -> Unit, onOpe
         topBar = {
             TopAppBar(
                 title = { Text("Scan history") },
+                navigationIcon = { MenuButton() },
                 actions = {
                     if (tab == 1 && !history.isNullOrEmpty()) {
                         IconButton(onClick = { confirmClear = true }) {
@@ -200,6 +201,7 @@ fun CollectionScreen(
         topBar = {
             TopAppBar(
                 title = { Text("Collection") },
+                navigationIcon = { MenuButton() },
                 actions = {
                     val cards = collection
                     if (tab == 0 && !cards.isNullOrEmpty()) {
@@ -309,7 +311,7 @@ fun CollectionScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DecksScreen(library: LibraryViewModel, onOpenDeck: (Long) -> Unit, onImport: () -> Unit, onPlay: () -> Unit) {
+fun DecksScreen(library: LibraryViewModel, onOpenDeck: (Long) -> Unit, onImport: () -> Unit) {
     val decks by library.decks.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { library.updateBrackets() }
     var tag by rememberSaveable { mutableStateOf<String?>(null) }
@@ -317,8 +319,7 @@ fun DecksScreen(library: LibraryViewModel, onOpenDeck: (Long) -> Unit, onImport:
 
     Scaffold(
         contentWindowInsets = WindowInsets(0),
-        topBar = { TopAppBar(title = { Text("Decks") }, actions = {
-            TextButton(onClick = onPlay) { Text("Life counter") }
+        topBar = { TopAppBar(title = { Text("Decks") }, navigationIcon = { MenuButton() }, actions = {
             TextButton(onClick = onImport) { Text("Import") }
         }) },
         floatingActionButton = {

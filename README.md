@@ -1,10 +1,10 @@
-# MTG Scanner
+# ScryWolf
 
 Android app that photographs a Magic: The Gathering card, reads it on-device with ML Kit, looks it up on [Scryfall](https://scryfall.com), and keeps your scan history, collection and decks on the phone.
 
 ## Features
 
-- **Booster boxes** — pick your box from 310 products and the app creates one folder per booster pack inside it (36 for a Murders at Karlov Manor Play box, 12 for a Collector box…), plus a folder for any box topper. The pack count can be changed, and loose boosters or unlisted boxes work too.
+- **Booster boxes** — in the side menu. Pick your box from 310 products and the app creates one folder per booster pack inside it (36 for a Murders at Karlov Manor Play box, 12 for a Collector box…), plus a folder for any box topper. The pack count can be changed, and loose boosters or unlisted boxes work too.
 - **Pack scanning** — open a folder, tap *Scan cards* and show each card to the camera. Cards are filed as they are recognised, with a running value, a Foil switch, Undo and *Next pack*. They join your collection too.
 - **Cardmarket prices** — trend, lowest and 30-day average, normal and foil.
 - **Scan** — hold the card in the frame and it is recognised automatically (Auto scan), or turn Auto scan off and tap the shutter. Torch toggle and manual name search included.
@@ -26,6 +26,7 @@ Android app that photographs a Magic: The Gathering card, reads it on-device wit
 - **List and column views** — see a deck as a list or as stacks of overlapping cards, grouped by type or mana value. Tap a heading to fold its cards away.
 - **Deck tags** — label decks Lifegain, Mill or anything you like, and filter the Decks tab by tag.
 - **Life counter** — for 2 to 6 players, each panel facing its player around the table. Counts life, commander damage from each player (and each partner), poison, experience and commander tax, and shows who is out. Tap for 1, hold for 10. The game is kept if the app closes; *End or reset game* starts the next one.
+- **Players** — a profile for everyone you play with, with their colour. Pick them when setting up the life counter, and each player gets a record of wins, losses and draws, overall and with each deck.
 - **Deck records** — pick the decks in play and the result goes on each one's record of wins, losses and draws, with who it was against. Results can be added and removed by hand too.
 - **Suggestions** — for Commander decks: how many lands, ramp, card draw, removal and board wipes you have against common rules of thumb, and cards that suit the commander or fill the gaps, most played first. Cards you own can be added straight away.
 - **Card page** — image (tap to flip double-faced cards), rules text, set, rarity, Cardmarket and USD prices with a refresh button, and your copies in the collection and each deck.
@@ -41,7 +42,7 @@ Everything is stored locally on the phone (Room database); the app only goes onl
 
 ## Getting the APK
 
-**From GitHub:** on your phone, open the [latest release](https://github.com/wolfpuplink/MTG-Scanner/releases/latest), download `MTG-Scanner.apk` and open it. After that, the app offers new versions itself when it starts.
+**From GitHub:** on your phone, open the [latest release](https://github.com/wolfpuplink/MTG-Scanner/releases/latest), download `ScryWolf.apk` and open it. After that, the app offers new versions itself when it starts.
 
 **From source, with Android Studio:** Open this folder in Android Studio, let it sync, then **Build ▸ Build App Bundle(s) / APK(s) ▸ Build APK(s)**. The APK lands in `app/build/outputs/apk/debug/`.
 
@@ -51,7 +52,7 @@ Requires Android 8.0 (API 26)+.
 
 ## Notes
 
-- Prices come from Cardmarket's public [daily price guide](https://www.cardmarket.com/en/Magic/Data/Price-Guide), matched by Cardmarket product id. The app refreshes it once a day on Wi-Fi, or whenever you tap refresh on the Boxes tab. Until the first download, or for a card the guide lacks, it shows the Cardmarket price that Scryfall republishes. Cardmarket prices are in euros.
+- Prices come from Cardmarket's public [daily price guide](https://www.cardmarket.com/en/Magic/Data/Price-Guide), matched by Cardmarket product id. The app refreshes it once a day on Wi-Fi, or whenever you tap refresh on the Booster boxes page. Until the first download, or for a card the guide lacks, it shows the Cardmarket price that Scryfall republishes. Cardmarket prices are in euros.
 - Cards in decks and folders are part of the collection. Adding a card to a deck uses a copy you own that isn't in another deck, or adds one to the collection. Taking it out of the deck leaves it in the collection. Missing cards in an imported deck are the exception: they join the collection once you mark them as got or scan them in.
 - Pack counts come from [MTGJSON's sealed product data](https://github.com/mtgjson/mtg-sealed-content) (MIT). When new sets come out, run `tools/build_box_catalog.py` to refresh the list.
 - Every push to `main` publishes a release. Releases are signed with the `SIGNING_KEY` Actions secret, a base64 PKCS12 file. Keep a backup: phones refuse updates signed with any other key.

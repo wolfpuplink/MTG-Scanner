@@ -59,6 +59,7 @@ class BoxFlowTest {
                         boxes = models[BoxesViewModel::class.java],
                         game = models[GameViewModel::class.java],
                         valueAlert = app.valueAlert,
+                        onCheckUpdates = {},
                         hasCamera = false,
                         cameraPermissionScreen = { Text("Camera needed") },
                     )
@@ -66,7 +67,9 @@ class BoxFlowTest {
             }
         }
 
-        compose.onNodeWithText("Boxes").performClick()
+        compose.onNodeWithText("Collection").performClick()
+        compose.onNodeWithContentDescription("Menu").performClick()
+        compose.onNodeWithText("Booster boxes").performClick()
         compose.waitUntilAtLeastOneExists(hasText("No boxes yet"), 10_000)
         compose.onNodeWithText("Open a box", useUnmergedTree = true).performClick()
         compose.waitUntilAtLeastOneExists(hasSetTextAction(), 10_000)

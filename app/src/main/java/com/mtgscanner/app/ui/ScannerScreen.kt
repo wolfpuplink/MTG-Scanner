@@ -539,14 +539,17 @@ internal fun ScanControls(
     onNewFolder: (String) -> Unit,
     onOpenSettings: () -> Unit,
 ) {
+    // The menu has the settings too, so they only need their own button without it.
+    val menu = LocalOpenMenu.current != null
     Row(
         Modifier
             .padding(top = 8.dp)
             .fillMaxWidth()
             .background(Ink.copy(alpha = 0.72f), CircleShape)
-            .padding(start = 18.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+            .padding(start = if (menu) 4.dp else 18.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        MenuButton(Color.White)
         Text("Auto scan", color = Color.White, style = MaterialTheme.typography.labelLarge)
         Spacer(Modifier.width(8.dp))
         Switch(checked = autoScan, onCheckedChange = onAutoScan)
@@ -555,7 +558,7 @@ internal fun ScanControls(
                 AddToMenu(target, decks, folders, onPick = onPickTarget, onNewDeck = onNewDeck, onNewFolder = onNewFolder)
             }
         }
-        IconButton(onClick = onOpenSettings) {
+        if (!menu) IconButton(onClick = onOpenSettings) {
             Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = Color.White)
         }
     }

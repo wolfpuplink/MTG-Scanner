@@ -1,7 +1,8 @@
 package com.mtgscanner.app
 
+import com.mtgscanner.app.data.db.PlayerSummary
 import com.mtgscanner.app.data.GameResult
-import com.mtgscanner.app.data.DeckOutcome
+import com.mtgscanner.app.data.GameOutcome
 import com.mtgscanner.app.data.DeckImport
 import com.mtgscanner.app.data.ImportCard
 import com.mtgscanner.app.data.db.DeckCardItem
@@ -257,8 +258,19 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
 
     // Results
     fun results(deckId: Long) = repo.observeResults(deckId)
-    fun addResult(deckId: Long, result: GameResult) = launch { repo.addResults(listOf(DeckOutcome(deckId, result, ""))) }
+    fun addResult(deckId: Long, result: GameResult) = launch { repo.addResults(listOf(GameOutcome(result, deckId = deckId))) }
     fun deleteResult(id: Long) = launch { repo.deleteResult(id) }
+
+    // Players
+    val players: StateFlow<List<PlayerSummary>?> =
+        repo.players.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    fun playerGames(id: Long) = repo.observePlayerGames(id)
+    suspend fun createPlayer(name: String, colour: Int): Long = repo.createPlayer(name, colour)
+    fun addPlayer(name: String, colour: Int) = launch { repo.createPlayer(name, colour) }
+    fun updatePlayer(id: Long, name: String, colour: Int) = launch { repo.updatePlayer(id, name, colour) }
+    fun deletePlayer(id: Long) = launch { repo.deletePlayer(id) }
+    fun addPlayerResult(id: Long, result: GameResult) = launch { repo.addResults(listOf(GameOutcome(result, playerId = id))) }
+
     suspend fun hasTwoCommanders(deckId: Long) = repo.observeDeckCards(deckId).first().count { it.commander } == 2
 
     fun deleteDeck(id: Long) = launch { repo.deleteDeck(id) }

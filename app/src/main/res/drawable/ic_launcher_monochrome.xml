@@ -2,9 +2,5 @@
 <!-- Used by Android's themed icons, which only look at the shape. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:pathData="M32,41 V34 a4,4 0 0 1 4,-4 H43 M65,30 H72 a4,4 0 0 1 4,4 V41 M76,67 V74 a4,4 0 0 1 -4,4 H65 M43,78 H36 a4,4 0 0 1 -4,-4 V67" android:strokeColor="#FFFFFF" android:strokeWidth="2.6" android:strokeLineCap="round" />
-    <group android:rotation="9" android:pivotX="54" android:pivotY="54">
-        <path android:pathData="M43.5,37.2 h21 a1.3,1.3 0 0 1 1.3,1.3 v31 a1.3,1.3 0 0 1 -1.3,1.3 h-21 a1.3,1.3 0 0 1 -1.3,-1.3 v-31 a1.3,1.3 0 0 1 1.3,-1.3 z M46.5,62.8 H61.5 M46.5,66.8 H56.5" android:strokeColor="#FFFFFF" android:strokeWidth="2.4" android:strokeLineCap="round" />
-        <path android:fillColor="#FFFFFF" android:pathData="M54,40.5 C54.8,46 56.5,47.7 62,48.5 C56.5,49.3 54.8,51 54,56.5 C53.2,51 51.5,49.3 46,48.5 C51.5,47.7 53.2,46 54,40.5 Z" />
-    </group>
+    <path android:fillColor="#FFFFFF" android:fillType="evenOdd" android:pathData="M54,43 L47,39.5 L35,24.5 L31.5,45 L26.5,60.5 L33.5,60.5 L32,68 L40,68.5 L45,77 L54,83 L63,77 L68,68.5 L76,68 L74.5,60.5 L81.5,60.5 L76.5,45 L73,24.5 L61,39.5 Z M38.6,52.2 L46.6,56.6 L45.4,59.6 L41,57.8 Z M69.4,52.2 L61.4,56.6 L62.6,59.6 L67,57.8 Z M36.8,30.5 L42.3,39 L35,42.2 Z M71.2,30.5 L65.7,39 L73,42.2 Z M54,70 L49.6,70 L51.2,74 L54,76.4 L56.8,74 L58.4,70 Z M54,27 C54.7,31.6 56,33 60.4,33.8 C56,34.6 54.7,36 54,40.6 C53.3,36 52,34.6 47.6,33.8 C52,33 53.3,31.6 54,27 Z" />
 </vector>

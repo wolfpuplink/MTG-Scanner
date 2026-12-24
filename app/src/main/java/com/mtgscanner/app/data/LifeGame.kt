@@ -16,7 +16,18 @@ data class Seat(
     val deckName: String? = null,
     /** Two commanders, whose damage and tax count separately. */
     val partners: Boolean = false,
+    /** A saved player, or null for a guest. */
+    val playerId: Long? = null,
+    /** Their colour, as an index. The one shown can differ, as no two seats share one. */
+    val colour: Int? = null,
 )
+
+/** A different colour for every seat. Players get their own where they can, first come first served. */
+fun seatColours(seats: List<Seat>): List<Int> {
+    val own = seats.mapIndexed { i, s -> s.colour?.takeIf { c -> seats.take(i).none { it.colour == c } } }
+    val free = ((0 until MAX_PLAYERS) - own.filterNotNull().toSet()).iterator()
+    return own.map { it ?: free.next() }
+}
 
 data class Player(
     val seat: Seat,
@@ -48,8 +59,13 @@ fun commanderTax(casts: Int) = casts * 2
 
 enum class GameResult(val label: String) { WIN("Win"), LOSS("Loss"), DRAW("Draw") }
 
-/** One deck's result, for its record. */
-data class DeckOutcome(val deckId: Long, val result: GameResult, val opponents: String)
+/** How a game went for one player and their deck, either of which may not be known. */
+data class GameOutcome(
+    val result: GameResult,
+    val deckId: Long? = null,
+    val playerId: Long? = null,
+    val opponents: String = "",
+)
 
 data class LifeGame(val startingLife: Int, val players: List<Player>, val startedAt: Long) {
 
@@ -79,12 +95,13 @@ data class LifeGame(val startingLife: Int, val players: List<Player>, val starte
 
     fun reset(now: Long) = newGame(seats, startingLife, now)
 
-    /** A result for each player with a deck. No [winner] means a draw. */
-    fun outcomes(winner: Int?): List<DeckOutcome> = players.mapIndexedNotNull { i, p ->
-        p.seat.deckId?.let { deck ->
-            DeckOutcome(
-                deck,
+    /** A result for each saved player and deck. No [winner] means a draw. */
+    fun outcomes(winner: Int?): List<GameOutcome> = players.mapIndexedNotNull { i, p ->
+        if (p.seat.deckId == null && p.seat.playerId == null) null
+        else {
+            GameOutcome(
                 when (winner) { null -> GameResult.DRAW; i -> GameResult.WIN; else -> GameResult.LOSS },
+                p.seat.deckId, p.seat.playerId,
                 seats.filterIndexed { other, _ -> other != i }.joinToString { s -> s.name + s.deckName?.let { " ($it)" }.orEmpty() },
             )
         }
@@ -94,8 +111,8 @@ data class LifeGame(val startingLife: Int, val players: List<Player>, val starte
         .put("startingLife", startingLife).put("startedAt", startedAt)
         .put("players", JSONArray(players.map {
             JSONObject().put("name", it.seat.name).put("deckId", it.seat.deckId).put("deckName", it.seat.deckName)
-                .put("partners", it.seat.partners).put("life", it.life).put("poison", it.poison)
-                .put("experience", it.experience).put("casts", JSONArray(it.casts))
+                .put("playerId", it.seat.playerId).put("colour", it.seat.colour).put("partners", it.seat.partners)
+                .put("life", it.life).put("poison", it.poison).put("experience", it.experience).put("casts", JSONArray(it.casts))
                 .put("damage", JSONArray(it.damage)).put("left", it.left)
         }))
         .toString()
@@ -116,6 +133,7 @@ data class LifeGame(val startingLife: Int, val players: List<Player>, val starte
                         Seat(
                             p.getString("name"), if (p.has("deckId")) p.getLong("deckId") else null,
                             if (p.has("deckName")) p.getString("deckName") else null, p.getBoolean("partners"),
+                            if (p.has("playerId")) p.getLong("playerId") else null, if (p.has("colour")) p.getInt("colour") else null,
                         ),
                         p.getInt("life"), p.getInt("poison"), p.getInt("experience"),
                         ints(p.getJSONArray("casts")), ints(p.getJSONArray("damage")), p.getBoolean("left"),
@@ -129,7 +147,7 @@ data class LifeGame(val startingLife: Int, val players: List<Player>, val starte
 
 private fun List<Int>.add(index: Int, by: Int) = mapIndexed { i, n -> if (i == index) (n + by).coerceAtLeast(0) else n }
 
-data class DeckRecord(val wins: Int, val losses: Int, val draws: Int) {
+data class GameRecord(val wins: Int, val losses: Int, val draws: Int) {
     val games get() = wins + losses + draws
     /** Wins out of all games, draws included. */
     val winRate get() = if (games == 0) 0 else Math.round(wins * 100f / games)
