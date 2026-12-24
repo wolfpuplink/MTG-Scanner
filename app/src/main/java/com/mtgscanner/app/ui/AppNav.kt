@@ -1,5 +1,10 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ExperimentalMaterial3Api
+import com.mtgscanner.app.OpenTable
 import com.mtgscanner.app.AppLook
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -105,6 +110,9 @@ private val tabs = listOf(
     Tab(Routes.FRIENDS, "Friends", Icons.Filled.Diversity3),
 )
 
+private const val INVITATIONS_MS = 20_000L
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppNav(
     scanner: ScannerViewModel,
@@ -144,6 +152,28 @@ fun AppNav(
             popUpTo(nav.graph.findStartDestination().id) { saveState = true }
             launchSingleTop = true
             restoreState = true
+        }
+    }
+
+    // The life counter and the list of friends look for themselves, and show invitations on the page.
+    val elsewhere = account.available && route != Routes.LIFE && route != Routes.FRIENDS
+    if (elsewhere) WhileShown("invitations", INVITATIONS_MS, account.friends::refreshTables)
+    var seen by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    var joining by remember { mutableStateOf<OpenTable?>(null) }
+    val shared by account.game.state.collectAsStateWithLifecycle()
+    social.tables.find { elsewhere && it.invited && !it.joined && it.id !in seen && shared?.mine != false }?.let { table ->
+        AlertDialog(
+            onDismissRequest = { seen = seen + table.id },
+            title = { Text(invitation(table)) },
+            text = { Text("You can also answer later, under Friends or in the life counter.") },
+            confirmButton = { TextButton(onClick = { seen = seen + table.id; joining = table }) { Text("Join") } },
+            dismissButton = { TextButton(onClick = { account.friends.decline(table) }) { Text("Decline") } },
+        )
+    }
+    joining?.let { table ->
+        val decks by library.decks.collectAsStateWithLifecycle()
+        ModalBottomSheet(onDismissRequest = { joining = null }) {
+            JoinContent(table, decks.orEmpty()) { deck -> joining = null; account.friends.join(table, deck); openTab(Routes.LIFE) }
         }
     }
 

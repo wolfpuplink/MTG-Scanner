@@ -48,12 +48,22 @@ data class Friend(
 )
 
 /** A friend's game that can be joined. [joined] once the user has a seat, with [myDeck] if they chose one. */
-data class OpenTable(val host: String, val id: String, val hostName: String, val joined: Boolean, val myDeck: String?)
+data class OpenTable(
+    val host: String, val id: String, val hostName: String, val joined: Boolean, val myDeck: String?,
+    /** Whether the host asked the user. Versions before invitations showed a game to every friend. */
+    val invited: Boolean = true,
+)
 
 /** A friend who joined the user's game. */
 data class Guest(val uid: String, val name: String, val deckId: String?, val deckName: String?, val partners: Boolean, val colour: Int? = null)
 
-data class Hosting(val id: String, val guests: List<Guest> = emptyList())
+data class Hosting(
+    val id: String,
+    /** Those who joined. */
+    val guests: List<Guest> = emptyList(),
+    val invited: Set<String> = emptySet(),
+    val declined: Set<String> = emptySet(),
+)
 
 data class FriendsState(
     /** Null until it's been looked up. */
@@ -228,11 +238,15 @@ class FriendsManager(
 
     private suspend fun openTables(login: Login, friends: List<Friend>): List<OpenTable> =
         friends.filter { it.accepted }.chunked(AT_ONCE).flatMap { some ->
-            val open = some.zip(firebase.read(login, some.map { "tables/${it.uid}" })).mapNotNull { (f, t) -> t?.takeIf { !it.expired() }?.let { f to it } }
+            val open = some.zip(firebase.read(login, some.map { "tables/${it.uid}" })).mapNotNull { (f, t) ->
+                t?.takeIf { !it.expired() && it.invited()?.contains(login.uid) != false }?.let { f to it }
+            }
             val seats = firebase.read(login, open.map { (friend, _) -> "tables/${friend.uid}/seats/${login.uid}" })
-            open.zip(seats) { (friend, table), seat ->
+            open.zip(seats).mapNotNull { (at, seat) ->
+                val (friend, table) = at
                 val mine = seat?.takeIf { it.text("table") == table.text("id") }
-                OpenTable(friend.uid, table.text("id"), friend.name, mine != null, mine?.text("deckName")?.ifEmpty { null })
+                if (mine?.fields?.get("declined") == true) return@mapNotNull null
+                OpenTable(friend.uid, table.text("id"), friend.name, mine != null, mine?.text("deckName")?.ifEmpty { null }, table.invited() != null)
             }
         }
 
@@ -320,6 +334,15 @@ class FriendsManager(
         }
     }
 
+    /** Tells the host, who can still ask again. */
+    fun decline(table: OpenTable) {
+        _state.update { it.copy(tables = it.tables - table) }
+        act {
+            val seat = mapOf("table" to table.id, "name" to _state.value.profile?.name.orEmpty(), "declined" to true)
+            firebase.write(it, listOf(Write("tables/${table.host}/seats/${it.uid}", seat)))
+        }
+    }
+
     fun leave(host: String) = act {
         if (game.state.value?.let { g -> !g.mine && g.host == host } == true) game.leave()
         firebase.write(it, listOf(Write("tables/$host/seats/${it.uid}", null)))
@@ -328,27 +351,41 @@ class FriendsManager(
 
     // ---------- The user's own game ----------
 
-    fun openTable() = act {
-        val id = newId()
-        firebase.write(it, listOf(Write("tables/${it.uid}", mapOf("id" to id, "openedAt" to System.currentTimeMillis().toString()))))
-        show(it) { s -> s.copy(hosting = Hosting(id)) }
+    /** Asks a friend to the game being set up, also after they declined. */
+    fun invite(uid: String) = act {
+        val before = _state.value.hosting ?: Hosting(newId())
+        val table = before.copy(invited = before.invited + uid, declined = before.declined - uid)
+        firebase.write(it, listOf(tableOf(it, table)) + if (uid in before.declined) listOf(Write("tables/${it.uid}/seats/$uid", null)) else emptyList())
+        show(it) { s -> s.copy(hosting = table) }
     }
+
+    /** Takes back an invitation, also from someone who has joined. */
+    fun uninvite(uid: String) = act {
+        val before = _state.value.hosting ?: return@act
+        val table = Hosting(before.id, before.guests.filter { g -> g.uid != uid }, before.invited - uid, before.declined - uid)
+        if (table.invited.isEmpty()) return@act closeTable()
+        firebase.write(it, listOf(tableOf(it, table), Write("tables/${it.uid}/seats/$uid", null)))
+        show(it) { s -> s.copy(hosting = table) }
+    }
+
+    private fun tableOf(login: Login, table: Hosting) = Write(
+        "tables/${login.uid}", mapOf("id" to table.id, "openedAt" to System.currentTimeMillis().toString(), "invited" to table.invited.toList()),
+    )
 
     /** Looks who has joined. */
     fun updateGuests() = act(quiet = true) {
         val id = _state.value.hosting?.id ?: return@act
-        val guests = firebase.find(it, "tables/${it.uid}/seats").filter { s -> s.text("table") == id }.map { s ->
+        val invited = _state.value.hosting?.invited.orEmpty()
+        // Older versions let friends sit down without an invitation.
+        val (declined, joined) = firebase.find(it, "tables/${it.uid}/seats").filter { s -> s.text("table") == id && s.name in invited }
+            .partition { s -> s.fields["declined"] == true }
+        val guests = joined.map { s ->
             Guest(
                 s.name, s.text("name").take(MAX_FRIEND_NAME).ifBlank { "Friend" }, s.text("deck").ifEmpty { null },
                 s.text("deckName").take(MAX_DECK_NAME).ifEmpty { null }, s.fields["partners"] == true, s.text("colour").toIntOrNull()?.takeIf { c -> c in 0 until SEAT_COLOURS },
             )
         }
-        show(it) { s -> if (s.hosting?.id == id) s.copy(hosting = Hosting(id, guests)) else s }
-    }
-
-    fun removeGuest(uid: String) = act {
-        firebase.write(it, listOf(Write("tables/${it.uid}/seats/$uid", null)))
-        show(it) { s -> s.copy(hosting = s.hosting?.let { h -> h.copy(guests = h.guests.filter { g -> g.uid != uid }) }) }
+        show(it) { s -> if (s.hosting?.id == id) s.copy(hosting = s.hosting.copy(guests = guests, declined = declined.map { d -> d.name }.toSet())) else s }
     }
 
     /** The game appears on the phones of the friends in it, and nobody else can join any more. */
@@ -497,4 +534,6 @@ const val MAX_FRIEND_NAME = 20
 
 /** A game nobody started is no longer shown after this. */
 private const val TABLE_MS = 2 * 60 * 60 * 1000L
+/** Null for a game that every friend may join, as in older versions. */
+private fun Document.invited() = fields["invited"] as? List<*>
 internal fun Document.expired() = System.currentTimeMillis() - (text("openedAt").toLongOrNull() ?: 0) >= TABLE_MS

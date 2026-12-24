@@ -124,7 +124,7 @@ private fun FriendsContent(state: FriendsState, decks: List<DeckSummary>, friend
     val shownCode = profile.code.chunked(4).joinToString("-")
 
     state.tables.forEach { table ->
-        if (!table.joined) TableCard(table, enabled = !state.working) { joining = table }
+        if (!table.joined) TableCard(table, enabled = !state.working, onDecline = { friends.decline(table) }) { joining = table }
         else Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("You're in ${table.hostName}'s game" + table.myDeck?.let { ", with $it" }.orEmpty(), style = MaterialTheme.typography.titleMedium)
@@ -150,7 +150,9 @@ private fun FriendsContent(state: FriendsState, decks: List<DeckSummary>, friend
                 Text(friend.name, style = MaterialTheme.typography.titleMedium)
                 Text(sharedWith(friend), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            FriendMenu(friend.name) { removing = friend }
+            val playing by friends.game.state.collectAsStateWithLifecycle()
+            // Someone in a friend's game has none of their own to ask others to.
+            FriendMenu(friend.name, onInvite = if (playing?.mine == false) null else ({ friends.invite(friend.uid); onGame() })) { removing = friend }
         }
     }
     waiting.filter { !it.askedMe }.forEach { friend ->
@@ -206,11 +208,12 @@ private fun FriendsContent(state: FriendsState, decks: List<DeckSummary>, friend
 internal fun friendColour(uid: String) = Math.floorMod(uid.hashCode(), FIRST_COLOURS)
 
 @Composable
-private fun FriendMenu(name: String, onRemove: () -> Unit) {
+private fun FriendMenu(name: String, onInvite: (() -> Unit)?, onRemove: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     IconButton(onClick = { open = true }) {
         Icon(Icons.Filled.MoreVert, contentDescription = "Options for $name")
         DropdownMenu(open, onDismissRequest = { open = false }) {
+            if (onInvite != null) DropdownMenuItem(text = { Text("Invite to a game") }, onClick = { open = false; onInvite() })
             DropdownMenuItem(text = { Text("Remove friend") }, onClick = { open = false; onRemove() })
         }
     }
