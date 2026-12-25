@@ -196,18 +196,24 @@ private fun FriendCollection(
     }
     val open = places.find { it.first == place } ?: places.first()
     val narrowed = text.isNotBlank() || filter.count > 0
-    val shown = remember(open, text, filter, tags) {
+    val sorting by library.cardSorting.collectAsStateWithLifecycle()
+    val found = remember(open, text, filter, tags) {
         open.third.filter { it.card.matchesText(text) && filter.matches(it, tags[it.card.id].orEmpty()) }
     }
-    SearchRow(text, { text = it }, filter.count) { filtering = true }
+    val shown = rememberSorted(found, sorting)
+    val boxes = place == null && places.size > 1 && !narrowed
+    SearchRow(
+        text, { text = it }, filter.count, onFilter = { filtering = true },
+        sort = if (boxes) null else ({ CardSortButton(sorting, library::sortCards) }),
+    )
     ValuePanel(totalEur(shown), "${cardCount(totalCount(shown))} · ${shown.distinctBy { it.card.id }.size} different")
     note?.let { SummaryLine(it) }
-    if (place == null && places.size > 1 && !narrowed) LazyColumn(
+    if (boxes) LazyColumn(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item { BoxesHeading { onOpenPlace(ALL) } }
+        item { BoxesHeading(onSeeAll = { onOpenPlace(ALL) }) }
         items(places.drop(1), key = { it.first }) { (key, title, cards) -> CardsTile(title, cards) { onOpenPlace(key) } }
-    } else LazyColumn(state = rememberLazyListState()) {
+    } else LazyColumn(state = listState(sorting)) {
         items(shown, key = { "${it.card.id} ${it.foil}" }) {
             CardRow(
                 it.card, it.card.setLine(), onClick = { onOpenCard(it.card.id) }, price = it.card.eurValue(it.foil), foil = it.foil,
