@@ -1,5 +1,7 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material3.FilterChip
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.LightMode
@@ -342,12 +344,14 @@ internal fun GameBoard(
     onUndo: (LogEntry) -> Unit = {},
     cards: GameCards? = null,
 ) {
+    val count = game.players.size
     var counting by rememberSaveable { mutableStateOf<Int?>(null) }
     var menu by rememberSaveable { mutableStateOf(false) }
     var tool by rememberSaveable { mutableStateOf<GameTool?>(null) }
-    var mana by rememberSaveable(game.startedAt) { mutableStateOf(NO_MANA) }
+    var naming by rememberSaveable { mutableStateOf<Int?>(null) }
+    // For each player. It's gone before anyone else needs to know, so it stays on this phone.
+    var mana by rememberSaveable(game.startedAt) { mutableStateOf(List(count) { NO_MANA }) }
     var pick by remember(game.startedAt) { mutableStateOf<Pick?>(null) }
-    val count = game.players.size
     val colours = seatColours(game.seats).map { SeatColors[it] }
     BoxWithConstraints(Modifier.fillMaxSize().background(Ink).safeDrawingPadding()) {
         val sideways = maxWidth > maxHeight
@@ -363,7 +367,7 @@ internal fun GameBoard(
                         key(game.startedAt, seat) {
                             Box(Modifier.weight(1f).fillMaxHeight().clip(MaterialTheme.shapes.medium).turned(turn(count, seat))) {
                                 LifePanel(
-                                    game, seat, colours, change, onTracker = { counting = seat }, onMarker = { tool = GameTool.MARKERS },
+                                    game, seat, colours, change, onTracker = { counting = seat }, onName = { naming = seat },
                                 )
                                 if (pick != null && pick?.seat != seat) Box(Modifier.fillMaxSize().background(Ink.copy(alpha = 0.7f)))
                             }
@@ -373,7 +377,7 @@ internal fun GameBoard(
             }
         }
         Row(
-            Modifier.align(Alignment.TopCenter).offset(y = gap - 16.dp).height(32.dp),
+            Modifier.align(Alignment.TopStart).offset(y = gap - 16.dp).height(32.dp),
             horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
             val night = game.extras?.night
@@ -399,9 +403,18 @@ internal fun GameBoard(
                 TrackerPanel(game, seat, colours, change, onColour = if (mayColour(seat)) ({ c -> onColour(seat, c) }) else null, onDone = { counting = null })
             }
         }
+        naming?.takeIf { it < count }?.let { seat ->
+            BackHandler { naming = null }
+            Box(Modifier.fillMaxSize().turned(turn(count, seat))) {
+                PlayerPanel(
+                    game, seat, colours, change, mana[seat], onMana = { new -> mana = mana.mapIndexed { i, m -> if (i == seat) new else m } },
+                    onDone = { naming = null },
+                )
+            }
+        }
         tool?.let {
             ToolPage(
-                it, game, colours, change, sideways && mine == null, mana, { m -> mana = m }, log, onUndo, cards, onClose = { tool = null },
+                it, game, colours, change, sideways && mine == null, log, onUndo, cards, onClose = { tool = null },
             )
         }
         pick?.let { p ->
@@ -412,7 +425,7 @@ internal fun GameBoard(
             )
         }
         GameMenu(
-            menu, onClose = { menu = false }, onBack, onPlayers, onEnd, tools = GameTool.entries.filter { cards != null || it != GameTool.CARDS && it != GameTool.PLANES },
+            menu, onClose = { menu = false }, onBack, onPlayers, onEnd, game.extras?.night, onNight = { change { setNight(it) } }, tools = GameTool.entries.filter { cards != null || it != GameTool.CARDS && it != GameTool.PLANES },
             onTool = { if (it == GameTool.FIRST) pick = Pick(0) else tool = it },
         )
     }
@@ -472,7 +485,7 @@ private fun MenuHandle(modifier: Modifier, onOpen: () -> Unit) = Box(
 @Composable
 private fun BoxScope.GameMenu(
     open: Boolean, onClose: () -> Unit, onBack: () -> Unit, onPlayers: (() -> Unit)?, onEnd: () -> Unit,
-    tools: List<GameTool>, onTool: (GameTool) -> Unit,
+    night: Boolean?, onNight: (Boolean?) -> Unit, tools: List<GameTool>, onTool: (GameTool) -> Unit,
 ) {
     if (open) BackHandler(onBack = onClose)
     AnimatedVisibility(open, Modifier.matchParentSize(), enter = fadeIn(), exit = fadeOut()) {
@@ -506,6 +519,12 @@ private fun BoxScope.GameMenu(
                     "The game is kept while you're elsewhere in the app.", Modifier.padding(horizontal = 16.dp),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Text("Day and night", Modifier.padding(start = 16.dp, top = 16.dp), style = MaterialTheme.typography.titleLarge)
+                Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Neither" to null, "Day" to false, "Night" to true).forEach { (label, value) ->
+                        FilterChip(night == value, onClick = { onNight(value) }, label = { Text(label) })
+                    }
+                }
                 Text("Tools", Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.titleLarge)
                 tools.forEach { Item(it.icon, it.label) { onTool(it) } }
             }
@@ -515,7 +534,7 @@ private fun BoxScope.GameMenu(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun LifePanel(game: LifeGame, seat: Int, colours: List<Color>, change: (LifeGame.() -> LifeGame) -> Unit, onTracker: () -> Unit, onMarker: () -> Unit) {
+private fun LifePanel(game: LifeGame, seat: Int, colours: List<Color>, change: (LifeGame.() -> LifeGame) -> Unit, onTracker: () -> Unit, onName: () -> Unit) {
     val player = game.players[seat]
     val place = game.placeOf(seat)
     val name = player.seat.name
@@ -549,7 +568,7 @@ private fun LifePanel(game: LifeGame, seat: Int, colours: List<Color>, change: (
             }
         }
         Column(
-            Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
+            Modifier.align(Alignment.TopCenter).padding(top = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             // Between the buttons in the corners. On a narrow panel, what's below the name goes below those too.
@@ -557,17 +576,27 @@ private fun LifePanel(game: LifeGame, seat: Int, colours: List<Color>, change: (
             val corner = if (player.seat.partners) 80.dp else CORNER + 10.dp
             val deckOnly = danger == null && out == null && !player.cantLose
             val turn = game.extras?.turn?.takeIf { it.seat == seat }
+            val monarch = game.extras?.monarch == seat
+            val initiative = game.extras?.initiative == seat
+            // With the clock beside the name, they go on the line below, if that's free.
+            val below = turn != null && deckOnly
             Row(
-                Modifier.padding(horizontal = corner).heightIn(min = if (narrow && !deckOnly) CORNER else 0.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = if (turn != null) Alignment.CenterVertically else Alignment.Top,
+                Modifier.padding(horizontal = corner).heightIn(min = if (narrow && !deckOnly) CORNER + 4.dp else 0.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                if (game.extras?.monarch == seat) Marker(Crown, "$name is the monarch", onMarker)
-                if (turn != null) TurnPill(turn, name, Modifier.weight(1f, fill = false)) { change { passTurn(System.currentTimeMillis()) } }
-                else Text(
-                    name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium, color = Ink,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-                if (game.extras?.initiative == seat) Marker(Icons.Filled.Castle, "$name has the initiative", onMarker)
+                Row(
+                    Modifier.weight(1f, fill = false).heightIn(min = 32.dp).clip(CircleShape).background(Ink.copy(alpha = 0.12f))
+                        .clickable(onClickLabel = "Monarch, mana and storm", role = Role.Button, onClick = onName).padding(horizontal = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (monarch && !below) Marker(Crown, "$name is the monarch")
+                    Text(
+                        name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium, color = Ink,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    if (initiative && !below) Marker(Icons.Filled.Castle, "$name has the initiative")
+                }
+                if (turn != null) TurnPill(turn, name) { change { passTurn(System.currentTimeMillis()) } }
             }
             val beside = Modifier.padding(horizontal = if (narrow && !deckOnly) 8.dp else corner)
             val safe = if (player.cantLose) "Can't lose" + player.lethal?.let { " · $it" }.orEmpty() else null
@@ -577,7 +606,11 @@ private fun LifePanel(game: LifeGame, seat: Int, colours: List<Color>, change: (
             ) {
                 Icon(Icons.Filled.Warning, contentDescription = "Warning", tint = Color.White, modifier = Modifier.size(14.dp))
                 Text(danger, style = MaterialTheme.typography.labelMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            } else (out?.let { if (player.life < 0) "$it · ${player.life} life" else it } ?: safe ?: turn?.let { "Turn ${it.number}" } ?: player.seat.deckName)?.let {
+            } else if (below) Row(beside.padding(top = 1.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (monarch) Marker(Crown, "$name is the monarch")
+                Text("Turn ${turn!!.number}", style = MaterialTheme.typography.labelMedium, color = Ink, maxLines = 1)
+                if (initiative) Marker(Icons.Filled.Castle, "$name has the initiative")
+            } else (out?.let { if (player.life < 0) "$it · ${player.life} life" else it } ?: safe ?: player.seat.deckName)?.let {
                 Text(
                     it, beside, style = MaterialTheme.typography.labelMedium, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     fontWeight = if (out != null || safe != null) FontWeight.Bold else null,
@@ -703,22 +736,18 @@ private fun CommanderDamage(
 }
 
 @Composable
-private fun Marker(icon: ImageVector, label: String, onClick: () -> Unit) = Icon(
-    icon, contentDescription = label, tint = Ink, modifier = Modifier.clip(CircleShape).clickable(onClick = onClick).padding(2.dp).size(20.dp),
-)
+private fun Marker(icon: ImageVector, label: String) = Icon(icon, contentDescription = label, tint = Ink, modifier = Modifier.size(18.dp))
 
-/** In place of a player's name while it's their turn. */
+/** Beside a player's name while it's their turn. */
 @Composable
-private fun TurnPill(turn: Turn, name: String, modifier: Modifier, onPass: () -> Unit) {
+private fun TurnPill(turn: Turn, name: String, onPass: () -> Unit) {
     val now = ticking(turn.since != null)
-    val time = clock(turn.current(now))
     Row(
-        modifier.heightIn(min = 30.dp).clip(CircleShape).background(Ink).clickable(onClickLabel = "Pass the turn", role = Role.Button, onClick = onPass)
-            .semantics(mergeDescendants = true) { contentDescription = "$name's turn, pass it on" }.padding(start = 12.dp, end = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
+        Modifier.height(32.dp).clip(CircleShape).background(Ink).clickable(onClickLabel = "Pass the turn", role = Role.Button, onClick = onPass)
+            .semantics(mergeDescendants = true) { contentDescription = "$name's turn, pass it on" }.padding(start = 10.dp, end = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleSmall, color = OnInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(time, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = OnInk, maxLines = 1, softWrap = false)
+        Text(clock(turn.current(now)), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = OnInk, maxLines = 1, softWrap = false)
         Icon(if (turn.since == null) Icons.Filled.Pause else Icons.Filled.SkipNext, contentDescription = null, tint = OnInk, modifier = Modifier.size(18.dp))
     }
 }
@@ -786,14 +815,6 @@ private fun TrackerPanel(
             }
             item { Counter(Icons.Filled.Science, "Poison", "Out at 10", "${player.poison}") { change { changePoison(seat, it) } } }
             item { Counter(Icons.Filled.AutoAwesome, "Experience", null, "${player.experience}") { change { changeExperience(seat, it) } } }
-            item {
-                SwitchRow(Crown, "Monarch", "Draws a card at the end of their turn", game.extras?.monarch == seat) { on -> change { setMonarch(seat.takeIf { on }) } }
-            }
-            item {
-                SwitchRow(Icons.Filled.Castle, "Initiative", "Ventures into the Undercity", game.extras?.initiative == seat) { on ->
-                    change { setInitiative(seat.takeIf { on }) }
-                }
-            }
             repeat(if (player.seat.partners) 2 else 1) { which ->
                 item {
                     val casts = player.casts[which]
@@ -831,6 +852,49 @@ private fun TrackerPanel(
     }
 }
 
+private val MANA = listOf("W" to "White", "U" to "Blue", "B" to "Black", "R" to "Red", "G" to "Green", "C" to "Colourless")
+
+/** Mana of each colour, then the spells cast. */
+internal val NO_MANA = List(MANA.size + 1) { 0 }
+
+/** What opens from a player's name, facing them. */
+@Composable
+private fun PlayerPanel(
+    game: LifeGame, seat: Int, colours: List<Color>, change: (LifeGame.() -> LifeGame) -> Unit,
+    mana: List<Int>, onMana: (List<Int>) -> Unit, onDone: () -> Unit,
+) {
+    fun count(i: Int, by: Int) = onMana(mana.mapIndexed { at, n -> if (at == i) (n + by).coerceAtLeast(0) else n })
+    Column(Modifier.fillMaxSize().background(colours[seat]).padding(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                game.seats[seat].name, style = MaterialTheme.typography.titleLarge, color = Ink,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+            )
+            TextButton(
+                onClick = { onMana(NO_MANA) }, enabled = mana != NO_MANA, colors = ButtonDefaults.textButtonColors(contentColor = Ink),
+            ) { Text("Clear counts") }
+            Button(onClick = onDone, colors = ButtonDefaults.buttonColors(containerColor = Ink, contentColor = OnInk)) { Text("Done") }
+        }
+        LazyVerticalGrid(
+            GridCells.Adaptive(320.dp), Modifier.padding(top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            item {
+                SwitchRow(Crown, "Monarch", "Draws a card at the end of their turn", game.extras?.monarch == seat) { on -> change { setMonarch(seat.takeIf { on }) } }
+            }
+            item {
+                SwitchRow(Icons.Filled.Castle, "Initiative", "Ventures into the Undercity", game.extras?.initiative == seat) { on ->
+                    change { setInitiative(seat.takeIf { on }) }
+                }
+            }
+            item { Counter(Icons.Filled.LocalFireDepartment, "Storm", "Spells cast this turn", "${mana.last()}") { count(MANA.size, it) } }
+            MANA.forEachIndexed { i, (code, colour) ->
+                item { Counter(null, "$colour mana", null, "${mana[i]}", pip = code) { count(i, it) } }
+            }
+        }
+    }
+}
+
 @Composable
 private fun SwitchRow(icon: ImageVector, title: String, detail: String, on: Boolean, onChange: (Boolean) -> Unit) = Row(
     Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(RoundedCornerShape(12.dp)).background(OnInk.copy(alpha = 0.55f))
@@ -854,13 +918,16 @@ private fun SwitchRow(icon: ImageVector, title: String, detail: String, on: Bool
 }
 
 @Composable
-private fun Counter(icon: ImageVector, title: String, detail: String?, value: String, color: Color? = null, onChange: (Int) -> Unit) {
+private fun Counter(
+    icon: ImageVector?, title: String, detail: String?, value: String, color: Color? = null, pip: String? = null, onChange: (Int) -> Unit,
+) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 60.dp).background(OnInk.copy(alpha = 0.55f), RoundedCornerShape(12.dp)).padding(start = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(30.dp).background(color ?: Color.Transparent, CircleShape), contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = null, tint = Ink, modifier = Modifier.size(20.dp))
+            if (icon != null) Icon(icon, contentDescription = null, tint = Ink, modifier = Modifier.size(20.dp))
+            if (pip != null) ManaText("{$pip}", MaterialTheme.typography.titleLarge)
         }
         Column(Modifier.weight(1f).padding(start = 8.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)

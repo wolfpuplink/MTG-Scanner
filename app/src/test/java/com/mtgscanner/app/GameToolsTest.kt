@@ -208,28 +208,28 @@ class GameToolsTest {
         compose.onNodeWithText("2 × coin").assertIsDisplayed()
         close()
 
-        open("Mana and storm")
-        repeat(3) { compose.onNodeWithContentDescription("Red, one more").performClick() }
-        compose.onNodeWithContentDescription("Spells cast (storm), one more").performClick()
-        close()
-        open("Mana and storm")
-        compose.onNodeWithText("3 mana in all").assertIsDisplayed()
-        compose.onNodeWithText("Empty mana").performClick()
-        compose.onNodeWithText("0 mana in all").assertIsDisplayed()
-        compose.onNodeWithText("1").assertIsDisplayed()
-        close()
-
-        open("Monarch and day/night")
-        compose.onAllNodesWithText("P3")[compose.onAllNodesWithText("P3").fetchSemanticsNodes().size - 2].performClick()
-        compose.onNodeWithText("Night").performClick()
-        close()
-        compose.onNodeWithContentDescription("P3 is the monarch").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Night. Tap for day").performClick()
-        compose.runOnIdle { assertEquals(listOf(2, false), g.extras!!.let { listOf(it.monarch, it.night) }) }
-        compose.onNodeWithContentDescription("P1, tracker").performClick()
-        compose.onNodeWithText("Initiative").performClick()
+        compose.onNodeWithText("P3").performClick()
+        compose.onNodeWithText("Monarch").performClick()
+        repeat(3) { compose.onNodeWithContentDescription("Red mana, one more").performClick() }
+        compose.onNodeWithContentDescription("Storm, one more").performClick()
         compose.onNodeWithText("Done").performClick()
+        compose.onNodeWithContentDescription("P3 is the monarch").assertIsDisplayed()
+        compose.onNodeWithText("P1").performClick()
+        compose.onNodeWithText("Initiative").performClick()
+        compose.onNodeWithText("3").assertDoesNotExist()
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.onNodeWithContentDescription("P1 has the initiative").assertIsDisplayed()
+        compose.onNodeWithText("P3").performClick()
+        compose.onNodeWithText("3").assertIsDisplayed()
+        compose.onNodeWithText("Clear counts").performClick()
+        compose.onNodeWithText("3").assertDoesNotExist()
+        compose.onNodeWithText("Done").performClick()
+
+        compose.onNodeWithContentDescription("Game menu").performClick()
+        compose.onNodeWithText("Night").performClick()
+        compose.onNodeWithContentDescription("Close the menu", useUnmergedTree = true).performClick()
+        compose.onNodeWithContentDescription("Night. Tap for day").performClick()
+        compose.runOnIdle { assertEquals(listOf(2, 0, false), g.extras!!.let { listOf(it.monarch, it.initiative, it.night) }) }
 
         compose.onNodeWithContentDescription("P2, lose life").performClick()
         open("Game log")

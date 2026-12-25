@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -30,12 +29,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Public
-import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Timer
@@ -80,7 +76,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.mtgscanner.app.data.Card
-import com.mtgscanner.app.data.Extras
 import com.mtgscanner.app.data.GameCards
 import com.mtgscanner.app.data.LifeGame
 import com.mtgscanner.app.data.LogEntry
@@ -95,9 +90,6 @@ import com.mtgscanner.app.data.planarRoll
 import com.mtgscanner.app.data.planeOrder
 import com.mtgscanner.app.data.resumeTurn
 import com.mtgscanner.app.data.reverseTurns
-import com.mtgscanner.app.data.setInitiative
-import com.mtgscanner.app.data.setMonarch
-import com.mtgscanner.app.data.setNight
 import com.mtgscanner.app.data.setPlane
 import com.mtgscanner.app.data.startTurns
 import com.mtgscanner.app.data.stopTurns
@@ -118,8 +110,6 @@ internal enum class GameTool(val label: String, val icon: ImageVector) {
     FIRST("Who goes first", Icons.Filled.Shuffle),
     TIMER("Turn timer", Icons.Filled.Timer),
     DICE("Dice and coin", Icons.Filled.Casino),
-    MANA("Mana and storm", Icons.Filled.LocalFireDepartment),
-    MARKERS("Monarch and day/night", Crown),
     LOG("Game log", Icons.Filled.History),
     CARDS("Card lookup", Icons.Filled.Search),
     PLANES("Planechase", Icons.Filled.Public),
@@ -129,7 +119,7 @@ internal enum class GameTool(val label: String, val icon: ImageVector) {
 @Composable
 internal fun ToolPage(
     tool: GameTool, game: LifeGame, colours: List<Color>, change: (LifeGame.() -> LifeGame) -> Unit, sideways: Boolean,
-    mana: List<Int>, onMana: (List<Int>) -> Unit, log: List<LogEntry>, onUndo: (LogEntry) -> Unit, cards: GameCards?, onClose: () -> Unit,
+    log: List<LogEntry>, onUndo: (LogEntry) -> Unit, cards: GameCards?, onClose: () -> Unit,
 ) {
     BackHandler(onBack = onClose)
     Surface(Modifier.fillMaxSize()) {
@@ -142,8 +132,6 @@ internal fun ToolPage(
                 GameTool.FIRST -> Unit
                 GameTool.TIMER -> Page { TurnTimer(game, colours, change, sideways) }
                 GameTool.DICE -> Page { Dice() }
-                GameTool.MANA -> Page { ManaAndStorm(mana, onMana) }
-                GameTool.MARKERS -> Page { Markers(game, change) }
                 GameTool.LOG -> Log(game, colours, log, onUndo)
                 GameTool.CARDS -> if (cards != null) CardLookup(cards)
                 GameTool.PLANES -> if (cards != null) Page { Planechase(game, change, cards) }
@@ -177,7 +165,7 @@ private fun TurnTimer(game: LifeGame, colours: List<Color>, change: (LifeGame.()
         Text("Who takes the first turn?", style = MaterialTheme.typography.titleMedium)
         Choices(game.seats.map { it.name }, first) { first = it }
         Button(onClick = { change { startTurns(first, System.currentTimeMillis(), reversed = sideways) } }) { Text("Start turn 1") }
-        Quiet("The name of whoever's turn it is turns into a clock. Tap it to pass the turn, clockwise around the phone. Players who are out are skipped.")
+        Quiet("A clock shows next to the name of whoever's turn it is. Tap it to pass the turn, clockwise around the phone. Players who are out are skipped.")
         return
     }
     val now = ticking(turn.since != null)
@@ -278,49 +266,6 @@ private fun ColumnScope.Dice() {
         Text("Before that", style = MaterialTheme.typography.titleMedium)
         rolls.drop(1).forEach { r -> Quiet("${r.title}: ${r.text()}" + if (r.results.size > 1 && r.sides != 2) "  (total ${r.results.sum()})" else "") }
     }
-}
-
-internal val NO_MANA = List(7) { 0 }
-private val MANA = listOf("W" to "White", "U" to "Blue", "B" to "Black", "R" to "Red", "G" to "Green", "C" to "Colourless")
-
-@Composable
-private fun ColumnScope.ManaAndStorm(counts: List<Int>, onCounts: (List<Int>) -> Unit) {
-    fun change(i: Int, by: Int) = onCounts(counts.mapIndexed { at, n -> if (at == i) (n + by).coerceAtLeast(0) else n })
-    MANA.forEachIndexed { i, (code, name) ->
-        CountRow({ ManaText("{$code}", MaterialTheme.typography.headlineSmall) }, name, counts[i]) { change(i, it) }
-    }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("${counts.take(6).sum()} mana in all", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-        OutlinedButton(onClick = { onCounts(List(6) { 0 } + counts[6]) }) { Text("Empty mana") }
-    }
-    HorizontalDivider()
-    CountRow({ Icon(Icons.Filled.LocalFireDepartment, contentDescription = null) }, "Spells cast (storm)", counts[6]) { change(6, it) }
-    TextButton(onClick = { onCounts(NO_MANA) }, Modifier.align(Alignment.End)) { Text("New turn: clear everything") }
-}
-
-@Composable
-private fun CountRow(icon: @Composable () -> Unit, name: String, count: Int, onChange: (Int) -> Unit) =
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) { icon() }
-        Text(name, Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.titleMedium)
-        IconButton(onClick = { onChange(-1) }, enabled = count > 0) { Icon(Icons.Filled.Remove, contentDescription = "$name, one fewer") }
-        Text("$count", Modifier.widthIn(min = 40.dp), textAlign = TextAlign.Center, style = MaterialTheme.typography.headlineSmall)
-        IconButton(onClick = { onChange(1) }) { Icon(Icons.Filled.Add, contentDescription = "$name, one more") }
-    }
-
-@Composable
-private fun Markers(game: LifeGame, change: (LifeGame.() -> LifeGame) -> Unit) {
-    val extras = game.extras ?: Extras()
-    val names = listOf("Nobody") + game.seats.map { it.name }
-    fun seat(choice: Int) = (choice - 1).takeIf { it >= 0 }
-    Text("Monarch", style = MaterialTheme.typography.titleMedium)
-    Choices(names, (extras.monarch ?: -1) + 1) { change { setMonarch(seat(it)) } }
-    Text("Initiative", style = MaterialTheme.typography.titleMedium)
-    Choices(names, (extras.initiative ?: -1) + 1) { change { setInitiative(seat(it)) } }
-    Text("Day and night", style = MaterialTheme.typography.titleMedium)
-    val times = listOf(null, false, true)
-    Choices(listOf("Neither", "Day", "Night"), times.indexOf(extras.night)) { change { setNight(times[it]) } }
-    Quiet("The crown and the castle show next to a player's name, and the sun or moon between the players. Tap the sun or moon to switch. A player can also take the crown or the initiative in their own tracker.")
 }
 
 @Composable
