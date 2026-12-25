@@ -1,5 +1,6 @@
 package com.mtgscanner.app
 
+import com.mtgscanner.app.data.ordinal
 import androidx.compose.ui.test.onAllNodesWithText
 import com.mtgscanner.app.data.mergeGames
 import androidx.activity.ComponentActivity
@@ -79,12 +80,31 @@ class LifeGameTest {
         assertEquals("the card left play", 1, g.setCantLose(0, false).lastStanding)
         assertEquals("conceding always works", "Out", g.setLeft(0, true).players[0].outBecause)
         assertEquals(g, LifeGame.fromJson(g.toJson()))
-        assertEquals("from before there was such a thing", g.setCantLose(0, false), LifeGame.fromJson(g.toJson().replace("\"cantLose\":true", "\"x\":1")))
+        assertEquals("from before there was such a thing", g.setCantLose(0, false), LifeGame.fromJson(g.toJson().replace("\"cantLose\":true", "\"x\":1")).settled())
         assertFalse(g.reset(9).players[0].cantLose)
         // Set on one phone while life is counted on another.
         val before = g.setCantLose(0, false)
         val merged = mergeGames(before, g, before.changeLife(0, -1))
         assertEquals(true to -6, merged.players[0].let { it.cantLose to it.life })
+    }
+
+    @Test fun `who came where`() {
+        fun LifeGame.places() = players.indices.map(::placeOf)
+        var g = game(4).changeLife(2, -40)
+        assertEquals(listOf(null, null, 4, null), g.places())
+        g = g.setLeft(0, true).changeLife(2, -5)
+        assertEquals("more of the same changes nothing", listOf(3, null, 4, null), g.places())
+        assertEquals(g, LifeGame.fromJson(g.toJson()))
+        assertEquals("back in, so the other was first out", listOf(4, null, null, null), g.changeLife(2, 6).places())
+        assertEquals("nobody won", listOf(3, 2, 4, 2), g.changePoison(1, 10).changePoison(3, 10).places().let { listOf(it[0], 2, it[2], it[3]) })
+
+        // Two go out at once, each on another phone.
+        val before = game(4)
+        assertEquals(listOf(3, 3, null, null), mergeGames(before, before.changeLife(0, -40), before.changeLife(1, -40)).places())
+        // An older version of the app doesn't pass the order on.
+        val old = LifeGame.fromJson(g.toJson().replace("outAt", "x"))
+        assertEquals(g.places(), mergeGames(g, g, old).places())
+        assertEquals(listOf("1st", "2nd", "3rd", "4th", "11th", "22nd"), listOf(1, 2, 3, 4, 11, 22).map(::ordinal))
     }
 
     @Test fun `can't lose is at hand at zero life, and in the tracker`() {
@@ -95,9 +115,12 @@ class LifeGameTest {
         compose.onNodeWithText("Only 3 life left").assertIsDisplayed()
         compose.runOnIdle { g = g.changeLife(1, -3) }
         compose.onNodeWithText("No life left").assertIsDisplayed()
+        compose.onNodeWithContentDescription("P2, out, came 2nd").assertIsDisplayed()
+        compose.onNodeWithContentDescription("P2, 0 life").assertDoesNotExist()
         compose.onNodeWithContentDescription("P2 can't lose").performClick()
         compose.onNodeWithText("Can't lose · No life left").assertIsDisplayed()
         compose.runOnIdle { assertEquals(null, g.players[1].outBecause) }
+        compose.onNodeWithContentDescription("P2, 0 life").assertIsDisplayed()
         // The far player's is upside down, and comes first.
         compose.onAllNodesWithText("Tracker")[0].performClick()
         compose.onNodeWithText("Can't lose the game").performClick()

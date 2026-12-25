@@ -19,7 +19,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _game = MutableStateFlow(
         // A game that can't be read is no reason to keep the app from opening.
-        prefs.getString("game", null)?.let { runCatching { LifeGame.fromJson(it) }.getOrNull() }
+        prefs.getString("game", null)?.let { runCatching { LifeGame.fromJson(it).settled() }.getOrNull() }
     )
     /** The user's own game. A friend's game that they joined is in [SharedGame]. */
     val game = _game.asStateFlow()
