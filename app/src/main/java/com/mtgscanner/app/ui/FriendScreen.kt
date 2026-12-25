@@ -1,5 +1,6 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.ModalBottomSheet
@@ -23,7 +24,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -117,7 +117,7 @@ fun FriendScreen(
                 }
             } else Shown(decks, "decks", name) { list ->
                 if (list.isEmpty()) EmptyState("No decks yet", "$name hasn't made any decks.")
-                else LazyColumn { items(list, key = { it.id }) { DeckLine(it, reviews?.of(it.id)?.summary) { deckId = it.id } } }
+                else WideList { items(list, key = { it.id }) { DeckLine(it, reviews?.of(it.id)?.summary) { deckId = it.id } } }
             }
         }
     }
@@ -208,12 +208,12 @@ private fun FriendCollection(
     )
     ValuePanel(totalEur(shown), "${cardCount(totalCount(shown))} · ${shown.distinctBy { it.card.id }.size} different")
     note?.let { SummaryLine(it) }
-    if (boxes) LazyColumn(
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
+    if (boxes) WideList(
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp), gap = 12.dp,
     ) {
-        item { BoxesHeading(onSeeAll = { onOpenPlace(ALL) }) }
+        line { BoxesHeading(onSeeAll = { onOpenPlace(ALL) }) }
         items(places.drop(1), key = { it.first }) { (key, title, cards) -> CardsTile(title, cards) { onOpenPlace(key) } }
-    } else LazyColumn(state = listState(sorting)) {
+    } else WideList(state = listState(sorting)) {
         items(shown, key = { "${it.card.id} ${it.foil}" }) {
             CardRow(
                 it.card, it.card.setLine(), onClick = { onOpenCard(it.card.id) }, price = it.card.eurValue(it.foil), foil = it.foil,
@@ -238,9 +238,9 @@ private fun FriendDeck(deck: SharedDeck, friends: FriendsManager, onOpenCard: (S
         colours = deckColours(cards),
     )
     note?.let { SummaryLine(it) }
-    LazyColumn {
+    WideList {
         deckGroups(cards, DeckGrouping.TYPE).forEach { (title, group) ->
-            item(key = title) { SummaryLine("$title (${group.sumOf { it.quantity }})") }
+            line(title) { SummaryLine("$title (${group.sumOf { it.quantity }})") }
             items(group, key = { "${it.card.id} ${it.foil} ${it.commander}" }) {
                 CardRow(it.card, it.card.setLine(), onClick = { onOpenCard(it.card.id) }, price = it.card.eurValue(it.foil), foil = it.foil) {
                     if (it.quantity > 1) Text("×${it.quantity}", style = MaterialTheme.typography.titleMedium)

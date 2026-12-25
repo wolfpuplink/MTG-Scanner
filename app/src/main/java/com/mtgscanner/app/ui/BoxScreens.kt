@@ -107,9 +107,9 @@ fun BoxesScreen(vm: BoxesViewModel, onBack: () -> Unit, onNewBox: () -> Unit, on
                     "No boxes yet",
                     "Tap “Open a box” and pick yours. You get one folder per booster pack to scan into.",
                 )
-                else -> LazyColumn(
+                else -> WideList(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    gap = 12.dp,
                 ) {
                     items(list, key = { it.box.id }) { b ->
                         Card(onClick = { onOpenBox(b.box.id) }, shape = MaterialTheme.shapes.large) {
@@ -470,7 +470,7 @@ fun PackDetailScreen(
                 list.isEmpty() -> EmptyState("Nothing scanned yet", "Tap “Scan cards” and show each card to the camera.")
                 else -> {
                     summary?.let { ValuePanel(it.value, cards(it.cardCount)) }
-                    LazyColumn(contentPadding = PaddingValues(bottom = 88.dp)) {
+                    WideList(contentPadding = PaddingValues(bottom = 88.dp)) {
                         items(list, key = { it.packCardId }) { item ->
                             val c = item.card
                             CardRow(

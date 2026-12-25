@@ -1,5 +1,11 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ModalBottomSheet
@@ -110,6 +116,11 @@ private val tabs = listOf(
     Tab(Routes.FRIENDS, "Friends", Icons.Filled.Diversity3),
 )
 
+@Composable
+private fun TabIcon(tab: Tab, news: Int) = BadgedBox(badge = { if (tab.route == Routes.FRIENDS && news > 0) Badge { Text("$news") } }) {
+    Icon(tab.icon, contentDescription = null)
+}
+
 private const val INVITATIONS_MS = 20_000L
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -198,21 +209,31 @@ fun AppNav(
         },
     ) {
         CompositionLocalProvider(LocalOpenMenu provides if (onTab) ({ scope.launch { drawer.open() }; Unit }) else null) {
+            val sideways = isSideways()
+            Row(Modifier.fillMaxSize()) {
+            // At the side there's no height lost.
+            if (showTabs && sideways) NavigationRail {
+                Spacer(Modifier.weight(1f))
+                tabs.forEach { tab ->
+                    NavigationRailItem(
+                        selected = route == tab.route, onClick = { openTab(tab.route) }, icon = { TabIcon(tab, news) }, label = { Text(tab.label) },
+                        modifier = Modifier.padding(vertical = 6.dp),
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+            }
             Scaffold(
+                modifier = Modifier.weight(1f),
                 // Each screen handles the status bar itself; the bottom bar handles the navigation bar.
                 contentWindowInsets = WindowInsets(0),
                 bottomBar = {
-                    if (showTabs) {
+                    if (showTabs && !sideways) {
                         NavigationBar {
                             tabs.forEach { tab ->
                                 NavigationBarItem(
                                     selected = route == tab.route,
                                     onClick = { openTab(tab.route) },
-                                    icon = {
-                                        BadgedBox(badge = { if (tab.route == Routes.FRIENDS && news > 0) Badge { Text("$news") } }) {
-                                            Icon(tab.icon, contentDescription = null)
-                                        }
-                                    },
+                                    icon = { TabIcon(tab, news) },
                                     label = { Text(tab.label) },
                                 )
                             }
@@ -376,6 +397,7 @@ fun AppNav(
                         )
                     }
                 }
+            }
             }
         }
     }

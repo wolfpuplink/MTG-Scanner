@@ -116,7 +116,7 @@ internal fun DeckOverview(
     onRecord: () -> Unit,
     reviews: @Composable () -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).readable().padding(bottom = 24.dp)) {
         OverviewTitle("Format")
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp),

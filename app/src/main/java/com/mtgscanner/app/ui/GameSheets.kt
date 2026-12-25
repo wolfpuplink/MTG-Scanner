@@ -236,7 +236,7 @@ internal fun GameSetup(
                 if (s.playerId == null && used.count { it.name.trim().equals(typed.name, ignoreCase = true) } == 1 && saved != null) typed.with(saved) else typed
                 // Settled now, so that nobody else's changes when one of them picks another.
             }.let { all -> seatColours(all).let { colours -> all.mapIndexed { i, s -> s.copy(colour = colours[i]) } } }
-            Column(Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Column(Modifier.readable().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp)) {
                 if (inProgress && restarts) Text(
                     "This replaces the game in progress.", color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.padding(bottom = 8.dp),
@@ -250,7 +250,7 @@ internal fun GameSetup(
     ) { padding ->
         Column(
             // The keyboard covers the button at the bottom, so its room mustn't be left clear as well.
-            Modifier.padding(padding).consumeWindowInsets(padding).imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            Modifier.padding(padding).consumeWindowInsets(padding).imePadding().verticalScroll(rememberScrollState()).readable().padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             var joining by remember { mutableStateOf<OpenTable?>(null) }

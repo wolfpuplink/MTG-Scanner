@@ -87,7 +87,7 @@ fun DeckCheckContent(check: DeckCheck, onRetry: () -> Unit) {
     fun open(url: String) = context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).readable().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         check.bracket?.let { BracketSection(it, check.spellbook, onRetry) }

@@ -1,5 +1,6 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -75,9 +76,9 @@ internal fun SessionList(library: LibraryViewModel, onOpenSession: (Long) -> Uni
             "No sessions yet",
             "Cards you scan are kept together as a session, which you can move to a deck, box or your collection in one go.",
         )
-        else -> LazyColumn(
+        else -> WideList(
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            gap = 12.dp,
         ) {
             items(list, key = { it.session.id }) { s ->
                 Card(onClick = { onOpenSession(s.session.id) }, shape = MaterialTheme.shapes.large) {
@@ -156,7 +157,7 @@ fun SessionScreen(sessionId: Long, library: LibraryViewModel, onBack: () -> Unit
                     ) {
                         Text(if (picked.isEmpty()) "Move all ${list.size} to…" else "Move ${picked.size} selected to…")
                     }
-                    LazyColumn(Modifier.weight(1f)) {
+                    WideList(Modifier.weight(1f)) {
                         items(list, key = { it.sessionCardId }) { item ->
                             CardRow(
                                 item.card,

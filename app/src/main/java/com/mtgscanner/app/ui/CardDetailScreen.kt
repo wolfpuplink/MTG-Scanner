@@ -1,5 +1,6 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import com.mtgscanner.app.data.cardTags
@@ -150,18 +151,13 @@ fun CardDetailScreen(
             return@Scaffold
         }
 
-        Column(
-            Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+        val picture = @Composable {
             CardImage(c)
             OutlinedButton(onClick = { choosingVersion = true }, modifier = Modifier.fillMaxWidth()) {
                 Text("${c.setCode} #${c.collectorNumber} · Change version")
             }
+        }
+        val details = @Composable {
             CardText(c)
             val tags = cardTags(c, storedTags)
             if (tags.isNotEmpty()) FlowRow(
@@ -247,6 +243,20 @@ fun CardDetailScreen(
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Open on Scryfall") }
         }
+        // Sideways, the card stays in view beside what there is to say about it.
+        if (isSideways()) Row(Modifier.fillMaxSize().padding(padding), horizontalArrangement = Arrangement.Center) {
+            Column(
+                Modifier.weight(1f, fill = false).widthIn(max = 480.dp).verticalScroll(rememberScrollState()).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) { picture() }
+            Column(
+                Modifier.weight(1f, fill = false).widthIn(max = 720.dp).verticalScroll(rememberScrollState()).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) { details() }
+        } else Column(
+            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).readable().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) { picture(); details() }
     }
 
     val current = card
@@ -375,6 +385,7 @@ private fun CardImage(card: Card) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier
+                .widthIn(max = 520.dp)
                 .fillMaxWidth(0.8f)
                 .aspectRatio(63f / 88f)
                 .clip(RoundedCornerShape(14.dp))
