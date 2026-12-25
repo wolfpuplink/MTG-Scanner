@@ -1,7 +1,6 @@
 package com.mtgscanner.app
 
 import com.mtgscanner.app.data.ordinal
-import androidx.compose.ui.test.onAllNodesWithText
 import com.mtgscanner.app.data.mergeGames
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
@@ -70,8 +69,8 @@ class LifeGameTest {
     @Test fun `close to losing, and unable to lose`() {
         fun danger(change: LifeGame.() -> LifeGame) = game().change().players[0].danger
         assertEquals(listOf(null, "Only 5 life left"), listOf(danger { changeLife(0, -34) }, danger { changeLife(0, -35) }))
-        assertEquals(listOf(null, "Poison 7 of 10"), listOf(danger { changePoison(0, 6) }, danger { changePoison(0, 7) }))
-        assertEquals(listOf(null, "Commander damage 16 of 21"), listOf(danger { changeDamage(0, 1, 0, 15) }, danger { changeDamage(0, 1, 0, 16) }))
+        assertEquals(listOf(null, "Poison 7/10"), listOf(danger { changePoison(0, 6) }, danger { changePoison(0, 7) }))
+        assertEquals(listOf(null, "Commander 16/21"), listOf(danger { changeDamage(0, 1, 0, 15) }, danger { changeDamage(0, 1, 0, 16) }))
         assertEquals("too late", null, danger { changeLife(0, -40) })
 
         val g = game(2).changeLife(0, -45).changePoison(0, 10).setCantLose(0, true)
@@ -107,10 +106,9 @@ class LifeGameTest {
         assertEquals(listOf("1st", "2nd", "3rd", "4th", "11th", "22nd"), listOf(1, 2, 3, 4, 11, 22).map(::ordinal))
     }
 
-    @Test fun `can't lose is at hand at zero life, and in the tracker`() {
+    @Test fun `can't lose is in the corner and in the tracker`() {
         var g by mutableStateOf(game(2))
         compose.setContent { GameBoard(g, { g = g.it() }, {}, {}, {}) }
-        compose.onNodeWithContentDescription("P2 can't lose").assertDoesNotExist()
         compose.runOnIdle { g = g.changeLife(1, -37) }
         compose.onNodeWithText("Only 3 life left").assertIsDisplayed()
         compose.runOnIdle { g = g.changeLife(1, -3) }
@@ -121,10 +119,29 @@ class LifeGameTest {
         compose.onNodeWithText("Can't lose · No life left").assertIsDisplayed()
         compose.runOnIdle { assertEquals(null, g.players[1].outBecause) }
         compose.onNodeWithContentDescription("P2, 0 life").assertIsDisplayed()
-        // The far player's is upside down, and comes first.
-        compose.onAllNodesWithText("Tracker")[0].performClick()
+        compose.onNodeWithContentDescription("P1, tracker").performClick()
         compose.onNodeWithText("Can't lose the game").performClick()
         compose.runOnIdle { assertEquals(listOf(true, true), g.players.map { it.cantLose }) }
+    }
+
+    @Test fun `tracking around the edge of a panel`() {
+        var g by mutableStateOf(game(4))
+        compose.setContent { GameBoard(g, { g = g.it() }, {}, {}, {}) }
+        fun tap(what: String) = compose.onNodeWithContentDescription(what).performClick()
+        fun hold(what: String) = compose.onNodeWithContentDescription(what).performTouchInput { longClick() }
+        tap("P2, poison"); tap("P2, poison, 1"); hold("P2, poison, 2")
+        tap("P2, commander tax"); tap("P2, commander tax, +2")
+        tap("P2, commander damage from P4, 0"); tap("P2, commander damage from P4, 1"); tap("P2, commander damage from P1, 0")
+        hold("P2, commander damage from P4, 2")
+        compose.runOnIdle {
+            val p = g.players[1]
+            assertEquals(listOf(1, 2, 1, 1, 0, 38), listOf(p.poison, p.casts[0], p.damageFrom(3, 0), p.damageFrom(0, 0), p.damageFrom(2, 0), p.life))
+            assertEquals("nobody else", game(4).players[0], g.players[0])
+        }
+        // With two commanders, the tracker asks which.
+        compose.runOnIdle { g = game(3, partners = true) }
+        tap("P2, commander tax")
+        compose.onNodeWithText("Commander tax 2").assertIsDisplayed()
     }
 
     @Test fun `results go on the record of each deck`() = runBlocking {

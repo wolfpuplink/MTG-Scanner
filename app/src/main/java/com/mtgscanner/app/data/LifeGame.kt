@@ -76,8 +76,8 @@ data class Player(
     val danger: String?
         get() = when {
             left || cantLose || lethal != null -> null
-            poison >= MUCH_POISON -> "Poison $poison of $LETHAL_POISON"
-            damage.max() >= MUCH_COMMANDER_DAMAGE -> "Commander damage ${damage.max()} of $LETHAL_COMMANDER_DAMAGE"
+            poison >= MUCH_POISON -> "Poison $poison/$LETHAL_POISON"
+            damage.max() >= MUCH_COMMANDER_DAMAGE -> "Commander ${damage.max()}/$LETHAL_COMMANDER_DAMAGE"
             life <= LOW_LIFE -> "Only $life life left"
             else -> null
         }
