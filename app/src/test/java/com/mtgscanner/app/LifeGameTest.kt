@@ -1,5 +1,7 @@
 package com.mtgscanner.app
 
+import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.swipeLeft
 import com.mtgscanner.app.data.ordinal
 import com.mtgscanner.app.data.mergeGames
 import androidx.activity.ComponentActivity
@@ -142,6 +144,27 @@ class LifeGameTest {
         compose.runOnIdle { g = game(3, partners = true) }
         tap("P2, commander tax")
         compose.onNodeWithText("Commander tax 2").assertIsDisplayed()
+    }
+
+    @Test fun `the menu pulls out from the right`() {
+        val done = mutableListOf<String>()
+        compose.setContent { GameBoard(game(6), {}, { done += "back" }, { done += "players" }, { done += "end" }) }
+        val handle = compose.onNodeWithContentDescription("Game menu")
+        compose.onNodeWithText("End or reset game").assertDoesNotExist()
+        handle.performTouchInput { swipeLeft(startX = right - 1, endX = right - 300) }
+        compose.onNodeWithText("End or reset game").performClick()
+        compose.onNodeWithText("End or reset game").assertDoesNotExist()
+        handle.performClick()
+        compose.onNodeWithText("Players and decks").performClick()
+        handle.performClick()
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithText("Back to the app").assertDoesNotExist()
+        handle.performClick()
+        compose.onNodeWithText("Game").performTouchInput { swipeRight() }
+        compose.onNodeWithText("Back to the app").assertDoesNotExist()
+        handle.performClick()
+        compose.onNodeWithText("Back to the app").performClick()
+        compose.runOnIdle { assertEquals(listOf("end", "players", "back"), done) }
     }
 
     @Test fun `results go on the record of each deck`() = runBlocking {

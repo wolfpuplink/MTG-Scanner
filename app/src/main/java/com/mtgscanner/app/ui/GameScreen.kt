@@ -1,5 +1,25 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.material3.Surface
+import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.systemGestureExclusion
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.BoxScope
@@ -299,15 +319,17 @@ internal fun GameBoard(
     mayColour: (seat: Int) -> Boolean = { false },
 ) {
     var counting by rememberSaveable { mutableStateOf<Int?>(null) }
+    var menu by rememberSaveable { mutableStateOf(false) }
     val count = game.players.size
     val colours = seatColours(game.seats).map { SeatColors[it] }
     BoxWithConstraints(Modifier.fillMaxSize().background(Ink).safeDrawingPadding()) {
         val sideways = maxWidth > maxHeight
         fun turn(players: Int, seat: Int) = if (mine != null) 0 else seatRotation(players, seat, sideways)
+        val rows = seatRows(count, mine, sideways)
+        // Between two rows, where it covers no one's buttons.
+        val gap = maxHeight * (if (mine != null) rows.lastIndex else 1) / rows.size
         Column(Modifier.fillMaxSize().padding(4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            val rows = seatRows(count, mine, sideways)
-            rows.forEachIndexed { i, row ->
-                if (i == if (mine != null) rows.lastIndex else 1) Controls(onBack, onPlayers, onEnd, offline)
+            rows.forEach { row ->
                 Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     row.forEach { seat ->
                         // A new game starts without the last one's running totals.
@@ -322,25 +344,75 @@ internal fun GameBoard(
                 }
             }
         }
+        if (offline) Icon(
+            Icons.Filled.CloudOff, contentDescription = "No connection, so other phones may be behind", tint = OnInk,
+            modifier = Modifier.align(Alignment.TopCenter).offset(y = gap - 11.dp).background(Ink, CircleShape).padding(4.dp).size(14.dp),
+        )
+        MenuHandle(Modifier.align(Alignment.TopEnd).offset(y = gap - HANDLE / 2), onOpen = { menu = true })
         counting?.takeIf { it < count }?.let { seat ->
             BackHandler { counting = null }
             Box(Modifier.fillMaxSize().turned(turn(count, seat))) {
                 TrackerPanel(game, seat, colours, change, onColour = if (mayColour(seat)) ({ c -> onColour(seat, c) }) else null, onDone = { counting = null })
             }
         }
+        GameMenu(menu, onClose = { menu = false }, onBack, onPlayers, onEnd)
     }
 }
 
+private val HANDLE = 52.dp
+
+/** At the right edge. Tap it or pull it out for the game's menu. */
 @Composable
-private fun Controls(onBack: () -> Unit, onPlayers: (() -> Unit)?, onEnd: () -> Unit, offline: Boolean) {
-    Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Leave the game for now", tint = OnInk) }
-        TextButton(onClick = onEnd, colors = ButtonDefaults.textButtonColors(contentColor = OnInk)) {
-            Text(if (onPlayers != null) "End or reset game" else "Leave game")
+private fun MenuHandle(modifier: Modifier, onOpen: () -> Unit) = Box(
+    // Easier to hit than it looks. Pulling it isn't Android's swipe to go back.
+    modifier.size(26.dp, HANDLE).systemGestureExclusion()
+        .draggable(rememberDraggableState { if (it < 0) onOpen() }, Orientation.Horizontal)
+        .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "Open", role = Role.Button, onClick = onOpen)
+        .semantics { contentDescription = "Game menu" },
+    contentAlignment = Alignment.CenterEnd,
+) {
+    Box(Modifier.size(16.dp, HANDLE).background(Ink, RoundedCornerShape(topStart = 10.dp, bottomStart = 10.dp)), contentAlignment = Alignment.Center) {
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = null, tint = OnInk, modifier = Modifier.requiredSize(20.dp))
+    }
+}
+
+/** Slides in from the right, over the board. */
+@Composable
+private fun BoxScope.GameMenu(open: Boolean, onClose: () -> Unit, onBack: () -> Unit, onPlayers: (() -> Unit)?, onEnd: () -> Unit) {
+    if (open) BackHandler(onBack = onClose)
+    AnimatedVisibility(open, Modifier.matchParentSize(), enter = fadeIn(), exit = fadeOut()) {
+        Box(
+            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f))
+                .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "Close the menu", onClick = onClose),
+        )
+    }
+    AnimatedVisibility(
+        open, Modifier.align(Alignment.CenterEnd), enter = slideInHorizontally { it }, exit = slideOutHorizontally { it },
+    ) {
+        Surface(
+            Modifier.fillMaxHeight().width(280.dp).draggable(rememberDraggableState { if (it > 0) onClose() }, Orientation.Horizontal),
+            shape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp),
+        ) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Game", Modifier.weight(1f).padding(start = 16.dp), style = MaterialTheme.typography.titleLarge)
+                    IconButton(onClick = onClose) { Icon(Icons.Filled.Close, contentDescription = "Close the menu") }
+                }
+                @Composable
+                fun Item(icon: ImageVector, label: String, action: () -> Unit) = NavigationDrawerItem(
+                    label = { Text(label) }, selected = false, onClick = { onClose(); action() }, icon = { Icon(icon, contentDescription = null) },
+                )
+                if (onPlayers != null) {
+                    Item(Icons.Filled.RestartAlt, "End or reset game", onEnd)
+                    Item(Icons.Filled.Group, "Players and decks", onPlayers)
+                } else Item(Icons.AutoMirrored.Filled.ExitToApp, "Leave game", onEnd)
+                Item(Icons.AutoMirrored.Filled.ArrowBack, "Back to the app", onBack)
+                Text(
+                    "The game is kept while you're elsewhere in the app.", Modifier.padding(horizontal = 16.dp),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
-        if (offline) Icon(Icons.Filled.CloudOff, contentDescription = "No connection, so other phones may be behind", tint = OnInk)
-        if (onPlayers == null) Spacer(Modifier.width(48.dp))
-        else IconButton(onClick = onPlayers) { Icon(Icons.Filled.Group, contentDescription = "Players and decks", tint = OnInk) }
     }
 }
 
@@ -385,11 +457,12 @@ private fun LifePanel(game: LifeGame, seat: Int, colours: List<Color>, change: (
             // Between the buttons in the corners. On a narrow panel, what's below the name goes below those too.
             val narrow = this@BoxWithConstraints.maxWidth < 240.dp
             val corner = if (player.seat.partners) 80.dp else CORNER + 10.dp
+            val deckOnly = danger == null && out == null && !player.cantLose
             Text(
-                player.seat.name, Modifier.padding(horizontal = corner).heightIn(min = if (narrow) CORNER else 0.dp),
+                player.seat.name, Modifier.padding(horizontal = corner).heightIn(min = if (narrow && !deckOnly) CORNER else 0.dp),
                 style = MaterialTheme.typography.titleMedium, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            val beside = Modifier.padding(horizontal = if (narrow) 8.dp else corner)
+            val beside = Modifier.padding(horizontal = if (narrow && !deckOnly) 8.dp else corner)
             val safe = if (player.cantLose) "Can't lose" + player.lethal?.let { " · $it" }.orEmpty() else null
             if (danger != null) Row(
                 beside.padding(top = 2.dp).background(DangerRed, CircleShape).padding(horizontal = 10.dp, vertical = 3.dp),
