@@ -5,7 +5,10 @@ import android.content.Context
 import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.mtgscanner.app.data.GameCards
+import com.mtgscanner.app.data.GameLog
 import com.mtgscanner.app.data.LifeGame
+import com.mtgscanner.app.data.LogEntry
 import com.mtgscanner.app.data.Seat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -24,6 +27,25 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     /** The user's own game. A friend's game that they joined is in [SharedGame]. */
     val game = _game.asStateFlow()
 
+    val cards: GameCards get() = repo.scryfall
+
+    private val _log = MutableStateFlow(
+        prefs.getString("log", null)?.let { runCatching { GameLog.fromJson(it) }.getOrNull() } ?: GameLog()
+    )
+    /** Of the game on the screen, the user's own or a friend's. */
+    val log = _log.asStateFlow()
+
+    fun seen(game: LifeGame) = setLog(_log.value.seen(game, System.currentTimeMillis()))
+
+    /** Call before the game itself changes. */
+    fun undone(entry: LogEntry) = setLog(_log.value.undone(entry))
+
+    private fun setLog(log: GameLog) {
+        if (log == _log.value) return
+        _log.value = log
+        prefs.edit { putString("log", log.toJson()) }
+    }
+
     init {
         // What friends count on their phones.
         viewModelScope.launch {
@@ -34,6 +56,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     private fun set(game: LifeGame) {
         _game.value = game
         prefs.edit { putString("game", game.toJson()) }
+        seen(game)
     }
 
     fun change(edit: LifeGame.() -> LifeGame) {

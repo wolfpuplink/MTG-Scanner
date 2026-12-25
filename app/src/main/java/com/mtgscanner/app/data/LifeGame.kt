@@ -101,7 +101,11 @@ data class GameOutcome(
 /** A result for a friend, to go on the record on their own phone. */
 data class FriendOutcome(val friendId: String, val deckId: String?, val result: GameResult, val opponents: String)
 
-data class LifeGame(val startingLife: Int, val players: List<Player>, val startedAt: Long) {
+data class LifeGame(
+    val startingLife: Int, val players: List<Player>, val startedAt: Long,
+    /** Null until used, and in games from versions of the app without them. */
+    val extras: Extras? = null,
+) {
 
     val seats get() = players.map { it.seat }
     /** Whether anything has been counted yet. */
@@ -173,7 +177,7 @@ data class LifeGame(val startingLife: Int, val players: List<Player>, val starte
                 .put("life", it.life).put("poison", it.poison).put("experience", it.experience).put("casts", JSONArray(it.casts))
                 .put("damage", JSONArray(it.damage)).put("left", it.left).put("cantLose", it.cantLose).put("outAt", it.outAt)
         }))
-        .toString()
+        .put("extras", extras?.toJson()).toString()
 
     companion object {
         fun newGame(seats: List<Seat>, startingLife: Int, now: Long) =
@@ -199,7 +203,7 @@ data class LifeGame(val startingLife: Int, val players: List<Player>, val starte
                         if (p.has("outAt")) p.getInt("outAt") else null,
                     )
                 },
-                o.getLong("startedAt"),
+                o.getLong("startedAt"), o.optJSONObject("extras")?.let(Extras::fromJson),
             )
         }
     }
@@ -223,7 +227,7 @@ fun mergeGames(agreed: LifeGame, local: LifeGame, online: LifeGame): LifeGame {
             // Older versions of the app leave it out.
             pick(a.outAt, l.outAt, o.outAt) ?: o.outAt ?: l.outAt,
         )
-    }).settled()
+    }, extras = mergeExtras(agreed.extras, local.extras, online.extras)).settled()
 }
 
 private fun List<Int>.add(index: Int, by: Int) = mapIndexed { i, n -> if (i == index) (n + by).coerceAtLeast(0) else n }

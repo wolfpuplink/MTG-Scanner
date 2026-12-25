@@ -239,6 +239,7 @@ class FriendsScreenTest {
         compose.waitUntil(10_000) { ann.friends.game.refresh(); ann.friends.game.state.value!!.game!!.players[0].life == 39 }
         ann.friends.game.change { changeLife(1, -7) }
         compose.waitUntilAtLeastOneExists(hasContentDescription("Bo, 33 life"), 15_000)
+        compose.onNodeWithContentDescription("Game menu").performClick()
         compose.onNodeWithText("Leave game").performClick()
         wait("Leave Ann's game?")
         compose.onNodeWithText("Leave").performClick()

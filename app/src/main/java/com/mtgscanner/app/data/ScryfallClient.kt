@@ -81,7 +81,7 @@ fun Card.eurValue(foil: Boolean): Double? =
  * Scryfall asks clients to send a User-Agent and Accept header and to keep to
  * roughly 10 requests per second, or 2 for searches, so every call goes through a small throttle.
  */
-class ScryfallClient {
+class ScryfallClient : GameCards {
 
     private val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -165,6 +165,24 @@ class ScryfallClient {
         val data = get(url)?.optJSONArray("data") ?: return emptyList()
         return (0 until data.length()).map { parseCard(data.getJSONObject(it)) }
     }
+
+    /** Cards with all of the words in their name, or else the one with the nearest name. */
+    override suspend fun find(name: String): List<Card> {
+        val words = name.replace("\"", " ").split(" ").filter { it.isNotBlank() }
+        if (words.isEmpty()) return emptyList()
+        return mostPlayed(words.joinToString(" ") { "name:\"$it\"" }).ifEmpty { listOfNotNull(named(name)) }
+    }
+
+    override suspend fun rulings(card: Card): List<Ruling> {
+        val data = get(BASE.newBuilder().addPathSegments("cards/${card.id}/rulings").build())?.optJSONArray("data") ?: return emptyList()
+        return (0 until data.length()).map { i -> data.getJSONObject(i).let { Ruling(it.getString("published_at"), it.getString("comment")) } }
+    }
+
+    @Volatile private var planes: List<Card> = emptyList()
+
+    /** Every plane and phenomenon for Planechase. They fit on one page. */
+    override suspend fun planes(): List<Card> =
+        planes.ifEmpty { mostPlayed("(t:plane or t:phenomenon) layout:planar -is:funny").also { planes = it } }
 
     /** Exact printing lookup by set code + collector number. */
     suspend fun bySetAndNumber(setCode: String, collectorNumber: String): Card? {
