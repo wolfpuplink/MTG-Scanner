@@ -1,5 +1,11 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.ColumnScope
 import com.mtgscanner.app.Friend
 import com.mtgscanner.app.Hosting
 import androidx.compose.ui.draw.clip
@@ -245,7 +251,7 @@ internal fun GameSetup(
         Column(
             // The keyboard covers the button at the bottom, so its room mustn't be left clear as well.
             Modifier.padding(padding).consumeWindowInsets(padding).imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             var joining by remember { mutableStateOf<OpenTable?>(null) }
             if (guests == null) friends?.tables.orEmpty().forEach { table -> TableCard(table, enabled = !friends!!.working, onDecline = { friends.onDecline(table) }) { joining = table } }
@@ -255,38 +261,39 @@ internal fun GameSetup(
                 }
             }
             friends?.let { FriendsRow(it, unseated = it.guests.orEmpty().filter { g -> seats.none { s -> s.friendId == g.uid } }) }
-            Text("Players", style = MaterialTheme.typography.titleMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                (MIN_PLAYERS..MAX_PLAYERS).forEach { n -> 
-                    FilterChip(
-                        count == n, enabled = n >= people, label = { Text("$n") },
-                        onClick = { choseCount = true; count = n; if (!inProgress || n != game!!.players.size) seats = friendsFirst(seats) },
-                    )
+            Section {
+                Text("Players", style = MaterialTheme.typography.titleMedium)
+                Choices((MIN_PLAYERS..MAX_PLAYERS).toList(), count, enabled = { it >= people }) { n ->
+                    choseCount = true
+                    count = n
+                    if (!inProgress || n != game!!.players.size) seats = friendsFirst(seats)
                 }
+                Text("Starting life", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleMedium)
+                Choices(STARTING_LIFE, life) { life = it }
             }
-            Text("Starting life", style = MaterialTheme.typography.titleMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                STARTING_LIFE.forEach { n -> FilterChip(life == n, onClick = { life = n }, label = { Text("$n") }) }
+            Column(Modifier.padding(top = 4.dp)) {
+                Text("Who's playing", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    "Results go on the record of the saved players and decks you choose.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
-            Text("Who's playing", style = MaterialTheme.typography.titleMedium)
-            Text(
-                "Results go on the record of the saved players and decks you choose.",
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
             val colours = seatColours(seats.take(count))
             repeat(count) { i ->
                 val seat = seats[i]
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Card(Modifier.fillMaxWidth()) { Row(Modifier.padding(start = 8.dp, top = 8.dp, end = 16.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     // Friends who chose one themselves keep it. Nobody misses the colour of an empty seat.
                     val chose = guests?.find { it.uid == seat.friendId }?.colour != null
                     SeatColour(
                         seat.name, colours[i], enabled = seat.friendId == null || !chose,
                         taken = seats.take(count).withIndex().filter { (n, s) -> n != i && s.colour == colours[n] && !s.isFree() }.associate { (n, s) -> colours[n] to s.name },
+                        // Level with the name, which has its label above it.
+                        modifier = Modifier.padding(top = 14.dp),
                     ) { c ->
                         seats = seats.mapIndexed { n, s -> if (n == i) s.copy(colour = c) else if (s.colour == c) s.copy(colour = null) else s }
                         players.find { it.id == seat.playerId }?.let { saveColour(it, c) }
                     }
-                    Column(Modifier.weight(1f).padding(bottom = 8.dp)) {
+                    Column(Modifier.weight(1f)) {
                         OutlinedTextField(
                             seat.name, { name -> edit(i) { it.copy(name = name.take(MAX_NAME)) } }, singleLine = true,
                             readOnly = seat.playerId != null || seat.friendId != null,
@@ -325,8 +332,9 @@ internal fun GameSetup(
                             )
                         }
                     }
-                }
+                } }
             }
+            Spacer(Modifier.height(8.dp))
         }
     }
 }
@@ -346,13 +354,27 @@ internal fun TableCard(table: OpenTable, enabled: Boolean, onDecline: () -> Unit
     }
 }
 
+/** A box around things that belong together. */
+@Composable
+private fun Section(content: @Composable ColumnScope.() -> Unit) = Card(Modifier.fillMaxWidth()) {
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp), content = content)
+}
+
+/** One number out of a few, across the whole width. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun FriendsRow(friends: FriendsInSetup, unseated: List<Guest>) {
-    if (friends.friends.isEmpty()) {
-        TextButton(onClick = friends.onFriends) { Text("Play with friends on their own phones") }
-        return
+private fun Choices(numbers: List<Int>, picked: Int, enabled: (Int) -> Boolean = { true }, onPick: (Int) -> Unit) =
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        numbers.forEachIndexed { i, n ->
+            SegmentedButton(
+                n == picked, onClick = { onPick(n) }, shape = SegmentedButtonDefaults.itemShape(i, numbers.size), enabled = enabled(n), icon = {},
+            ) { Text("$n") }
+        }
     }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FriendsRow(friends: FriendsInSetup, unseated: List<Guest>) = Section {
     var inviting by remember { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f)) {
@@ -363,11 +385,12 @@ private fun FriendsRow(friends: FriendsInSetup, unseated: List<Guest>) {
                     asked[Answer.JOINED]?.let { f -> "${f.joinToString { it.name }} joined." },
                     asked[Answer.WAITING]?.let { f -> "Waiting for ${f.joinToString { it.name }}." },
                     asked[Answer.DECLINED]?.let { f -> "${f.joinToString { it.name }} declined." },
-                ).joinToString(" ").ifEmpty { "They choose their own deck and count along on their own phone." },
+                ).joinToString(" ").ifEmpty { if (friends.friends.isEmpty()) "Add them first, and they can count along on their own phone." else "They choose their own deck and count along on their own phone." },
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        OutlinedButton(onClick = { inviting = true }) { Text("Invite") }
+        if (friends.friends.isEmpty()) OutlinedButton(onClick = friends.onFriends) { Text("Add friends") }
+        else OutlinedButton(onClick = { inviting = true }) { Text("Invite") }
     }
     if (unseated.isNotEmpty()) Text("There's no free seat for ${unseated.joinToString { it.name }}.", color = MaterialTheme.colorScheme.error)
     friends.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -418,10 +441,10 @@ private fun InviteContent(friends: FriendsInSetup) {
 
 /** A seat's colour. Tap to change it. */
 @Composable
-private fun SeatColour(name: String, colour: Int, enabled: Boolean, taken: Map<Int, String>, onPick: (Int) -> Unit) {
+private fun SeatColour(name: String, colour: Int, enabled: Boolean, taken: Map<Int, String>, modifier: Modifier, onPick: (Int) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box(
-        Modifier.size(44.dp).clip(CircleShape).clickable(enabled = enabled, onClickLabel = "Change", role = Role.Button) { open = true }
+        modifier.size(44.dp).clip(CircleShape).clickable(enabled = enabled, onClickLabel = "Change", role = Role.Button) { open = true }
             .semantics { contentDescription = "Colour of $name, ${COLOUR_NAMES[colour]}" },
         contentAlignment = Alignment.Center,
     ) {
