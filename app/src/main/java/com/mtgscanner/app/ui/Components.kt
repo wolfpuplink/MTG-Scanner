@@ -1,5 +1,14 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.runtime.key
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import com.mtgscanner.app.data.CardOrder
+import com.mtgscanner.app.data.Sorting
+import com.mtgscanner.app.data.sortedBy
+import com.mtgscanner.app.data.db.CardWithQuantity
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.DropdownMenu
@@ -277,7 +286,7 @@ internal fun MoreMenu(vararg options: Pair<String, () -> Unit>) {
 
 /** Searching and filtering cards, the same wherever there's a list of them. */
 @Composable
-internal fun SearchRow(text: String, onText: (String) -> Unit, filters: Int, onFilter: () -> Unit) = Row(
+internal fun SearchRow(text: String, onText: (String) -> Unit, filters: Int, onFilter: () -> Unit, sort: (@Composable () -> Unit)? = null) = Row(
     Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically,
 ) {
     OutlinedTextField(
@@ -290,13 +299,60 @@ internal fun SearchRow(text: String, onText: (String) -> Unit, filters: Int, onF
     IconButton(onClick = onFilter) {
         BadgedBox(badge = { if (filters > 0) Badge { Text("$filters") } }) { Icon(Icons.Filled.FilterList, contentDescription = "Filter") }
     }
+    sort?.invoke()
 }
 
 /** Above a list of boxes. */
 @Composable
-internal fun BoxesHeading(onSeeAll: (() -> Unit)?) = Row(
+internal fun BoxesHeading(sort: (@Composable () -> Unit)? = null, onSeeAll: (() -> Unit)?) = Row(
     Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically,
 ) {
     Text("Boxes", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
     if (onSeeAll != null) TextButton(onClick = onSeeAll) { Text("See all cards") }
+    sort?.invoke()
+}
+
+/** Chooses what to sort by. Tapping the present choice turns it round. */
+@Composable
+internal fun <T> SortButton(
+    options: List<T>, sorting: Sorting<T>, label: (T) -> String, startsDescending: (T) -> Boolean, onSort: (Sorting<T>) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    IconButton(onClick = { open = true }) {
+        Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "Sort by")
+        DropdownMenu(open, onDismissRequest = { open = false }) {
+            Text("Sort by", Modifier.padding(horizontal = 12.dp, vertical = 8.dp), style = MaterialTheme.typography.titleSmall)
+            options.forEach { option ->
+                val chosen = option == sorting.by
+                DropdownMenuItem(
+                    text = { Text(label(option), color = if (chosen) MaterialTheme.colorScheme.primary else Color.Unspecified) },
+                    trailingIcon = if (!chosen) null else ({
+                        Icon(
+                            if (sorting.descending) Icons.Filled.ArrowDownward else Icons.Filled.ArrowUpward,
+                            contentDescription = if (sorting.descending) "Highest first" else "Lowest first", tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }),
+                    onClick = { open = false; onSort(Sorting(option, if (chosen) !sorting.descending else startsDescending(option))) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun CardSortButton(sorting: Sorting<CardOrder>, onSort: (Sorting<CardOrder>) -> Unit) =
+    SortButton(CardOrder.entries, sorting, CardOrder::label, CardOrder::descending, onSort)
+
+/** Back at the top once the sorting changes. */
+@Composable
+internal fun listState(sorting: Sorting<*>) = key(sorting) { rememberLazyListState() }
+
+/** Cards keep their place while their copies are being counted, so that the next tap doesn't land on another card. */
+@Composable
+internal fun rememberSorted(cards: List<CardWithQuantity>, sorting: Sorting<CardOrder>): List<CardWithQuantity> {
+    fun key(item: CardWithQuantity) = item.card.id to item.foil
+    val places = remember(sorting, cards.associate { key(it) to it.card }) {
+        cards.sortedBy(sorting).withIndex().associate { (i, item) -> key(item) to i }
+    }
+    return remember(places, cards) { cards.sortedBy { places[key(it)] } }
 }

@@ -1,5 +1,7 @@
 package com.mtgscanner.app.ui
 
+import com.mtgscanner.app.data.BoxOrder
+import com.mtgscanner.app.data.sortedBoxes
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -57,6 +59,7 @@ internal fun BoxList(library: LibraryViewModel, all: List<CardWithQuantity>, onO
     val folders by library.folders.collectAsStateWithLifecycle()
     val unsorted by library.unsorted.collectAsStateWithLifecycle()
     val inDecks by library.inDecks.collectAsStateWithLifecycle()
+    val sorting by library.boxSorting.collectAsStateWithLifecycle()
     val boxes = folders ?: return Loading()
     val loose = unsorted ?: return Loading()
     val used = inDecks ?: return Loading()
@@ -65,10 +68,13 @@ internal fun BoxList(library: LibraryViewModel, all: List<CardWithQuantity>, onO
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item(key = "all") { BoxesHeading(if (all.isEmpty()) null else ({ onOpenPile(Pile.ALL) })) }
+        item(key = "all") { BoxesHeading(
+            sort = if (boxes.size < 2) null else ({ SortButton(BoxOrder.entries, sorting, BoxOrder::label, BoxOrder::descending, library::sortBoxes) }),
+            onSeeAll = if (all.isEmpty()) null else ({ onOpenPile(Pile.ALL) }),
+        ) }
         item(key = "unsorted") { CardsTile(Pile.UNSORTED.title, loose) { onOpenPile(Pile.UNSORTED) } }
         item(key = "decks") { CardsTile(Pile.DECKS.title, used) { onOpenPile(Pile.DECKS) } }
-        items(boxes, key = { it.id }) { f ->
+        items(boxes.sortedBoxes(sorting), key = { it.id }) { f ->
             ArtTile(
                 f.name, "${cardCount(f.cardCount)} · ${formatEur(f.value)}", f.coverUrl, f.coverArtist,
                 onClick = { onOpenFolder(f.id) },
@@ -109,9 +115,11 @@ fun PileScreen(pile: Pile, library: LibraryViewModel, onBack: () -> Unit, onOpen
     var moving by remember { mutableStateOf(false) }
     fun key(item: CardWithQuantity) = "${item.card.id} ${item.foil}"
     val all = cards
-    val shown = remember(all, text, filter, tags) {
+    val sorting by library.cardSorting.collectAsStateWithLifecycle()
+    val found = remember(all, text, filter, tags) {
         all.orEmpty().filter { it.card.matchesText(text) && filter.matches(it, tags[it.card.id].orEmpty()) }
     }
+    val shown = rememberSorted(found, sorting)
     val chosen = all.orEmpty().filter { key(it) in picked.orEmpty() }
     BackHandler(picked != null) { picked = null }
 
@@ -126,7 +134,7 @@ fun PileScreen(pile: Pile, library: LibraryViewModel, onBack: () -> Unit, onOpen
                         val keys = shown.map(::key).toSet()
                         val every = now.containsAll(keys)
                         TextButton(onClick = { picked = if (every) now - keys else now + keys }) { Text(if (every) "Select none" else "Select all") }
-                    } else if (pile == Pile.UNSORTED && !all.isNullOrEmpty()) TextButton(onClick = { picked = emptySet() }) { Text("Sort") }
+                    } else if (pile == Pile.UNSORTED && !all.isNullOrEmpty()) TextButton(onClick = { picked = emptySet() }) { Text("Select") }
                 },
             )
         },
@@ -145,9 +153,9 @@ fun PileScreen(pile: Pile, library: LibraryViewModel, onBack: () -> Unit, onOpen
                     Pile.ALL -> EmptyState("Your collection is empty", "Scan some cards, then move the session to your collection.")
                 }
                 else -> {
-                    SearchRow(text, { text = it }, filter.count) { filtering = true }
+                    SearchRow(text, { text = it }, filter.count, onFilter = { filtering = true }) { CardSortButton(sorting, library::sortCards) }
                     ValuePanel(totalEur(shown), "${cardCount(totalCount(shown))} · ${shown.distinctBy { it.card.id }.size} different")
-                    LazyColumn {
+                    LazyColumn(state = listState(sorting)) {
                         items(shown, key = ::key) { item ->
                             fun toggle() { picked = picked?.let { if (key(item) in it) it - key(item) else it + key(item) } }
                             CardRow(
@@ -203,9 +211,11 @@ fun FolderScreen(
     var text by rememberSaveable { mutableStateOf("") }
     var filter by remember { mutableStateOf(CardFilter()) }
     var filtering by remember { mutableStateOf(false) }
-    val shown = remember(cards, text, filter, tags) {
+    val sorting by library.cardSorting.collectAsStateWithLifecycle()
+    val found = remember(cards, text, filter, tags) {
         cards.orEmpty().filter { it.card.matchesText(text) && filter.matches(it, tags[it.card.id].orEmpty()) }
     }
+    val shown = rememberSorted(found, sorting)
 
     Scaffold(
         topBar = {
@@ -238,9 +248,9 @@ fun FolderScreen(
                     "Tap “Add cards” to choose from your unsorted cards, or pick this box under “To” on the Scan tab.",
                 )
                 else -> {
-                    SearchRow(text, { text = it }, filter.count) { filtering = true }
+                    SearchRow(text, { text = it }, filter.count, onFilter = { filtering = true }) { CardSortButton(sorting, library::sortCards) }
                     ValuePanel(totalEur(shown), "${cardCount(totalCount(shown))} · ${shown.distinctBy { it.card.id }.size} different")
-                    LazyColumn(contentPadding = PaddingValues(bottom = 96.dp)) {
+                    LazyColumn(state = listState(sorting), contentPadding = PaddingValues(bottom = 96.dp)) {
                         items(shown, key = { "${it.card.id} ${it.foil}" }) { item ->
                             CardRow(
                                 item.card,

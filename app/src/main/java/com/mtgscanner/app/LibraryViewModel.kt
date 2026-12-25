@@ -1,5 +1,8 @@
 package com.mtgscanner.app
 
+import com.mtgscanner.app.data.CardOrder
+import com.mtgscanner.app.data.BoxOrder
+import com.mtgscanner.app.data.Sorting
 import com.mtgscanner.app.data.db.PlayerSummary
 import com.mtgscanner.app.data.GameResult
 import com.mtgscanner.app.data.GameOutcome
@@ -232,6 +235,18 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
 
     // How decks are shown, the same for every deck.
     private val prefs = app.getSharedPreferences("deck_view", Context.MODE_PRIVATE)
+    /** How cards and boxes are sorted, everywhere and until it's changed. */
+    val cardSorting = MutableStateFlow(sorting("cards", CardOrder.entries, CardOrder.NAME, CardOrder::descending))
+    val boxSorting = MutableStateFlow(sorting("boxes", BoxOrder.entries, BoxOrder.NAME, BoxOrder::descending))
+    fun sortCards(sorting: Sorting<CardOrder>) { cardSorting.value = sorting; keep("cards", sorting) }
+    fun sortBoxes(sorting: Sorting<BoxOrder>) { boxSorting.value = sorting; keep("boxes", sorting) }
+    private fun keep(what: String, sorting: Sorting<out Enum<*>>) =
+        prefs.edit().putString("sort $what", sorting.by.name).putBoolean("sort $what down", sorting.descending).apply()
+    private fun <T : Enum<T>> sorting(what: String, all: List<T>, first: T, usual: (T) -> Boolean): Sorting<T> {
+        val by = all.find { it.name == prefs.getString("sort $what", null) } ?: first
+        return Sorting(by, prefs.getBoolean("sort $what down", usual(by)))
+    }
+
     private val _deckColumns = MutableStateFlow(prefs.getBoolean("columns", false))
     val deckColumns = _deckColumns.asStateFlow()
     private val _deckGrouping = MutableStateFlow(

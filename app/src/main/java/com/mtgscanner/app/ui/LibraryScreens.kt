@@ -179,9 +179,11 @@ fun CollectionScreen(
     val chosen by library.filter.collectAsStateWithLifecycle()
     val tags by library.cardTags.collectAsStateWithLifecycle()
     val tagStatus by library.tagStatus.collectAsStateWithLifecycle()
-    val shown = remember(collection, filter, chosen, tags) {
+    val sorting by library.cardSorting.collectAsStateWithLifecycle()
+    val found = remember(collection, filter, chosen, tags) {
         collection.orEmpty().filter { it.card.matchesText(filter) && chosen.matches(it, tags[it.card.id].orEmpty()) }
     }
+    val shown = rememberSorted(found, sorting)
 
     Scaffold(
         contentWindowInsets = WindowInsets(0),
@@ -211,7 +213,11 @@ fun CollectionScreen(
         Column(Modifier.padding(padding)) {
             Tabs(listOf("Cards", "Sets"), tab, onPick = { tab = it })
             val all = collection
-            if (tab == 0 && !all.isNullOrEmpty()) SearchRow(filter, { filter = it }, chosen.count) { choosing = true }
+            if (tab == 0 && !all.isNullOrEmpty()) SearchRow(
+                filter, { filter = it }, chosen.count, onFilter = { choosing = true },
+                // The boxes have their own, above them.
+                sort = if (filter.isBlank() && chosen.count == 0) null else ({ CardSortButton(sorting, library::sortCards) }),
+            )
             when {
                 tab == 1 -> SetList(library, onOpenSet)
                 all == null -> Loading()
@@ -233,7 +239,7 @@ fun CollectionScreen(
                             Text("Show all")
                         }
                     }
-                    LazyColumn {
+                    LazyColumn(state = listState(sorting)) {
                         items(shown, key = { "${it.card.id} ${it.foil}" }) { item ->
                             CardRow(
                                 item.card,
