@@ -28,7 +28,8 @@ Android app that photographs a Magic: The Gathering card, reads it on-device wit
 - **List and column views** — see a deck as a list or as stacks of overlapping cards, grouped by type or mana value. Tap a heading to fold its cards away.
 - **Deck tags** — label decks Lifegain, Mill or anything you like, and filter the Decks tab by tag.
 - **Life counter** — for 2 to 6 players, each panel facing its player around the table. Counts life, commander damage from each player (and each partner), poison, experience and commander tax, and shows who is out. Tap for 1, hold for 10. The game is kept if the app closes; *End or reset game* starts the next one.
-- **Player colours** — tap the dot beside a name while setting up, or open *Counters* during a game, to pick from 12 colours. Saved players keep theirs, and friends pick their own on their own phone.
+- **Warnings** — a player's part of the life counter glows red when they're close to losing: 5 life, 7 poison, or 16 damage from one commander. With a card such as Platinum Angel, *Can't lose* keeps them in the game, even at zero life.
+- **Player colours** — tap the dot beside a name while setting up, or open the *Tracker* during a game, to pick from 12 colours. Saved players keep theirs, and friends pick their own on their own phone.
 - **Players** — a profile for everyone you play with, with their colour. Pick them when setting up the life counter, and each player gets a record of wins, losses and draws, overall and with each deck.
 - **Deck records** — pick the decks in play and the result goes on each one's record of wins, losses and draws, with who it was against. Results can be added and removed by hand too.
 - **Suggestions** — for Commander decks: how many lands, ramp, card draw, removal and board wipes you have against common rules of thumb, and cards that suit the commander or fill the gaps, most played first. Cards you own can be added straight away.

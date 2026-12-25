@@ -1,5 +1,7 @@
 package com.mtgscanner.app
 
+import androidx.compose.ui.test.onAllNodesWithText
+import com.mtgscanner.app.data.mergeGames
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -62,6 +64,44 @@ class LifeGameTest {
         val fresh = g.reset(9)
         assertFalse(fresh.started)
         assertEquals(List(6) { 40 } to g.seats, fresh.players.map { it.life } to fresh.seats)
+    }
+
+    @Test fun `close to losing, and unable to lose`() {
+        fun danger(change: LifeGame.() -> LifeGame) = game().change().players[0].danger
+        assertEquals(listOf(null, "Only 5 life left"), listOf(danger { changeLife(0, -34) }, danger { changeLife(0, -35) }))
+        assertEquals(listOf(null, "Poison 7 of 10"), listOf(danger { changePoison(0, 6) }, danger { changePoison(0, 7) }))
+        assertEquals(listOf(null, "Commander damage 16 of 21"), listOf(danger { changeDamage(0, 1, 0, 15) }, danger { changeDamage(0, 1, 0, 16) }))
+        assertEquals("too late", null, danger { changeLife(0, -40) })
+
+        val g = game(2).changeLife(0, -45).changePoison(0, 10).setCantLose(0, true)
+        assertEquals(listOf(null, null, "No life left"), g.players[0].let { listOf(it.outBecause, it.danger, it.lethal) })
+        assertEquals(null, g.lastStanding)
+        assertEquals("the card left play", 1, g.setCantLose(0, false).lastStanding)
+        assertEquals("conceding always works", "Out", g.setLeft(0, true).players[0].outBecause)
+        assertEquals(g, LifeGame.fromJson(g.toJson()))
+        assertEquals("from before there was such a thing", g.setCantLose(0, false), LifeGame.fromJson(g.toJson().replace("\"cantLose\":true", "\"x\":1")))
+        assertFalse(g.reset(9).players[0].cantLose)
+        // Set on one phone while life is counted on another.
+        val before = g.setCantLose(0, false)
+        val merged = mergeGames(before, g, before.changeLife(0, -1))
+        assertEquals(true to -6, merged.players[0].let { it.cantLose to it.life })
+    }
+
+    @Test fun `can't lose is at hand at zero life, and in the tracker`() {
+        var g by mutableStateOf(game(2))
+        compose.setContent { GameBoard(g, { g = g.it() }, {}, {}, {}) }
+        compose.onNodeWithContentDescription("P2 can't lose").assertDoesNotExist()
+        compose.runOnIdle { g = g.changeLife(1, -37) }
+        compose.onNodeWithText("Only 3 life left").assertIsDisplayed()
+        compose.runOnIdle { g = g.changeLife(1, -3) }
+        compose.onNodeWithText("No life left").assertIsDisplayed()
+        compose.onNodeWithContentDescription("P2 can't lose").performClick()
+        compose.onNodeWithText("Can't lose · No life left").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(null, g.players[1].outBecause) }
+        // The far player's is upside down, and comes first.
+        compose.onAllNodesWithText("Tracker")[0].performClick()
+        compose.onNodeWithText("Can't lose the game").performClick()
+        compose.runOnIdle { assertEquals(listOf(true, true), g.players.map { it.cantLose }) }
     }
 
     @Test fun `results go on the record of each deck`() = runBlocking {

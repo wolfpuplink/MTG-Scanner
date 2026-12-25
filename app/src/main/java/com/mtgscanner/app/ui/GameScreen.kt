@@ -1,5 +1,18 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.Canvas
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material.icons.filled.HealthAndSafety
+import androidx.compose.material.icons.filled.Warning
 import com.mtgscanner.app.data.seatColours
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -296,7 +309,8 @@ internal fun GameBoard(
                                 LifePanel(
                                     game.players[seat], colours[seat],
                                     onLife = { by -> change { changeLife(seat, by) } },
-                                    onCounters = { counting = seat },
+                                    onTracker = { counting = seat },
+                                    onCantLose = { on -> change { setCantLose(seat, on) } },
                                 )
                             }
                         }
@@ -307,7 +321,7 @@ internal fun GameBoard(
         counting?.takeIf { it < count }?.let { seat ->
             BackHandler { counting = null }
             Box(Modifier.fillMaxSize().turned(turn(count, seat))) {
-                CountersPanel(game, seat, colours, change, onColour = if (mayColour(seat)) ({ c -> onColour(seat, c) }) else null, onDone = { counting = null })
+                TrackerPanel(game, seat, colours, change, onColour = if (mayColour(seat)) ({ c -> onColour(seat, c) }) else null, onDone = { counting = null })
             }
         }
     }
@@ -328,15 +342,17 @@ private fun Controls(onBack: () -> Unit, onPlayers: (() -> Unit)?, onEnd: () -> 
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun LifePanel(player: Player, color: Color, onLife: (Int) -> Unit, onCounters: () -> Unit) {
+private fun LifePanel(player: Player, color: Color, onLife: (Int) -> Unit, onTracker: () -> Unit, onCantLose: (Boolean) -> Unit) {
     // The running total of taps, until they stop for a moment.
     var settled by remember { mutableIntStateOf(player.life) }
     LaunchedEffect(player.life) { delay(2_000); settled = player.life }
     val recent = player.life - settled
     val out = player.outBecause
+    val danger = player.danger
 
     BoxWithConstraints(Modifier.fillMaxSize().background(color)) {
         val size = with(LocalDensity.current) { min(maxHeight * 0.44f, maxWidth * 0.3f).toSp() }
+        if (danger != null) RedGlow()
         Row(Modifier.fillMaxSize()) {
             listOf(-1, 1).forEach { sign ->
                 Box(
@@ -358,10 +374,17 @@ private fun LifePanel(player: Player, color: Color, onLife: (Int) -> Unit, onCou
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(player.seat.name, style = MaterialTheme.typography.titleMedium, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            (out ?: player.seat.deckName)?.let {
+            val safe = if (player.cantLose) "Can't lose" + player.lethal?.let { " · $it" }.orEmpty() else null
+            if (danger != null) Row(
+                Modifier.padding(top = 2.dp).background(DangerRed, CircleShape).padding(horizontal = 10.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(Icons.Filled.Warning, contentDescription = "Warning", tint = Color.White, modifier = Modifier.size(14.dp))
+                Text(danger, style = MaterialTheme.typography.labelMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            } else (out ?: safe ?: player.seat.deckName)?.let {
                 Text(
                     it, style = MaterialTheme.typography.labelMedium, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    fontWeight = if (out != null) FontWeight.Bold else null,
+                    fontWeight = if (out != null || safe != null) FontWeight.Bold else null,
                 )
             }
         }
@@ -377,18 +400,49 @@ private fun LifePanel(player: Player, color: Color, onLife: (Int) -> Unit, onCou
             style = MaterialTheme.typography.titleLarge, color = Ink,
             modifier = Modifier.align(Alignment.Center).padding(start = maxWidth * 0.6f),
         )
-        CounterStrip(player, onCounters, Modifier.align(Alignment.BottomCenter))
+        Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TrackerStrip(player, onTracker)
+            // At hand when it matters. It's always in the tracker.
+            if (!player.left && (player.cantLose || player.lethal != null)) Row(
+                Modifier.heightIn(min = 40.dp).clip(CircleShape).background(if (player.cantLose) Ink else Ink.copy(alpha = 0.12f))
+                    .toggleable(player.cantLose, role = Role.Switch, onValueChange = onCantLose)
+                    .semantics { contentDescription = "${player.seat.name} can't lose" }.padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                val tint = if (player.cantLose) OnInk else Ink
+                Icon(Icons.Filled.HealthAndSafety, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+                if (this@BoxWithConstraints.maxWidth >= 280.dp) Text("Can't lose", style = MaterialTheme.typography.labelLarge, color = tint, maxLines = 1)
+            }
+        }
+    }
+}
+
+private val DangerRed = Color(0xFFC40018)
+
+/** Red light from the edges that comes and goes. */
+@Composable
+private fun RedGlow() {
+    val strength by rememberInfiniteTransition(label = "danger").animateFloat(
+        1f, 0.35f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "glow",
+    )
+    Canvas(Modifier.fillMaxSize()) {
+        val reach = size.minDimension * 0.24f
+        val glow = listOf(DangerRed.copy(alpha = 0.6f), Color.Transparent)
+        drawRect(Brush.verticalGradient(glow, 0f, reach), alpha = strength)
+        drawRect(Brush.verticalGradient(glow, size.height, size.height - reach), alpha = strength)
+        drawRect(Brush.horizontalGradient(glow, 0f, reach), alpha = strength)
+        drawRect(Brush.horizontalGradient(glow, size.width, size.width - reach), alpha = strength)
     }
 }
 
 /** What a player has besides life. Tap to change it. */
 @Composable
-private fun CounterStrip(player: Player, onClick: () -> Unit, modifier: Modifier) {
+private fun TrackerStrip(player: Player, onClick: () -> Unit) {
     val worst = player.damage.max()
     val tax = player.casts.map(::commanderTax)
     Row(
-        modifier.padding(bottom = 6.dp).heightIn(min = 40.dp).clip(CircleShape).background(Ink.copy(alpha = 0.12f))
-            .clickable(onClickLabel = "Change counters", onClick = onClick).padding(horizontal = 14.dp),
+        Modifier.heightIn(min = 40.dp).clip(CircleShape).background(Ink.copy(alpha = 0.12f))
+            .clickable(onClickLabel = "Open the tracker", onClick = onClick).padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         val shown = listOf(
@@ -402,7 +456,7 @@ private fun CounterStrip(player: Player, onClick: () -> Unit, modifier: Modifier
         ).filter { it.third != null }
         if (shown.isEmpty()) {
             Icon(Icons.Filled.Tune, contentDescription = null, tint = Ink, modifier = Modifier.size(18.dp))
-            Text("Counters", style = MaterialTheme.typography.labelLarge, color = Ink)
+            Text("Tracker", style = MaterialTheme.typography.labelLarge, color = Ink)
         }
         shown.forEach { (icon, label, value) ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -415,7 +469,7 @@ private fun CounterStrip(player: Player, onClick: () -> Unit, modifier: Modifier
 
 /** Every counter of one player, facing them. */
 @Composable
-private fun CountersPanel(
+private fun TrackerPanel(
     game: LifeGame, seat: Int, colours: List<Color>, change: (LifeGame.() -> LifeGame) -> Unit,
     onColour: ((Int) -> Unit)?, onDone: () -> Unit,
 ) {
@@ -436,6 +490,28 @@ private fun CountersPanel(
             GridCells.Adaptive(320.dp), Modifier.padding(top = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            item {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(RoundedCornerShape(12.dp)).background(OnInk.copy(alpha = 0.55f))
+                        .toggleable(player.cantLose, role = Role.Switch) { on -> change { setCantLose(seat, on) } }.padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Filled.HealthAndSafety, contentDescription = null, tint = Ink, modifier = Modifier.size(20.dp))
+                    }
+                    Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+                        Text("Can't lose the game", style = MaterialTheme.typography.titleSmall, color = Ink)
+                        Text("For cards like Platinum Angel", style = MaterialTheme.typography.labelSmall, color = Ink)
+                    }
+                    Switch(
+                        player.cantLose, onCheckedChange = null,
+                        colors = SwitchDefaults.colors(
+                            checkedTrackColor = Ink, checkedThumbColor = OnInk, checkedBorderColor = Ink,
+                            uncheckedTrackColor = Color.Transparent, uncheckedThumbColor = Ink, uncheckedBorderColor = Ink,
+                        ),
+                    )
+                }
+            }
             item { Counter(Icons.Filled.Science, "Poison", "Out at 10", "${player.poison}") { change { changePoison(seat, it) } } }
             item { Counter(Icons.Filled.AutoAwesome, "Experience", null, "${player.experience}") { change { changeExperience(seat, it) } } }
             repeat(if (player.seat.partners) 2 else 1) { which ->
