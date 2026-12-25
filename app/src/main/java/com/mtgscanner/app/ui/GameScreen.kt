@@ -501,32 +501,40 @@ private fun BoxScope.GameMenu(
             Modifier.fillMaxHeight().width(280.dp).draggable(rememberDraggableState { if (it > 0) onClose() }, Orientation.Horizontal),
             shape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp),
         ) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Game", Modifier.weight(1f).padding(start = 16.dp), style = MaterialTheme.typography.titleLarge)
-                    IconButton(onClick = onClose) { Icon(Icons.Filled.Close, contentDescription = "Close the menu") }
-                }
-                @Composable
-                fun Item(icon: ImageVector, label: String, action: () -> Unit) = NavigationDrawerItem(
-                    label = { Text(label) }, selected = false, onClick = { onClose(); action() }, icon = { Icon(icon, contentDescription = null) },
-                )
-                if (onPlayers != null) {
-                    Item(Icons.Filled.RestartAlt, "End or reset game", onEnd)
-                    Item(Icons.Filled.Group, "Players and decks", onPlayers)
-                } else Item(Icons.AutoMirrored.Filled.ExitToApp, "Leave game", onEnd)
-                Item(Icons.AutoMirrored.Filled.ArrowBack, "Back to the app", onBack)
-                Text(
-                    "The game is kept while you're elsewhere in the app.", Modifier.padding(horizontal = 16.dp),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text("Day and night", Modifier.padding(start = 16.dp, top = 16.dp), style = MaterialTheme.typography.titleLarge)
-                Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("Neither" to null, "Day" to false, "Night" to true).forEach { (label, value) ->
-                        FilterChip(night == value, onClick = { onNight(value) }, label = { Text(label) })
+            Column {
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Game", Modifier.weight(1f).padding(start = 16.dp), style = MaterialTheme.typography.titleLarge)
+                        IconButton(onClick = onClose) { Icon(Icons.Filled.Close, contentDescription = "Close the menu") }
                     }
+                    @Composable
+                    fun Item(icon: ImageVector, label: String, action: () -> Unit) = NavigationDrawerItem(
+                        label = { Text(label) }, selected = false, onClick = { onClose(); action() }, icon = { Icon(icon, contentDescription = null) },
+                    )
+                    if (onPlayers != null) {
+                        Item(Icons.Filled.RestartAlt, "End or reset game", onEnd)
+                        Item(Icons.Filled.Group, "Players and decks", onPlayers)
+                    } else Item(Icons.AutoMirrored.Filled.ExitToApp, "Leave game", onEnd)
+                    Text("Day and night", Modifier.padding(start = 16.dp, top = 16.dp), style = MaterialTheme.typography.titleLarge)
+                    Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("Neither" to null, "Day" to false, "Night" to true).forEach { (label, value) ->
+                            FilterChip(night == value, onClick = { onNight(value) }, label = { Text(label) })
+                        }
+                    }
+                    Text("Tools", Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.titleLarge)
+                    tools.forEach { Item(it.icon, it.label) { onTool(it) } }
                 }
-                Text("Tools", Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.titleLarge)
-                tools.forEach { Item(it.icon, it.label) { onTool(it) } }
+                // Always in reach, however much is above it.
+                Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Button(onClick = { onClose(); onBack() }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.padding(end = 8.dp).size(20.dp))
+                        Text("Back to the app")
+                    }
+                    Text(
+                        "The game is kept while you're away.", Modifier.padding(top = 4.dp),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }
