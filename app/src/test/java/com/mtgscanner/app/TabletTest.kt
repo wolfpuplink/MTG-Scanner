@@ -1,5 +1,14 @@
 package com.mtgscanner.app
 
+import androidx.lifecycle.ViewModelProvider
+import android.os.Bundle
+import android.app.Application
+import android.app.Activity
+import org.robolectric.shadows.ShadowNetworkInfo
+import org.robolectric.Shadows.shadowOf
+import android.net.NetworkInfo
+import android.net.ConnectivityManager
+import android.content.Context
 import org.junit.Assert.assertSame
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.core.app.ActivityScenario
@@ -32,6 +41,15 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+
+/** The app doesn't fetch prices and tags then. Filing those keeps the database busy, and a test shouldn't need the internet. */
+private fun onMobileData() {
+    val network = ApplicationProvider.getApplicationContext<Context>().getSystemService(ConnectivityManager::class.java)
+    shadowOf(network).setActiveNetworkInfo(
+        ShadowNetworkInfo.newInstance(NetworkInfo.DetailedState.CONNECTED, ConnectivityManager.TYPE_MOBILE, 0, true, NetworkInfo.State.CONNECTED),
+    )
+    assertTrue(network.isActiveNetworkMetered)
+}
 
 /** A tablet can be turned, and the pages make use of its width. */
 @RunWith(RobolectricTestRunner::class)
@@ -89,6 +107,7 @@ class TabletTest {
 
     @Test fun `only tablets turn`() {
         startMlKit(app)
+        onMobileData()
         fun wanted() = Robolectric.buildActivity(MainActivity::class.java).create().use { it.get().requestedOrientation }
         assertEquals(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, wanted())
         RuntimeEnvironment.setQualifiers("sw411dp-w411dp-h891dp-port-xhdpi")
@@ -106,9 +125,24 @@ class TurningTest {
 
     @Test fun `turning it keeps the page and what was typed`() {
         startMlKit(ApplicationProvider.getApplicationContext())
+        onMobileData()
+        // Made before the page asks for them, which would get those of an earlier test's application, see [viewModels].
+        val app = ApplicationProvider.getApplicationContext<MtgApp>()
+        app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
+            override fun onActivityCreated(activity: Activity, state: Bundle?) = viewModels(activity as ComponentActivity).let { models ->
+                listOf(ScannerViewModel::class, LibraryViewModel::class, BoxesViewModel::class, GameViewModel::class).forEach { models[it.java] }
+            }
+            override fun onActivityStarted(activity: Activity) = Unit
+            override fun onActivityResumed(activity: Activity) = Unit
+            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivityStopped(activity: Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) = Unit
+        })
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             var first: MainActivity? = null
             scenario.onActivity { first = it }
+            scenario.onActivity { assertSame(app, ViewModelProvider(it)[LibraryViewModel::class.java].getApplication<MtgApp>()) }
             fun top(text: String) = compose.onNodeWithText(text, useUnmergedTree = true).getUnclippedBoundsInRoot().top.value
             compose.onNodeWithText("Life").performClick()
             compose.waitUntilAtLeastOneExists(hasText("Start game"), 10_000)

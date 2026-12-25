@@ -55,6 +55,8 @@ data class Player(
     val left: Boolean = false,
     /** A card such as Platinum Angel keeps them in, whatever their life, poison and damage. They can still concede. */
     val cantLose: Boolean = false,
+    /** Counts up with everyone who goes out, to tell who came where. Null while they're in. */
+    val outAt: Int? = null,
 ) {
     fun damageFrom(seat: Int, commander: Int) = damage[seat * 2 + commander]
 
@@ -108,7 +110,19 @@ data class LifeGame(val startingLife: Int, val players: List<Player>, val starte
     val lastStanding: Int? get() = players.indices.singleOrNull { players[it].outBecause == null }
 
     private fun change(seat: Int, edit: (Player) -> Player) =
-        copy(players = players.mapIndexed { i, p -> if (i == seat) edit(p) else p })
+        copy(players = players.mapIndexed { i, p -> if (i == seat) edit(p) else p }).settled()
+
+    /** Notes who has just gone out, and forgets it for those who are back in. */
+    fun settled(): LifeGame {
+        val next = (players.mapNotNull { it.outAt }.maxOrNull() ?: 0) + 1
+        return copy(players = players.map { it.copy(outAt = if (it.outBecause == null) null else it.outAt ?: next) })
+    }
+
+    /** Where someone who's out came, behind all who are in or went out later. Null while they're in. */
+    fun placeOf(seat: Int): Int? = players[seat].outAt?.let { mine ->
+        // Nobody who's out has won, even when nobody is left.
+        (1 + players.count { it.outAt == null || it.outAt > mine }).coerceAtLeast(2)
+    }
 
     fun changeLife(seat: Int, by: Int) = change(seat) { it.copy(life = it.life + by) }
     fun changePoison(seat: Int, by: Int) = change(seat) { it.copy(poison = (it.poison + by).coerceAtLeast(0)) }
@@ -157,7 +171,7 @@ data class LifeGame(val startingLife: Int, val players: List<Player>, val starte
                 .put("partners", it.seat.partners)
                 .put("friendId", it.seat.friendId).put("friendDeck", it.seat.friendDeck)
                 .put("life", it.life).put("poison", it.poison).put("experience", it.experience).put("casts", JSONArray(it.casts))
-                .put("damage", JSONArray(it.damage)).put("left", it.left).put("cantLose", it.cantLose)
+                .put("damage", JSONArray(it.damage)).put("left", it.left).put("cantLose", it.cantLose).put("outAt", it.outAt)
         }))
         .toString()
 
@@ -182,6 +196,7 @@ data class LifeGame(val startingLife: Int, val players: List<Player>, val starte
                         ),
                         p.getInt("life"), p.getInt("poison"), p.getInt("experience"),
                         ints(p.getJSONArray("casts")), ints(p.getJSONArray("damage")), p.getBoolean("left"), p.optBoolean("cantLose"),
+                        if (p.has("outAt")) p.getInt("outAt") else null,
                     )
                 },
                 o.getLong("startedAt"),
@@ -205,11 +220,22 @@ fun mergeGames(agreed: LifeGame, local: LifeGame, online: LifeGame): LifeGame {
             pick(a.seat, l.seat, o.seat), sum(a.life, l.life, o.life), count(a.poison, l.poison, o.poison),
             count(a.experience, l.experience, o.experience), counts(a.casts, l.casts, o.casts), counts(a.damage, l.damage, o.damage),
             pick(a.left, l.left, o.left), pick(a.cantLose, l.cantLose, o.cantLose),
+            // Older versions of the app leave it out.
+            pick(a.outAt, l.outAt, o.outAt) ?: o.outAt ?: l.outAt,
         )
-    })
+    }).settled()
 }
 
 private fun List<Int>.add(index: Int, by: Int) = mapIndexed { i, n -> if (i == index) (n + by).coerceAtLeast(0) else n }
+
+/** 1st, 2nd and so on. */
+fun ordinal(n: Int) = "$n" + when {
+    n % 100 in 11..13 -> "th"
+    n % 10 == 1 -> "st"
+    n % 10 == 2 -> "nd"
+    n % 10 == 3 -> "rd"
+    else -> "th"
+}
 
 data class GameRecord(val wins: Int, val losses: Int, val draws: Int) {
     val games get() = wins + losses + draws

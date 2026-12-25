@@ -1,5 +1,11 @@
 package com.mtgscanner.app.ui
 
+import com.mtgscanner.app.data.ordinal
+import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.infiniteRepeatable
@@ -68,7 +74,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -307,7 +312,7 @@ internal fun GameBoard(
                         key(game.startedAt, seat) {
                             Box(Modifier.weight(1f).fillMaxHeight().clip(MaterialTheme.shapes.medium).turned(turn(count, seat))) {
                                 LifePanel(
-                                    game.players[seat], colours[seat],
+                                    game.players[seat], game.placeOf(seat), colours[seat],
                                     onLife = { by -> change { changeLife(seat, by) } },
                                     onTracker = { counting = seat },
                                     onCantLose = { on -> change { setCantLose(seat, on) } },
@@ -342,7 +347,7 @@ private fun Controls(onBack: () -> Unit, onPlayers: (() -> Unit)?, onEnd: () -> 
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun LifePanel(player: Player, color: Color, onLife: (Int) -> Unit, onTracker: () -> Unit, onCantLose: (Boolean) -> Unit) {
+private fun LifePanel(player: Player, place: Int?, color: Color, onLife: (Int) -> Unit, onTracker: () -> Unit, onCantLose: (Boolean) -> Unit) {
     // The running total of taps, until they stop for a moment.
     var settled by remember { mutableIntStateOf(player.life) }
     LaunchedEffect(player.life) { delay(2_000); settled = player.life }
@@ -350,8 +355,10 @@ private fun LifePanel(player: Player, color: Color, onLife: (Int) -> Unit, onTra
     val out = player.outBecause
     val danger = player.danger
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(color)) {
-        val size = with(LocalDensity.current) { min(maxHeight * 0.44f, maxWidth * 0.3f).toSp() }
+    val shade by animateColorAsState(if (out == null) color else lerp(color, OutGrey, 0.75f), label = "shade")
+    BoxWithConstraints(Modifier.fillMaxSize().background(shade)) {
+        val height = min(maxHeight * 0.44f, maxWidth * 0.3f)
+        val size = with(LocalDensity.current) { height.toSp() }
         if (danger != null) RedGlow()
         Row(Modifier.fillMaxSize()) {
             listOf(-1, 1).forEach { sign ->
@@ -381,18 +388,23 @@ private fun LifePanel(player: Player, color: Color, onLife: (Int) -> Unit, onTra
             ) {
                 Icon(Icons.Filled.Warning, contentDescription = "Warning", tint = Color.White, modifier = Modifier.size(14.dp))
                 Text(danger, style = MaterialTheme.typography.labelMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            } else (out ?: safe ?: player.seat.deckName)?.let {
+            } else (out?.let { if (player.life < 0) "$it · ${player.life} life" else it } ?: safe ?: player.seat.deckName)?.let {
                 Text(
                     it, style = MaterialTheme.typography.labelMedium, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     fontWeight = if (out != null || safe != null) FontWeight.Bold else null,
                 )
             }
         }
-        Box(Modifier.align(Alignment.Center)) {
+        if (place != null) Column(
+            Modifier.align(Alignment.Center).semantics(mergeDescendants = true) { contentDescription = "${player.seat.name}, out, came ${ordinal(place)}" },
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Icon(Skull, contentDescription = null, tint = Ink, modifier = Modifier.size(height * 0.72f))
+            Text("Came ${ordinal(place)}", color = Ink, fontFamily = HeadingFont, fontWeight = FontWeight.Bold, fontSize = size * 0.28f, lineHeight = size * 0.34f, maxLines = 1)
+        } else Box(Modifier.align(Alignment.Center)) {
             Text(
                 "${player.life}", color = Ink, fontFamily = HeadingFont, fontWeight = FontWeight.Bold, fontSize = size, lineHeight = size,
-                modifier = Modifier.alpha(if (out == null) 1f else 0.35f)
-                    .semantics { contentDescription = "${player.seat.name}, ${player.life} life" },
+                modifier = Modifier.semantics { contentDescription = "${player.seat.name}, ${player.life} life" },
             )
         }
         if (recent != 0) Text(
@@ -416,6 +428,17 @@ private fun LifePanel(player: Player, color: Color, onLife: (Int) -> Unit, onTra
         }
     }
 }
+
+private val OutGrey = Color(0xFF858B8E)
+
+private val Skull = ImageVector.Builder("Skull", 24.dp, 24.dp, 24f, 24f).addPath(
+    addPathNodes(
+        "M12,2C7,2 3.5,5.4 3.5,10C3.5,12.9 5,15 7,16.3V19.5C7,20.3 7.7,21 8.5,21H9.8V18.6H10.8V21H13.2V18.6H14.2V21H15.5C16.3,21 17,20.3 17,19.5V16.3" +
+            "C19,15 20.5,12.9 20.5,10C20.5,5.4 17,2 12,2Z" +
+            "M8.6,8.4A2.1,2.1 0 1,0 8.6,12.6A2.1,2.1 0 1,0 8.6,8.4Z M15.4,8.4A2.1,2.1 0 1,0 15.4,12.6A2.1,2.1 0 1,0 15.4,8.4Z M12,13L10.7,15.6H13.3Z",
+    ),
+    pathFillType = PathFillType.EvenOdd, fill = SolidColor(Color.Black),
+).build()
 
 private val DangerRed = Color(0xFFC40018)
 
