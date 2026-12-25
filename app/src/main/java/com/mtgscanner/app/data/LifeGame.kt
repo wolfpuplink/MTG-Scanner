@@ -7,6 +7,12 @@ const val MIN_PLAYERS = 2
 const val MAX_PLAYERS = 6
 const val LETHAL_POISON = 10
 const val LETHAL_COMMANDER_DAMAGE = 21
+
+// From here on a player is close to losing.
+private const val LOW_LIFE = 5
+private const val MUCH_POISON = 7
+private const val MUCH_COMMANDER_DAMAGE = 16
+
 val STARTING_LIFE = listOf(20, 25, 30, 40)
 
 /** Who sits where, before a game starts. */
@@ -47,16 +53,30 @@ data class Player(
     val damage: List<Int>,
     /** Left the game some other way, such as conceding or an empty library. */
     val left: Boolean = false,
+    /** A card such as Platinum Angel keeps them in, whatever their life, poison and damage. They can still concede. */
+    val cantLose: Boolean = false,
 ) {
     fun damageFrom(seat: Int, commander: Int) = damage[seat * 2 + commander]
 
-    /** Why the player is out, or null while they're still in. */
-    val outBecause: String?
+    /** What they lose the game to, or would if they could. */
+    val lethal: String?
         get() = when {
-            left -> "Out"
             life <= 0 -> "No life left"
             poison >= LETHAL_POISON -> "Poisoned"
             damage.any { it >= LETHAL_COMMANDER_DAMAGE } -> "Commander damage"
+            else -> null
+        }
+
+    /** Why the player is out, or null while they're still in. */
+    val outBecause: String? get() = if (left) "Out" else if (cantLose) null else lethal
+
+    /** What to look out for when they're close to losing. Their life comes last, as that's on show anyway. */
+    val danger: String?
+        get() = when {
+            left || cantLose || lethal != null -> null
+            poison >= MUCH_POISON -> "Poison $poison of $LETHAL_POISON"
+            damage.max() >= MUCH_COMMANDER_DAMAGE -> "Commander damage ${damage.max()} of $LETHAL_COMMANDER_DAMAGE"
+            life <= LOW_LIFE -> "Only $life life left"
             else -> null
         }
 }
@@ -95,6 +115,7 @@ data class LifeGame(val startingLife: Int, val players: List<Player>, val starte
     fun changeExperience(seat: Int, by: Int) = change(seat) { it.copy(experience = (it.experience + by).coerceAtLeast(0)) }
     fun changeCasts(seat: Int, commander: Int, by: Int) = change(seat) { it.copy(casts = it.casts.add(commander, by)) }
     fun setColour(seat: Int, colour: Int) = change(seat) { it.copy(seat = it.seat.copy(colour = colour)) }
+    fun setCantLose(seat: Int, on: Boolean) = change(seat) { it.copy(cantLose = on) }
     fun setLeft(seat: Int, left: Boolean) = change(seat) { it.copy(left = left) }
 
     /** Commander damage costs life too. Taking some back returns it. */
@@ -136,7 +157,7 @@ data class LifeGame(val startingLife: Int, val players: List<Player>, val starte
                 .put("partners", it.seat.partners)
                 .put("friendId", it.seat.friendId).put("friendDeck", it.seat.friendDeck)
                 .put("life", it.life).put("poison", it.poison).put("experience", it.experience).put("casts", JSONArray(it.casts))
-                .put("damage", JSONArray(it.damage)).put("left", it.left)
+                .put("damage", JSONArray(it.damage)).put("left", it.left).put("cantLose", it.cantLose)
         }))
         .toString()
 
@@ -160,7 +181,7 @@ data class LifeGame(val startingLife: Int, val players: List<Player>, val starte
                             if (p.has("friendId")) p.getString("friendId") else null, if (p.has("friendDeck")) p.getString("friendDeck") else null,
                         ),
                         p.getInt("life"), p.getInt("poison"), p.getInt("experience"),
-                        ints(p.getJSONArray("casts")), ints(p.getJSONArray("damage")), p.getBoolean("left"),
+                        ints(p.getJSONArray("casts")), ints(p.getJSONArray("damage")), p.getBoolean("left"), p.optBoolean("cantLose"),
                     )
                 },
                 o.getLong("startedAt"),
@@ -183,7 +204,7 @@ fun mergeGames(agreed: LifeGame, local: LifeGame, online: LifeGame): LifeGame {
         Player(
             pick(a.seat, l.seat, o.seat), sum(a.life, l.life, o.life), count(a.poison, l.poison, o.poison),
             count(a.experience, l.experience, o.experience), counts(a.casts, l.casts, o.casts), counts(a.damage, l.damage, o.damage),
-            pick(a.left, l.left, o.left),
+            pick(a.left, l.left, o.left), pick(a.cantLose, l.cantLose, o.cantLose),
         )
     })
 }
