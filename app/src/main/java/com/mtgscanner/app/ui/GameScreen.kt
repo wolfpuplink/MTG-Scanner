@@ -502,19 +502,26 @@ private fun BoxScope.GameMenu(
             shape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp),
         ) {
             Column {
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Game", Modifier.weight(1f).padding(start = 16.dp), style = MaterialTheme.typography.titleLarge)
-                        IconButton(onClick = onClose) { Icon(Icons.Filled.Close, contentDescription = "Close the menu") }
-                    }
+                Row(Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Game", Modifier.weight(1f).padding(start = 16.dp), style = MaterialTheme.typography.titleLarge)
+                    IconButton(onClick = onClose) { Icon(Icons.Filled.Close, contentDescription = "Close the menu") }
+                }
+                Button(
+                    onClick = { onClose(); onEnd() }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).heightIn(min = 48.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = DangerRed, contentColor = Color.White),
+                ) {
+                    Icon(
+                        if (onPlayers != null) Icons.Filled.RestartAlt else Icons.AutoMirrored.Filled.ExitToApp, contentDescription = null,
+                        modifier = Modifier.padding(end = 8.dp).size(20.dp),
+                    )
+                    Text(if (onPlayers != null) "End or reset game" else "Leave game")
+                }
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
                     @Composable
                     fun Item(icon: ImageVector, label: String, action: () -> Unit) = NavigationDrawerItem(
                         label = { Text(label) }, selected = false, onClick = { onClose(); action() }, icon = { Icon(icon, contentDescription = null) },
                     )
-                    if (onPlayers != null) {
-                        Item(Icons.Filled.RestartAlt, "End or reset game", onEnd)
-                        Item(Icons.Filled.Group, "Players and decks", onPlayers)
-                    } else Item(Icons.AutoMirrored.Filled.ExitToApp, "Leave game", onEnd)
+                    if (onPlayers != null) Item(Icons.Filled.Group, "Players and decks", onPlayers)
                     Text("Day and night", Modifier.padding(start = 16.dp, top = 16.dp), style = MaterialTheme.typography.titleLarge)
                     Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("Neither" to null, "Day" to false, "Night" to true).forEach { (label, value) ->
