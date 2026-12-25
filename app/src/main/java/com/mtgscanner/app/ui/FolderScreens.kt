@@ -1,5 +1,6 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.foundation.lazy.grid.items
 import com.mtgscanner.app.data.BoxOrder
 import com.mtgscanner.app.data.sortedBoxes
 import androidx.activity.compose.BackHandler
@@ -64,11 +65,11 @@ internal fun BoxList(library: LibraryViewModel, all: List<CardWithQuantity>, onO
     val loose = unsorted ?: return Loading()
     val used = inDecks ?: return Loading()
     ValuePanel(totalEur(all), "${cardCount(totalCount(all))} · ${all.distinctBy { it.card.id }.size} different")
-    LazyColumn(
+    WideList(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        gap = 12.dp,
     ) {
-        item(key = "all") { BoxesHeading(
+        line("all") { BoxesHeading(
             sort = if (boxes.size < 2) null else ({ SortButton(BoxOrder.entries, sorting, BoxOrder::label, BoxOrder::descending, library::sortBoxes) }),
             onSeeAll = if (all.isEmpty()) null else ({ onOpenPile(Pile.ALL) }),
         ) }
@@ -80,7 +81,7 @@ internal fun BoxList(library: LibraryViewModel, all: List<CardWithQuantity>, onO
                 onClick = { onOpenFolder(f.id) },
             )
         }
-        if (all.isEmpty()) item(key = "hint") {
+        if (all.isEmpty()) line("hint") {
             Text("Scan some cards, then move the session here. New cards start in Unsorted.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -155,7 +156,7 @@ fun PileScreen(pile: Pile, library: LibraryViewModel, onBack: () -> Unit, onOpen
                 else -> {
                     SearchRow(text, { text = it }, filter.count, onFilter = { filtering = true }) { CardSortButton(sorting, library::sortCards) }
                     ValuePanel(totalEur(shown), "${cardCount(totalCount(shown))} · ${shown.distinctBy { it.card.id }.size} different")
-                    LazyColumn(state = listState(sorting)) {
+                    WideList(state = listState(sorting)) {
                         items(shown, key = ::key) { item ->
                             fun toggle() { picked = picked?.let { if (key(item) in it) it - key(item) else it + key(item) } }
                             CardRow(
@@ -250,7 +251,7 @@ fun FolderScreen(
                 else -> {
                     SearchRow(text, { text = it }, filter.count, onFilter = { filtering = true }) { CardSortButton(sorting, library::sortCards) }
                     ValuePanel(totalEur(shown), "${cardCount(totalCount(shown))} · ${shown.distinctBy { it.card.id }.size} different")
-                    LazyColumn(state = listState(sorting), contentPadding = PaddingValues(bottom = 96.dp)) {
+                    WideList(state = listState(sorting), contentPadding = PaddingValues(bottom = 96.dp)) {
                         items(shown, key = { "${it.card.id} ${it.foil}" }) { item ->
                             CardRow(
                                 item.card,
@@ -358,7 +359,7 @@ fun AddToFolderScreen(folderId: Long, library: LibraryViewModel, onDone: () -> U
                         placeholder = { Text("Card name or set code") },
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                     )
-                    LazyColumn {
+                    WideList {
                         items(shown, key = ::key) { item ->
                             CardRow(
                                 item.card,

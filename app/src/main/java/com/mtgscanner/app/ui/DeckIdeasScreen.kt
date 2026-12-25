@@ -1,5 +1,6 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.foundation.lazy.grid.items
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
@@ -94,9 +95,9 @@ internal fun DeckIdeasContent(
 ) {
     var onlyOwned by rememberSaveable { mutableStateOf(false) }
     var shown by remember { mutableStateOf(emptyMap<String, Int>()) }
-    LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
-        if (ideas.roles.isNotEmpty()) item { Balance(ideas.roles) }
-        item {
+    WideList(contentPadding = PaddingValues(bottom = 24.dp)) {
+        if (ideas.roles.isNotEmpty()) line { Balance(ideas.roles) }
+        line {
             Row(Modifier.padding(horizontal = 16.dp)) {
                 FilterChip(selected = onlyOwned, onClick = { onlyOwned = !onlyOwned }, label = { Text("Only cards I own") })
             }
@@ -105,7 +106,7 @@ internal fun DeckIdeasContent(
             val matching = group.cards.filter { it.card.name !in inDeck && (!onlyOwned || it.owned) }
             if (matching.isEmpty()) return@forEach
             val limit = shown[group.title] ?: FIRST_SHOWN
-            item(key = group.title) {
+            line(group.title) {
                 Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 4.dp)) {
                     Text(group.title, style = MaterialTheme.typography.titleLarge)
                     Text(

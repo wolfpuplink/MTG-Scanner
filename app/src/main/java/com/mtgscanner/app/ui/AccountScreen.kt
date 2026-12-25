@@ -61,7 +61,7 @@ fun AccountScreen(account: AccountManager, onBack: () -> Unit) {
         topBar = { TopAppBar(title = { Text("Account") }, navigationIcon = { BackButton(onBack) }) },
     ) { padding ->
         Column(
-            Modifier.padding(padding).consumeWindowInsets(padding).imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
+            Modifier.padding(padding).consumeWindowInsets(padding).imePadding().verticalScroll(rememberScrollState()).readable().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             if (state.email == null) LogInContent(state, account::logIn, account::signUp, account::resetPassword)

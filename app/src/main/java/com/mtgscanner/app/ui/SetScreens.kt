@@ -70,11 +70,11 @@ internal fun SetList(library: LibraryViewModel, onOpenSet: (String) -> Unit) {
     when {
         list == null -> Loading()
         list.isEmpty() -> EmptyState("No sets yet", "Add cards to your collection to see how much of each set you have.")
-        else -> LazyColumn(
+        else -> WideList(
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            gap = 12.dp,
         ) {
-            if (failed) item {
+            if (failed) line {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         "Some card lists couldn't be downloaded.",

@@ -1,5 +1,7 @@
 package com.mtgscanner.app
 
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.graphics.Color
 import androidx.activity.SystemBarStyle
 import com.mtgscanner.app.ui.isDark
@@ -43,6 +45,7 @@ import com.mtgscanner.app.ui.UpdateDialog
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        limitTurning()
         enableEdgeToEdge()
         (application as MtgApp).priceUpdater.updateIfStale()
         (application as MtgApp).tagUpdater.updateIfStale()
@@ -61,6 +64,19 @@ class MainActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize()) { App() }
             }
         }
+    }
+
+    // Turning doesn't start the app's page anew, so nothing that's open or being typed is lost.
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        limitTurning()
+    }
+
+    /** Tablets can be turned. On its side, a phone has too little height for most pages. */
+    private fun limitTurning() {
+        requestedOrientation =
+            if (resources.configuration.smallestScreenWidthDp >= 600) ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
     }
 
     // Fetches what other devices saved, and sends what's new here before the app is left.

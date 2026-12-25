@@ -1,7 +1,7 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.key
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
@@ -345,7 +345,7 @@ internal fun CardSortButton(sorting: Sorting<CardOrder>, onSort: (Sorting<CardOr
 
 /** Back at the top once the sorting changes. */
 @Composable
-internal fun listState(sorting: Sorting<*>) = key(sorting) { rememberLazyListState() }
+internal fun listState(sorting: Sorting<*>) = key(sorting) { rememberLazyGridState() }
 
 /** Cards keep their place while their copies are being counted, so that the next tap doesn't land on another card. */
 @Composable

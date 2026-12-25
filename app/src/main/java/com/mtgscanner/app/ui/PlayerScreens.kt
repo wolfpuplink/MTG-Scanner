@@ -1,5 +1,6 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.background
@@ -82,7 +83,7 @@ fun PlayersScreen(library: LibraryViewModel, onBack: () -> Unit, onOpenPlayer: (
                 list.isEmpty() -> EmptyState(
                     "No players yet", "Add yourself and the people you play with. Pick them in the life counter to keep everyone's record.",
                 )
-                else -> LazyColumn(contentPadding = PaddingValues(bottom = 96.dp)) {
+                else -> WideList(contentPadding = PaddingValues(bottom = 96.dp)) {
                     items(list, key = { it.id }) { p ->
                         Row(
                             Modifier.fillMaxWidth().clickable { onOpenPlayer(p.id) }.padding(horizontal = 16.dp, vertical = 10.dp),
@@ -138,7 +139,7 @@ fun PlayerScreen(playerId: Long, library: LibraryViewModel, onBack: () -> Unit) 
         },
     ) { padding ->
         val list = games
-        if (list == null) Loading() else LazyColumn(Modifier.padding(padding)) {
+        if (list == null) Loading() else LazyColumn(Modifier.padding(padding).readable()) {
             item { RecordSummary(list.record(), onAdd = { library.addPlayerResult(playerId, it) }) }
             // Decks that are gone still count, by the name they had.
             val decks = list.filter { it.deckName != null }.groupBy { it.deckId ?: it.deckName }.values.sortedByDescending { it.size }

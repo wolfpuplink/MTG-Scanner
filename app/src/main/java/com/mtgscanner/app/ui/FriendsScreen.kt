@@ -143,7 +143,7 @@ private fun FriendsContent(state: FriendsState, decks: List<DeckSummary>, friend
     var search by rememberSaveable { mutableStateOf("") }
     val found = accepted.filter { it.name.contains(search.trim(), ignoreCase = true) }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, top = 4.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    LazyColumn(Modifier.fillMaxSize().readable(), contentPadding = PaddingValues(start = 16.dp, top = 4.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // What needs an answer comes first. It's always there, as a list stays where it is when something is put on top.
         item(key = "answers") {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {

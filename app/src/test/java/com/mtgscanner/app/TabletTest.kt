@@ -1,0 +1,124 @@
+package com.mtgscanner.app
+
+import org.junit.Assert.assertSame
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.core.app.ActivityScenario
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import android.content.pm.ActivityInfo
+import androidx.activity.ComponentActivity
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.waitUntilAtLeastOneExists
+import com.mtgscanner.app.scan.turnToScreen
+import com.mtgscanner.app.ui.AppNav
+import com.mtgscanner.app.ui.AppTheme
+import com.mtgscanner.app.ui.seatRotation
+import com.mtgscanner.app.ui.seatRows
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** A tablet can be turned, and the pages make use of its width. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "sw924dp-w1480dp-h924dp-land-mdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@OptIn(ExperimentalTestApi::class)
+class TabletTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    private val app get() = compose.activity.application as MtgApp
+
+    private fun open() {
+        startMlKit(app)
+        val models = viewModels(compose.activity)
+        compose.setContent {
+            AppTheme {
+                Surface {
+                    AppNav(
+                        models[ScannerViewModel::class.java], models[LibraryViewModel::class.java], models[BoxesViewModel::class.java],
+                        models[GameViewModel::class.java], app.account, app.valueAlert, app.look, onCheckUpdates = {}, hasCamera = false,
+                        cameraPermissionScreen = { Text("Camera needed") },
+                    )
+                }
+            }
+        }
+    }
+
+    private fun box(text: String) = compose.onNodeWithText(text, useUnmergedTree = true).getUnclippedBoundsInRoot()
+
+    @Test fun `tabs are at the side, and a game faces the long sides`() {
+        open()
+        assertTrue(box("Friends").left.value < 100 && box("Scan").left.value < 100)
+        compose.onNodeWithText("Life").performClick()
+        compose.waitUntilAtLeastOneExists(hasText("Start game"), 10_000)
+        compose.onNodeWithText("Player 1").performTextReplacement("Ann")
+        assertTrue("${box("Start game")}", box("Ann").let { it.left.value > 300 && it.right.value < 1200 })
+        compose.onNodeWithText("Start game").performClick()
+        compose.waitUntilAtLeastOneExists(hasText("Ann"), 10_000)
+        fun top(player: String) = compose.onNodeWithContentDescription("$player, 40 life").getUnclippedBoundsInRoot().top.value < 462
+        assertEquals(listOf(true, false, true, false), listOf("Ann", "Player 2", "Player 3", "Player 4").map(::top))
+    }
+
+    @Test fun `everyone has the same neighbours whichever way the tablet is held`() {
+        assertEquals(listOf(listOf(0, 2, 4), listOf(1, 3)), seatRows(5, null, sideways = true))
+        assertEquals(listOf(listOf(0), listOf(1)), seatRows(2, null, sideways = true))
+        assertEquals("one's own seat is at the bottom", listOf(listOf(0, 2, 3), listOf(1)), seatRows(4, 1, sideways = true))
+        assertEquals(listOf(180, 0, 180, 0), (0..3).map { seatRotation(4, it, sideways = true) })
+        assertEquals(listOf(90, 270, 90, 270), (0..3).map { seatRotation(4, it) })
+    }
+
+    @Test fun `pictures are turned to match the screen`() {
+        assertEquals("held as the screen is", 0, turnToScreen(forScreen = 90, byCameraX = 90))
+        assertEquals("on its side with the screen locked upright", 90, turnToScreen(forScreen = 90, byCameraX = 0))
+        assertEquals(270, turnToScreen(forScreen = 0, byCameraX = 90))
+    }
+
+    @Test fun `only tablets turn`() {
+        startMlKit(app)
+        fun wanted() = Robolectric.buildActivity(MainActivity::class.java).create().use { it.get().requestedOrientation }
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, wanted())
+        RuntimeEnvironment.setQualifiers("sw411dp-w411dp-h891dp-port-xhdpi")
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, wanted())
+    }
+}
+
+/** Through the app's real activity, as it's the one that says that it handles turning. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "sw924dp-w1480dp-h924dp-land-mdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@OptIn(ExperimentalTestApi::class)
+class TurningTest {
+    @get:Rule val compose = createEmptyComposeRule()
+
+    @Test fun `turning it keeps the page and what was typed`() {
+        startMlKit(ApplicationProvider.getApplicationContext())
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            var first: MainActivity? = null
+            scenario.onActivity { first = it }
+            fun top(text: String) = compose.onNodeWithText(text, useUnmergedTree = true).getUnclippedBoundsInRoot().top.value
+            compose.onNodeWithText("Life").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Start game"), 10_000)
+            compose.onNodeWithText("Player 1").performTextReplacement("Ann")
+            assertTrue("the tabs are at the side", top("Scan") < top("Start game"))
+            RuntimeEnvironment.setQualifiers("sw924dp-w924dp-h1480dp-port-mdpi")
+            compose.waitForIdle()
+            scenario.onActivity { assertSame(first, it) }
+            assertTrue("the tabs are at the bottom", top("Scan") > top("Start game"))
+            compose.onNodeWithText("Ann").assertExists()
+        }
+    }
+}

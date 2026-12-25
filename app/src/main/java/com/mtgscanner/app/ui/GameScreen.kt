@@ -234,12 +234,18 @@ private fun JoinedGame(joined: Shared, account: AccountManager, decks: List<Deck
     )
 }
 
-/** Seats in rows of two, facing the sides of the phone. An odd player out sits at the bottom. */
-private fun seatRows(players: Int, mine: Int?): List<List<Int>> =
-    if (mine != null) (0 until players).minus(mine).chunked(2) + listOf(listOf(mine)) else if (players == 2) listOf(listOf(0), listOf(1)) else (0 until players).chunked(2)
+/**
+ * Seats in rows of two, facing the sides of the phone. An odd player out sits at the bottom.
+ * On a [sideways] tablet there are two rows, facing its long sides, with everyone next to the same players.
+ */
+internal fun seatRows(players: Int, mine: Int?, sideways: Boolean = false): List<List<Int>> =
+    if (mine != null) (0 until players).minus(mine).chunked(if (sideways) 3 else 2) + listOf(listOf(mine))
+    else if (sideways) (0 until players).partition { it % 2 == 0 }.toList()
+    else if (players == 2) listOf(listOf(0), listOf(1)) else (0 until players).chunked(2)
 
 /** How far a seat's panel is turned so its player can read it. */
-internal fun seatRotation(players: Int, seat: Int): Int = when {
+internal fun seatRotation(players: Int, seat: Int, sideways: Boolean = false): Int = when {
+    sideways -> if (seat % 2 == 0) 180 else 0
     players == 2 -> if (seat == 0) 180 else 0
     players % 2 == 1 && seat == players - 1 -> 0
     seat % 2 == 0 -> 90
@@ -272,13 +278,14 @@ internal fun GameBoard(
     /** Whether a seat's colour can be changed from this phone. */
     mayColour: (seat: Int) -> Boolean = { false },
 ) {
-    fun turn(players: Int, seat: Int) = if (mine != null) 0 else seatRotation(players, seat)
     var counting by rememberSaveable { mutableStateOf<Int?>(null) }
     val count = game.players.size
     val colours = seatColours(game.seats).map { SeatColors[it] }
-    Box(Modifier.fillMaxSize().background(Ink).safeDrawingPadding()) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(Ink).safeDrawingPadding()) {
+        val sideways = maxWidth > maxHeight
+        fun turn(players: Int, seat: Int) = if (mine != null) 0 else seatRotation(players, seat, sideways)
         Column(Modifier.fillMaxSize().padding(4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            val rows = seatRows(count, mine)
+            val rows = seatRows(count, mine, sideways)
             rows.forEachIndexed { i, row ->
                 if (i == if (mine != null) rows.lastIndex else 1) Controls(onBack, onPlayers, onEnd, offline)
                 Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

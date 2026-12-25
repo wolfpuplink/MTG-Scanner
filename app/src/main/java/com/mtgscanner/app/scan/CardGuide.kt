@@ -45,8 +45,14 @@ object CardGuide {
     }
 }
 
-/** Turns a captured frame into an upright bitmap cropped to the card guide. */
-fun ImageProxy.toCardBitmap(viewW: Int, viewH: Int): Bitmap {
+/**
+ * CameraX turns frames by how the device is held, but the card's outline is on the screen, which may not have turned along:
+ * when that's locked, or the device is held flat above a card. [forScreen] is what the turn would be for the screen as it is.
+ */
+fun turnToScreen(forScreen: Int, byCameraX: Int): Int = (forScreen - byCameraX).mod(360)
+
+/** Turns a captured frame into an upright bitmap cropped to the card guide. [turn] comes from [turnToScreen]. */
+fun ImageProxy.toCardBitmap(viewW: Int, viewH: Int, turn: Int = 0): Bitmap {
     val raw = toBitmap()
 
     // Apply the viewport crop if CameraX reported one but didn't bake it into the bitmap.
@@ -57,7 +63,7 @@ fun ImageProxy.toCardBitmap(viewW: Int, viewH: Int): Bitmap {
         Bitmap.createBitmap(raw, crop.left, crop.top, crop.width(), crop.height())
     } else raw
 
-    val rotation = imageInfo.rotationDegrees
+    val rotation = (imageInfo.rotationDegrees + turn).mod(360)
     val upright = if (rotation != 0) {
         Bitmap.createBitmap(
             cropped, 0, 0, cropped.width, cropped.height,

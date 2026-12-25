@@ -85,7 +85,7 @@ fun SettingsScreen(alert: ValueAlert, look: AppLook, onBack: () -> Unit) {
         topBar = { TopAppBar(title = { Text("Settings") }, navigationIcon = { BackButton(onBack) }) },
     ) { padding ->
         Column(
-            Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
+            Modifier.padding(padding).verticalScroll(rememberScrollState()).readable().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             LookSettings(look)

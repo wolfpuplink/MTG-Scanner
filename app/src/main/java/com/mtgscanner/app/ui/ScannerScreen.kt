@@ -1,5 +1,10 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.BoxWithConstraints
+import com.mtgscanner.app.scan.turnToScreen
+import java.util.concurrent.atomic.AtomicInteger
 import androidx.compose.ui.draw.clip
 import com.mtgscanner.app.data.db.FolderSummary
 import com.mtgscanner.app.data.db.SessionSummary
@@ -150,16 +155,22 @@ fun ScannerScreen(
         controller.bindToLifecycle(lifecycleOwner)
         onDispose { controller.unbind() }
     }
+    // Both kinds of picture are turned alike, so what's found out from a frame goes for the photo too.
+    val turn = remember { AtomicInteger(0) }
+    val view = LocalView.current
     DisposableEffect(controller) {
         var lastFrameAt = 0L
         controller.setImageAnalysisAnalyzer(cameraExecutor) { image ->
             try {
                 val now = SystemClock.elapsedRealtime()
                 val size = viewSizeRef.get()
+                val screen = view.display?.rotation ?: android.view.Surface.ROTATION_0
+                val held = image.imageInfo.rotationDegrees
+                turn.set(turnToScreen(controller.cameraInfo?.getSensorRotationDegrees(screen) ?: held, held))
                 // Read roughly 2–3 frames a second while nothing else is happening.
                 if (vm.wantsFrames() && now - lastFrameAt >= 350 && size.width > 0) {
                     lastFrameAt = now
-                    val bitmap = image.toCardBitmap(size.width, size.height)
+                    val bitmap = image.toCardBitmap(size.width, size.height, turn.get())
                     vm.onFrame(vm.readBlocking(bitmap))
                 }
             } catch (e: Exception) {
@@ -200,7 +211,7 @@ fun ScannerScreen(
         controller.takePicture(cameraExecutor, object : ImageCapture.OnImageCapturedCallback() {
             override fun onCaptureSuccess(image: ImageProxy) {
                 val bitmap = try {
-                    image.toCardBitmap(size.width, size.height)
+                    image.toCardBitmap(size.width, size.height, turn.get())
                 } catch (e: Exception) {
                     vm.onCaptureFailed("Couldn't process the photo: ${e.message}")
                     return
@@ -216,7 +227,10 @@ fun ScannerScreen(
         })
     }
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+        // On a tablet held sideways, everything goes beside the card. Above and below there's no room.
+        val sideways = isSideways()
+        val beside = with(LocalDensity.current) { ((constraints.maxWidth - CardGuide.rectInView(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat()).width()) / 2).toDp() }
         AndroidView(
             factory = { ctx ->
                 PreviewView(ctx).apply {
@@ -234,7 +248,8 @@ fun ScannerScreen(
 
         Column(
             Modifier
-                .align(Alignment.TopCenter)
+                .align(if (sideways) Alignment.TopStart else Alignment.TopCenter)
+                .then(if (sideways) Modifier.width(beside) else Modifier)
                 .statusBarsPadding()
                 .padding(top = 12.dp, start = 16.dp, end = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -281,7 +296,7 @@ fun ScannerScreen(
         }
 
         Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 24.dp),
+            if (sideways) Modifier.align(Alignment.CenterEnd).width(beside) else Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {

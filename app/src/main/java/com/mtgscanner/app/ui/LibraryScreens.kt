@@ -1,5 +1,6 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.filled.PlayArrow
 import com.mtgscanner.app.data.wantedText
 import androidx.compose.foundation.lazy.LazyRow
@@ -118,7 +119,7 @@ fun HistoryScreen(library: LibraryViewModel, onBack: () -> Unit, onOpenCard: (St
                 tab == 0 -> SessionList(library, onOpenSession)
                 items == null -> Loading()
                 items.isEmpty() -> EmptyState("No scans yet", "Cards you scan or search for will appear here.")
-                else -> LazyColumn {
+                else -> WideList {
                     items(items, key = { it.historyId }) { item ->
                         CardRow(
                             card = item.card,
@@ -239,7 +240,7 @@ fun CollectionScreen(
                             Text("Show all")
                         }
                     }
-                    LazyColumn(state = listState(sorting)) {
+                    WideList(state = listState(sorting)) {
                         items(shown, key = { "${it.card.id} ${it.foil}" }) { item ->
                             CardRow(
                                 item.card,
@@ -311,13 +312,13 @@ fun DecksScreen(library: LibraryViewModel, onOpenDeck: (Long) -> Unit, onImport:
                     "No decks yet",
                     "Create one here, import a decklist, or use “Add to deck…” on any card page.",
                 )
-                else -> LazyColumn(
+                else -> WideList(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    gap = 12.dp,
                 ) {
                     val used = list.flatMap { it.tags }.distinct().sorted()
                     val picked = tag?.takeIf { it in used }
-                    if (used.isNotEmpty()) item(key = "tags") {
+                    if (used.isNotEmpty()) line("tags") {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(used) {
                                 FilterChip(it == picked, onClick = { tag = if (it == picked) null else it }, label = { Text(it) })
@@ -442,10 +443,10 @@ fun DeckDetailScreen(
                     header()
                     DeckColumns(remember(list, grouping) { deckGroups(list, grouping) }, collapsed, ::toggle, onOpenCard)
                 }
-                else -> LazyColumn {
-                    item { header() }
+                else -> WideList {
+                    line { header() }
                     deckGroups(list, grouping).forEach { (title, group) ->
-                        item(key = title) {
+                        line(title) {
                             GroupTitle(
                                 title, group, title in collapsed, { toggle(title) },
                                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
