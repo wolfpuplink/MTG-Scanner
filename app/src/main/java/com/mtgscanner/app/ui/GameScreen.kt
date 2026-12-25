@@ -1,5 +1,20 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Castle
+import com.mtgscanner.app.data.turnOrder
+import com.mtgscanner.app.data.startTurns
+import com.mtgscanner.app.data.setNight
+import com.mtgscanner.app.data.setMonarch
+import com.mtgscanner.app.data.setInitiative
+import com.mtgscanner.app.data.passTurn
+import com.mtgscanner.app.data.clock
+import com.mtgscanner.app.data.LogEntry
+import com.mtgscanner.app.data.GameCards
+import com.mtgscanner.app.data.Turn
 import androidx.compose.material3.Surface
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material.icons.filled.RestartAlt
@@ -157,7 +172,7 @@ fun GameScreen(
     // Often enough that everyone sees the same, without using up the free database.
     if (shared != null) WhileShown(shared?.table, SHARED_MS, account.game::refresh)
     if (theirs != null && deckId == null) {
-        JoinedGame(theirs, account, decks.orEmpty(), onBack, onPlaying)
+        JoinedGame(theirs, vm, account, decks.orEmpty(), onBack, onPlaying)
         return
     }
 
@@ -197,6 +212,8 @@ fun GameScreen(
 
     FullScreen(onPlaying)
     BackHandler(onBack = onBack)
+    LaunchedEffect(current) { vm.seen(current) }
+    val log by vm.log.collectAsStateWithLifecycle()
     GameBoard(
         current, vm::change, onBack = onBack, onPlayers = { setupOf = current.startedAt }, onEnd = { ending = true },
         offline = shared?.offline == true,
@@ -206,6 +223,7 @@ fun GameScreen(
             players?.find { it.id == current.seats[seat].playerId }?.let { library.updatePlayer(it.id, it.name, colour) }
         },
         mayColour = { current.seats[it].friendId == null },
+        log = log.entries, onUndo = { vm.undone(it); vm.change { it.takeBack(this) } }, cards = vm.cards,
     )
     if (ending) ModalBottomSheet(onDismissRequest = { ending = false }) {
         EndGameContent(
@@ -229,18 +247,21 @@ private fun FullScreen(onPlaying: (Boolean) -> Unit) {
 /** A friend's game: a wait for it to start, then the same life totals as on their phone. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun JoinedGame(joined: Shared, account: AccountManager, decks: List<DeckSummary>, onBack: () -> Unit, onPlaying: (Boolean) -> Unit) {
+private fun JoinedGame(joined: Shared, vm: GameViewModel, account: AccountManager, decks: List<DeckSummary>, onBack: () -> Unit, onPlaying: (Boolean) -> Unit) {
     val game = joined.game
     val me = remember { account.uid }
     var leaving by remember { mutableStateOf(false) }
     if (game != null) {
         FullScreen(onPlaying)
         BackHandler(onBack = onBack)
+        LaunchedEffect(game) { vm.seen(game) }
+        val log by vm.log.collectAsStateWithLifecycle()
         val mine = game.seats.indexOfFirst { it.friendId == me }.takeIf { it >= 0 }
         GameBoard(
             game, account.game::change, onBack = onBack, onPlayers = null, onEnd = { leaving = true }, offline = joined.offline, mine = mine,
             onColour = { seat, colour -> account.friends.myColour = colour; account.game.change { setColour(seat, colour) } },
             mayColour = { it == mine },
+            log = log.entries, onUndo = { vm.undone(it); account.game.change { it.takeBack(this) } }, cards = vm.cards,
         )
     } else {
         var choosing by remember { mutableStateOf(false) }
@@ -317,9 +338,15 @@ internal fun GameBoard(
     onColour: (seat: Int, colour: Int) -> Unit = { _, _ -> },
     /** Whether a seat's colour can be changed from this phone. */
     mayColour: (seat: Int) -> Boolean = { false },
+    log: List<LogEntry> = emptyList(),
+    onUndo: (LogEntry) -> Unit = {},
+    cards: GameCards? = null,
 ) {
     var counting by rememberSaveable { mutableStateOf<Int?>(null) }
     var menu by rememberSaveable { mutableStateOf(false) }
+    var tool by rememberSaveable { mutableStateOf<GameTool?>(null) }
+    var mana by rememberSaveable(game.startedAt) { mutableStateOf(NO_MANA) }
+    var pick by remember(game.startedAt) { mutableStateOf<Pick?>(null) }
     val count = game.players.size
     val colours = seatColours(game.seats).map { SeatColors[it] }
     BoxWithConstraints(Modifier.fillMaxSize().background(Ink).safeDrawingPadding()) {
@@ -336,18 +363,35 @@ internal fun GameBoard(
                         key(game.startedAt, seat) {
                             Box(Modifier.weight(1f).fillMaxHeight().clip(MaterialTheme.shapes.medium).turned(turn(count, seat))) {
                                 LifePanel(
-                                    game, seat, colours, change, onTracker = { counting = seat },
+                                    game, seat, colours, change, onTracker = { counting = seat }, onMarker = { tool = GameTool.MARKERS },
                                 )
+                                if (pick != null && pick?.seat != seat) Box(Modifier.fillMaxSize().background(Ink.copy(alpha = 0.7f)))
                             }
                         }
                     }
                 }
             }
         }
-        if (offline) Icon(
-            Icons.Filled.CloudOff, contentDescription = "No connection, so other phones may be behind", tint = OnInk,
-            modifier = Modifier.align(Alignment.TopCenter).offset(y = gap - 11.dp).background(Ink, CircleShape).padding(4.dp).size(14.dp),
-        )
+        Row(
+            Modifier.align(Alignment.TopCenter).offset(y = gap - 16.dp).height(32.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val night = game.extras?.night
+            if (night != null) Box(
+                Modifier.size(32.dp).clickable(remember { MutableInteractionSource() }, indication = null, role = Role.Button) { change { setNight(!night) } }
+                    .semantics { contentDescription = if (night) "Night. Tap for day" else "Day. Tap for night" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    if (night) Icons.Filled.DarkMode else Icons.Filled.LightMode, contentDescription = null, tint = if (night) OnInk else SunYellow,
+                    modifier = Modifier.background(Ink, CircleShape).padding(3.dp).size(16.dp),
+                )
+            }
+            if (offline) Icon(
+                Icons.Filled.CloudOff, contentDescription = "No connection, so other phones may be behind", tint = OnInk,
+                modifier = Modifier.background(Ink, CircleShape).padding(4.dp).size(14.dp),
+            )
+        }
         MenuHandle(Modifier.align(Alignment.TopEnd).offset(y = gap - HANDLE / 2), onOpen = { menu = true })
         counting?.takeIf { it < count }?.let { seat ->
             BackHandler { counting = null }
@@ -355,7 +399,55 @@ internal fun GameBoard(
                 TrackerPanel(game, seat, colours, change, onColour = if (mayColour(seat)) ({ c -> onColour(seat, c) }) else null, onDone = { counting = null })
             }
         }
-        GameMenu(menu, onClose = { menu = false }, onBack, onPlayers, onEnd)
+        tool?.let {
+            ToolPage(
+                it, game, colours, change, sideways && mine == null, mana, { m -> mana = m }, log, onUndo, cards, onClose = { tool = null },
+            )
+        }
+        pick?.let { p ->
+            FirstPick(
+                game, p, sideways && mine == null, onPick = { pick = it },
+                onTimer = { change { startTurns(p.seat, System.currentTimeMillis(), reversed = sideways && mine == null) }; pick = null },
+                onDone = { pick = null },
+            )
+        }
+        GameMenu(
+            menu, onClose = { menu = false }, onBack, onPlayers, onEnd, tools = GameTool.entries.filter { cards != null || it != GameTool.CARDS && it != GameTool.PLANES },
+            onTool = { if (it == GameTool.FIRST) pick = Pick(0) else tool = it },
+        )
+    }
+}
+
+private val SunYellow = Color(0xFFFFD54F)
+
+/** Whose panel is lit while someone is drawn to go first, and whether that's settled. */
+private data class Pick(val seat: Int, val settled: Boolean = false)
+
+/** The light goes round the table, slower and slower, and stops at someone at random. */
+@Composable
+private fun BoxScope.FirstPick(game: LifeGame, pick: Pick, reversed: Boolean, onPick: (Pick) -> Unit, onTimer: () -> Unit, onDone: () -> Unit) {
+    var attempt by remember { mutableIntStateOf(0) }
+    BackHandler(onBack = onDone)
+    LaunchedEffect(attempt) {
+        val inOrder = turnOrder(game.players.size, reversed).filter { game.players[it].outBecause == null }.ifEmpty { game.players.indices.toList() }
+        val steps = inOrder.size * 2 + inOrder.indices.random()
+        for (i in 0..steps) {
+            onPick(Pick(inOrder[i % inOrder.size]))
+            delay(70L + 230L * i * i / (steps * steps))
+        }
+        onPick(Pick(inOrder[steps % inOrder.size], settled = true))
+    }
+    // Nothing underneath can be tapped by mistake.
+    Box(Modifier.matchParentSize().clickable(remember { MutableInteractionSource() }, indication = null) { if (pick.settled) onDone() })
+    if (pick.settled) Surface(Modifier.align(Alignment.Center).padding(24.dp), shape = RoundedCornerShape(20.dp), shadowElevation = 8.dp) {
+        Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("${game.seats[pick.seat].name} goes first", style = MaterialTheme.typography.titleLarge)
+            Button(onClick = onTimer, Modifier.padding(top = 8.dp)) { Text("Start turn timer") }
+            Row {
+                TextButton(onClick = { attempt++ }) { Text("Pick again") }
+                TextButton(onClick = onDone) { Text("Done") }
+            }
+        }
     }
 }
 
@@ -378,7 +470,10 @@ private fun MenuHandle(modifier: Modifier, onOpen: () -> Unit) = Box(
 
 /** Slides in from the right, over the board. */
 @Composable
-private fun BoxScope.GameMenu(open: Boolean, onClose: () -> Unit, onBack: () -> Unit, onPlayers: (() -> Unit)?, onEnd: () -> Unit) {
+private fun BoxScope.GameMenu(
+    open: Boolean, onClose: () -> Unit, onBack: () -> Unit, onPlayers: (() -> Unit)?, onEnd: () -> Unit,
+    tools: List<GameTool>, onTool: (GameTool) -> Unit,
+) {
     if (open) BackHandler(onBack = onClose)
     AnimatedVisibility(open, Modifier.matchParentSize(), enter = fadeIn(), exit = fadeOut()) {
         Box(
@@ -411,6 +506,8 @@ private fun BoxScope.GameMenu(open: Boolean, onClose: () -> Unit, onBack: () -> 
                     "The game is kept while you're elsewhere in the app.", Modifier.padding(horizontal = 16.dp),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Text("Tools", Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.titleLarge)
+                tools.forEach { Item(it.icon, it.label) { onTool(it) } }
             }
         }
     }
@@ -418,9 +515,10 @@ private fun BoxScope.GameMenu(open: Boolean, onClose: () -> Unit, onBack: () -> 
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun LifePanel(game: LifeGame, seat: Int, colours: List<Color>, change: (LifeGame.() -> LifeGame) -> Unit, onTracker: () -> Unit) {
+private fun LifePanel(game: LifeGame, seat: Int, colours: List<Color>, change: (LifeGame.() -> LifeGame) -> Unit, onTracker: () -> Unit, onMarker: () -> Unit) {
     val player = game.players[seat]
     val place = game.placeOf(seat)
+    val name = player.seat.name
     fun onLife(by: Int) = change { changeLife(seat, by) }
     // The running total of taps, until they stop for a moment.
     var settled by remember { mutableIntStateOf(player.life) }
@@ -458,10 +556,19 @@ private fun LifePanel(game: LifeGame, seat: Int, colours: List<Color>, change: (
             val narrow = this@BoxWithConstraints.maxWidth < 240.dp
             val corner = if (player.seat.partners) 80.dp else CORNER + 10.dp
             val deckOnly = danger == null && out == null && !player.cantLose
-            Text(
-                player.seat.name, Modifier.padding(horizontal = corner).heightIn(min = if (narrow && !deckOnly) CORNER else 0.dp),
-                style = MaterialTheme.typography.titleMedium, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+            val turn = game.extras?.turn?.takeIf { it.seat == seat }
+            Row(
+                Modifier.padding(horizontal = corner).heightIn(min = if (narrow && !deckOnly) CORNER else 0.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = if (turn != null) Alignment.CenterVertically else Alignment.Top,
+            ) {
+                if (game.extras?.monarch == seat) Marker(Crown, "$name is the monarch", onMarker)
+                if (turn != null) TurnPill(turn, name, Modifier.weight(1f, fill = false)) { change { passTurn(System.currentTimeMillis()) } }
+                else Text(
+                    name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium, color = Ink,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                if (game.extras?.initiative == seat) Marker(Icons.Filled.Castle, "$name has the initiative", onMarker)
+            }
             val beside = Modifier.padding(horizontal = if (narrow && !deckOnly) 8.dp else corner)
             val safe = if (player.cantLose) "Can't lose" + player.lethal?.let { " · $it" }.orEmpty() else null
             if (danger != null) Row(
@@ -470,7 +577,7 @@ private fun LifePanel(game: LifeGame, seat: Int, colours: List<Color>, change: (
             ) {
                 Icon(Icons.Filled.Warning, contentDescription = "Warning", tint = Color.White, modifier = Modifier.size(14.dp))
                 Text(danger, style = MaterialTheme.typography.labelMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            } else (out?.let { if (player.life < 0) "$it · ${player.life} life" else it } ?: safe ?: player.seat.deckName)?.let {
+            } else (out?.let { if (player.life < 0) "$it · ${player.life} life" else it } ?: safe ?: turn?.let { "Turn ${it.number}" } ?: player.seat.deckName)?.let {
                 Text(
                     it, beside, style = MaterialTheme.typography.labelMedium, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     fontWeight = if (out != null || safe != null) FontWeight.Bold else null,
@@ -595,6 +702,27 @@ private fun CommanderDamage(
     }
 }
 
+@Composable
+private fun Marker(icon: ImageVector, label: String, onClick: () -> Unit) = Icon(
+    icon, contentDescription = label, tint = Ink, modifier = Modifier.clip(CircleShape).clickable(onClick = onClick).padding(2.dp).size(20.dp),
+)
+
+/** In place of a player's name while it's their turn. */
+@Composable
+private fun TurnPill(turn: Turn, name: String, modifier: Modifier, onPass: () -> Unit) {
+    val now = ticking(turn.since != null)
+    val time = clock(turn.current(now))
+    Row(
+        modifier.heightIn(min = 30.dp).clip(CircleShape).background(Ink).clickable(onClickLabel = "Pass the turn", role = Role.Button, onClick = onPass)
+            .semantics(mergeDescendants = true) { contentDescription = "$name's turn, pass it on" }.padding(start = 12.dp, end = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleSmall, color = OnInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(time, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = OnInk, maxLines = 1, softWrap = false)
+        Icon(if (turn.since == null) Icons.Filled.Pause else Icons.Filled.SkipNext, contentDescription = null, tint = OnInk, modifier = Modifier.size(18.dp))
+    }
+}
+
 private val OutGrey = Color(0xFF858B8E)
 
 private val Skull = ImageVector.Builder("Skull", 24.dp, 24.dp, 24f, 24f).addPath(
@@ -654,29 +782,18 @@ private fun TrackerPanel(
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item {
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(RoundedCornerShape(12.dp)).background(OnInk.copy(alpha = 0.55f))
-                        .toggleable(player.cantLose, role = Role.Switch) { on -> change { setCantLose(seat, on) } }.padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Filled.Shield, contentDescription = null, tint = Ink, modifier = Modifier.size(20.dp))
-                    }
-                    Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
-                        Text("Can't lose the game", style = MaterialTheme.typography.titleSmall, color = Ink)
-                        Text("For cards like Platinum Angel", style = MaterialTheme.typography.labelSmall, color = Ink)
-                    }
-                    Switch(
-                        player.cantLose, onCheckedChange = null,
-                        colors = SwitchDefaults.colors(
-                            checkedTrackColor = Ink, checkedThumbColor = OnInk, checkedBorderColor = Ink,
-                            uncheckedTrackColor = Color.Transparent, uncheckedThumbColor = Ink, uncheckedBorderColor = Ink,
-                        ),
-                    )
-                }
+                SwitchRow(Icons.Filled.Shield, "Can't lose the game", "For cards like Platinum Angel", player.cantLose) { on -> change { setCantLose(seat, on) } }
             }
             item { Counter(Icons.Filled.Science, "Poison", "Out at 10", "${player.poison}") { change { changePoison(seat, it) } } }
             item { Counter(Icons.Filled.AutoAwesome, "Experience", null, "${player.experience}") { change { changeExperience(seat, it) } } }
+            item {
+                SwitchRow(Crown, "Monarch", "Draws a card at the end of their turn", game.extras?.monarch == seat) { on -> change { setMonarch(seat.takeIf { on }) } }
+            }
+            item {
+                SwitchRow(Icons.Filled.Castle, "Initiative", "Ventures into the Undercity", game.extras?.initiative == seat) { on ->
+                    change { setInitiative(seat.takeIf { on }) }
+                }
+            }
             repeat(if (player.seat.partners) 2 else 1) { which ->
                 item {
                     val casts = player.casts[which]
@@ -712,6 +829,28 @@ private fun TrackerPanel(
             }
         }
     }
+}
+
+@Composable
+private fun SwitchRow(icon: ImageVector, title: String, detail: String, on: Boolean, onChange: (Boolean) -> Unit) = Row(
+    Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(RoundedCornerShape(12.dp)).background(OnInk.copy(alpha = 0.55f))
+        .toggleable(on, role = Role.Switch, onValueChange = onChange).padding(horizontal = 12.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) {
+        Icon(icon, contentDescription = null, tint = Ink, modifier = Modifier.size(20.dp))
+    }
+    Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+        Text(title, style = MaterialTheme.typography.titleSmall, color = Ink)
+        Text(detail, style = MaterialTheme.typography.labelSmall, color = Ink)
+    }
+    Switch(
+        on, onCheckedChange = null,
+        colors = SwitchDefaults.colors(
+            checkedTrackColor = Ink, checkedThumbColor = OnInk, checkedBorderColor = Ink,
+            uncheckedTrackColor = Color.Transparent, uncheckedThumbColor = Ink, uncheckedBorderColor = Ink,
+        ),
+    )
 }
 
 @Composable
