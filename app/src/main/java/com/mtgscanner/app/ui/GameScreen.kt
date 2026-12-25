@@ -1,5 +1,8 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.BoxScope
 import com.mtgscanner.app.data.ordinal
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.graphics.SolidColor
@@ -17,7 +20,6 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material.icons.filled.HealthAndSafety
 import androidx.compose.material.icons.filled.Warning
 import com.mtgscanner.app.data.seatColours
 import androidx.activity.compose.BackHandler
@@ -312,10 +314,7 @@ internal fun GameBoard(
                         key(game.startedAt, seat) {
                             Box(Modifier.weight(1f).fillMaxHeight().clip(MaterialTheme.shapes.medium).turned(turn(count, seat))) {
                                 LifePanel(
-                                    game.players[seat], game.placeOf(seat), colours[seat],
-                                    onLife = { by -> change { changeLife(seat, by) } },
-                                    onTracker = { counting = seat },
-                                    onCantLose = { on -> change { setCantLose(seat, on) } },
+                                    game, seat, colours, change, onTracker = { counting = seat },
                                 )
                             }
                         }
@@ -347,7 +346,10 @@ private fun Controls(onBack: () -> Unit, onPlayers: (() -> Unit)?, onEnd: () -> 
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun LifePanel(player: Player, place: Int?, color: Color, onLife: (Int) -> Unit, onTracker: () -> Unit, onCantLose: (Boolean) -> Unit) {
+private fun LifePanel(game: LifeGame, seat: Int, colours: List<Color>, change: (LifeGame.() -> LifeGame) -> Unit, onTracker: () -> Unit) {
+    val player = game.players[seat]
+    val place = game.placeOf(seat)
+    fun onLife(by: Int) = change { changeLife(seat, by) }
     // The running total of taps, until they stop for a moment.
     var settled by remember { mutableIntStateOf(player.life) }
     LaunchedEffect(player.life) { delay(2_000); settled = player.life }
@@ -355,7 +357,7 @@ private fun LifePanel(player: Player, place: Int?, color: Color, onLife: (Int) -
     val out = player.outBecause
     val danger = player.danger
 
-    val shade by animateColorAsState(if (out == null) color else lerp(color, OutGrey, 0.75f), label = "shade")
+    val shade by animateColorAsState(if (out == null) colours[seat] else lerp(colours[seat], OutGrey, 0.75f), label = "shade")
     BoxWithConstraints(Modifier.fillMaxSize().background(shade)) {
         val height = min(maxHeight * 0.44f, maxWidth * 0.3f)
         val size = with(LocalDensity.current) { height.toSp() }
@@ -377,20 +379,27 @@ private fun LifePanel(player: Player, place: Int?, color: Color, onLife: (Int) -
             }
         }
         Column(
-            Modifier.align(Alignment.TopCenter).padding(top = 8.dp, start = 12.dp, end = 12.dp),
+            Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(player.seat.name, style = MaterialTheme.typography.titleMedium, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // Between the buttons in the corners. On a narrow panel, what's below the name goes below those too.
+            val narrow = this@BoxWithConstraints.maxWidth < 240.dp
+            val corner = if (player.seat.partners) 80.dp else CORNER + 10.dp
+            Text(
+                player.seat.name, Modifier.padding(horizontal = corner).heightIn(min = if (narrow) CORNER else 0.dp),
+                style = MaterialTheme.typography.titleMedium, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            val beside = Modifier.padding(horizontal = if (narrow) 8.dp else corner)
             val safe = if (player.cantLose) "Can't lose" + player.lethal?.let { " · $it" }.orEmpty() else null
             if (danger != null) Row(
-                Modifier.padding(top = 2.dp).background(DangerRed, CircleShape).padding(horizontal = 10.dp, vertical = 3.dp),
+                beside.padding(top = 2.dp).background(DangerRed, CircleShape).padding(horizontal = 10.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Icon(Icons.Filled.Warning, contentDescription = "Warning", tint = Color.White, modifier = Modifier.size(14.dp))
                 Text(danger, style = MaterialTheme.typography.labelMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
             } else (out?.let { if (player.life < 0) "$it · ${player.life} life" else it } ?: safe ?: player.seat.deckName)?.let {
                 Text(
-                    it, style = MaterialTheme.typography.labelMedium, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    it, beside, style = MaterialTheme.typography.labelMedium, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     fontWeight = if (out != null || safe != null) FontWeight.Bold else null,
                 )
             }
@@ -412,18 +421,102 @@ private fun LifePanel(player: Player, place: Int?, color: Color, onLife: (Int) -
             style = MaterialTheme.typography.titleLarge, color = Ink,
             modifier = Modifier.align(Alignment.Center).padding(start = maxWidth * 0.6f),
         )
-        Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TrackerStrip(player, onTracker)
-            // At hand when it matters. It's always in the tracker.
-            if (!player.left && (player.cantLose || player.lethal != null)) Row(
-                Modifier.heightIn(min = 40.dp).clip(CircleShape).background(if (player.cantLose) Ink else Ink.copy(alpha = 0.12f))
-                    .toggleable(player.cantLose, role = Role.Switch, onValueChange = onCantLose)
-                    .semantics { contentDescription = "${player.seat.name} can't lose" }.padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                val tint = if (player.cantLose) OnInk else Ink
-                Icon(Icons.Filled.HealthAndSafety, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
-                if (this@BoxWithConstraints.maxWidth >= 280.dp) Text("Can't lose", style = MaterialTheme.typography.labelLarge, color = tint, maxLines = 1)
+        Corners(game, seat, colours, change, onTracker)
+    }
+}
+
+private val CORNER = 44.dp
+
+/** What's tracked besides life, around the edge of a player's panel. Tap to add one, hold to take one back. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun BoxScope.Corners(game: LifeGame, seat: Int, colours: List<Color>, change: (LifeGame.() -> LifeGame) -> Unit, onTracker: () -> Unit) {
+    val player = game.players[seat]
+    val name = player.seat.name
+    val shade = Ink.copy(alpha = 0.12f)
+
+    Box(
+        Modifier.align(Alignment.TopStart).padding(8.dp).size(CORNER).clip(CircleShape).background(if (player.cantLose) Ink else shade)
+            .toggleable(player.cantLose, role = Role.Switch) { on -> change { setCantLose(seat, on) } }
+            .semantics { contentDescription = "$name can't lose" },
+        contentAlignment = Alignment.Center,
+    ) { Icon(Icons.Filled.Shield, contentDescription = null, tint = if (player.cantLose) OnInk else Ink, modifier = Modifier.size(24.dp)) }
+
+    val tax = player.casts.map(::commanderTax)
+    Tally(
+        Icons.Filled.Paid, if (player.seat.partners) tax.joinToString("/") { "+$it" }.takeIf { tax.any { t -> t > 0 } } else tax[0].takeIf { it > 0 }?.let { "+$it" },
+        "$name, commander tax", Modifier.align(Alignment.TopEnd).padding(8.dp),
+        // Which of two commanders it was is asked in the tracker.
+        onChange = if (player.seat.partners) null else ({ by -> change { changeCasts(seat, 0, by) } }), onTracker = onTracker,
+    )
+
+    Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Tally(Icons.Filled.Tune, null, "$name, tracker", onChange = null, onTracker = onTracker)
+        Tally(Icons.Filled.Science, player.poison.takeIf { it > 0 }?.toString(), "$name, poison", onChange = { by -> change { changePoison(seat, by) } })
+        // Few decks use it, so it only takes up room once it's counted.
+        if (player.experience > 0) Tally(
+            Icons.Filled.AutoAwesome, "${player.experience}", "$name, experience", onChange = { by -> change { changeExperience(seat, by) } },
+        )
+        CommanderDamage(game, seat, colours, change, onTracker, Modifier.weight(1f))
+    }
+}
+
+/** A round button with a number, once there is one. Without [onChange] it opens the tracker. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Tally(
+    icon: ImageVector, value: String?, label: String, modifier: Modifier = Modifier, onChange: ((Int) -> Unit)?, onTracker: () -> Unit = {},
+) = Column(
+    modifier.height(CORNER).widthIn(min = CORNER).clip(CircleShape).background(Ink.copy(alpha = 0.12f)).counting(onChange, onTracker)
+        .semantics(mergeDescendants = true) { contentDescription = label + value?.let { ", $it" }.orEmpty() }.padding(horizontal = 6.dp),
+    verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
+) {
+    Icon(icon, contentDescription = null, tint = Ink, modifier = Modifier.size(if (value == null) 24.dp else 16.dp))
+    if (value != null) Text(value, style = MaterialTheme.typography.titleSmall, lineHeight = 16.sp, fontWeight = FontWeight.Bold, color = Ink, maxLines = 1)
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+private fun Modifier.counting(onChange: ((Int) -> Unit)?, onTracker: () -> Unit) =
+    if (onChange == null) clickable(onClickLabel = "Open the tracker", onClick = onTracker)
+    else combinedClickable(onClickLabel = "Add 1", onLongClickLabel = "Take 1 back", onLongClick = { onChange(-1) }, onClick = { onChange(1) })
+
+/** Damage from each opponent's commander, in that player's colour. */
+@Composable
+private fun CommanderDamage(
+    game: LifeGame, seat: Int, colours: List<Color>, change: (LifeGame.() -> LifeGame) -> Unit, onTracker: () -> Unit, modifier: Modifier,
+) {
+    val player = game.players[seat]
+    // Your own commander only hits you if someone takes it.
+    val from = game.players.indices.flatMap { other -> (0..1).map { other to it } }.filter { (other, which) ->
+        if (other == seat) player.damageFrom(other, which) > 0 else which == 0 || game.seats[other].partners
+    }
+    BoxWithConstraints(modifier.height(CORNER).clip(RoundedCornerShape(14.dp))) {
+        val each = maxWidth / from.size
+        if (each < 22.dp) {
+            val worst = player.damage.max()
+            Box(Modifier.fillMaxWidth()) {
+                Tally(Sword, worst.takeIf { it > 0 }?.toString(), "${player.seat.name}, most commander damage", Modifier.fillMaxWidth(), onChange = null, onTracker = onTracker)
+            }
+            return@BoxWithConstraints
+        }
+        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            from.forEach { (other, which) ->
+                val damage = player.damageFrom(other, which)
+                val source = game.seats[other].name + if (game.seats[other].partners) " ${which + 1}" else ""
+                Row(
+                    Modifier.weight(1f).fillMaxHeight().background(lerp(colours[other], Color.White, 0.25f))
+                        // Too small to hit the right one, so that's done in the tracker.
+                        .counting(if (each < 32.dp) null else ({ by -> change { changeDamage(seat, other, which, by) } }), onTracker)
+                        .semantics(mergeDescendants = true) { contentDescription = "${player.seat.name}, commander damage from $source, $damage" },
+                    horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (each >= 52.dp) Icon(Sword, contentDescription = null, tint = Ink, modifier = Modifier.padding(end = 3.dp).size(16.dp))
+                    if (each >= 120.dp) Text(
+                        source, Modifier.weight(1f, fill = false).padding(end = 6.dp), style = MaterialTheme.typography.labelLarge, color = Ink,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    Text("$damage", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Ink, maxLines = 1, softWrap = false)
+                }
             }
         }
     }
@@ -438,6 +531,12 @@ private val Skull = ImageVector.Builder("Skull", 24.dp, 24.dp, 24f, 24f).addPath
             "M8.6,8.4A2.1,2.1 0 1,0 8.6,12.6A2.1,2.1 0 1,0 8.6,8.4Z M15.4,8.4A2.1,2.1 0 1,0 15.4,12.6A2.1,2.1 0 1,0 15.4,8.4Z M12,13L10.7,15.6H13.3Z",
     ),
     pathFillType = PathFillType.EvenOdd, fill = SolidColor(Color.Black),
+).build()
+
+/** Points up to the right. */
+private val Sword = ImageVector.Builder("Sword", 24.dp, 24.dp, 24f, 24f).addPath(
+    addPathNodes("M21.5,2.5L16.5,3.2L8,11.7L12.3,16L20.8,7.5Z M5.6,11.2L4.2,12.6L7,15.4L2.9,19.5L4.5,21.1L8.6,17L11.4,19.8L12.8,18.4Z"),
+    fill = SolidColor(Color.Black),
 ).build()
 
 private val DangerRed = Color(0xFFC40018)
@@ -455,38 +554,6 @@ private fun RedGlow() {
         drawRect(Brush.verticalGradient(glow, size.height, size.height - reach), alpha = strength)
         drawRect(Brush.horizontalGradient(glow, 0f, reach), alpha = strength)
         drawRect(Brush.horizontalGradient(glow, size.width, size.width - reach), alpha = strength)
-    }
-}
-
-/** What a player has besides life. Tap to change it. */
-@Composable
-private fun TrackerStrip(player: Player, onClick: () -> Unit) {
-    val worst = player.damage.max()
-    val tax = player.casts.map(::commanderTax)
-    Row(
-        Modifier.heightIn(min = 40.dp).clip(CircleShape).background(Ink.copy(alpha = 0.12f))
-            .clickable(onClickLabel = "Open the tracker", onClick = onClick).padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        val shown = listOf(
-            Triple(Icons.Filled.Shield, "Most commander damage", worst.takeIf { it > 0 }?.toString()),
-            Triple(Icons.Filled.Science, "Poison", player.poison.takeIf { it > 0 }?.toString()),
-            Triple(Icons.Filled.AutoAwesome, "Experience", player.experience.takeIf { it > 0 }?.toString()),
-            Triple(
-                Icons.Filled.Paid, "Commander tax",
-                if (tax.all { it == 0 }) null else if (player.seat.partners) tax.joinToString("/") { "+$it" } else "+${tax[0]}",
-            ),
-        ).filter { it.third != null }
-        if (shown.isEmpty()) {
-            Icon(Icons.Filled.Tune, contentDescription = null, tint = Ink, modifier = Modifier.size(18.dp))
-            Text("Tracker", style = MaterialTheme.typography.labelLarge, color = Ink)
-        }
-        shown.forEach { (icon, label, value) ->
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                Icon(icon, contentDescription = label, tint = Ink, modifier = Modifier.size(18.dp))
-                Text(value.orEmpty(), style = MaterialTheme.typography.titleMedium, color = Ink)
-            }
-        }
     }
 }
 
@@ -520,7 +587,7 @@ private fun TrackerPanel(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Filled.HealthAndSafety, contentDescription = null, tint = Ink, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Filled.Shield, contentDescription = null, tint = Ink, modifier = Modifier.size(20.dp))
                     }
                     Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
                         Text("Can't lose the game", style = MaterialTheme.typography.titleSmall, color = Ink)
@@ -553,7 +620,7 @@ private fun TrackerPanel(
                 repeat(if (other.partners) 2 else 1) { which ->
                     item {
                         Counter(
-                            Icons.Filled.Shield,
+                            Sword,
                             (if (from == seat) "Own commander" else other.name) + if (other.partners) " ${which + 1}" else "",
                             if (from == seat) "Commander damage" else "Commander damage, out at 21",
                             "${player.damageFrom(from, which)}", colours[from],
