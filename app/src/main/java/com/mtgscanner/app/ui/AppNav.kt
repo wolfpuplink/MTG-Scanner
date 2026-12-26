@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.NavigationRailItem
-import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ModalBottomSheet
@@ -34,14 +33,13 @@ import com.mtgscanner.app.AccountManager
 import com.mtgscanner.app.GameViewModel
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -118,7 +116,7 @@ private val tabs = listOf(
 
 @Composable
 private fun TabIcon(tab: Tab, news: Int) = BadgedBox(badge = { if (tab.route == Routes.FRIENDS && news > 0) Badge { Text("$news") } }) {
-    Icon(tab.icon, contentDescription = null)
+    Icon(LocalFantasy.current?.tabs?.get(tabs.indexOf(tab)) ?: tab.icon, contentDescription = null, modifier = Modifier.size(24.dp))
 }
 
 private const val INVITATIONS_MS = 20_000L

@@ -26,14 +26,11 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,6 +61,8 @@ internal fun BoxList(library: LibraryViewModel, all: List<CardWithQuantity>, onO
     val boxes = folders ?: return Loading()
     val loose = unsorted ?: return Loading()
     val used = inDecks ?: return Loading()
+    // The fantasy looks have pictures of their own for boxes.
+    val cardArt = LocalFantasy.current == null
     ValuePanel(totalEur(all), "${cardCount(totalCount(all))} · ${all.distinctBy { it.card.id }.size} different")
     WideList(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
@@ -77,8 +76,8 @@ internal fun BoxList(library: LibraryViewModel, all: List<CardWithQuantity>, onO
         item(key = "decks") { CardsTile(Pile.DECKS.title, used) { onOpenPile(Pile.DECKS) } }
         items(boxes.sortedBoxes(sorting), key = { it.id }) { f ->
             ArtTile(
-                f.name, "${cardCount(f.cardCount)} · ${formatEur(f.value)}", f.coverUrl, f.coverArtist,
-                onClick = { onOpenFolder(f.id) },
+                f.name, "${cardCount(f.cardCount)} · ${formatEur(f.value)}", f.coverUrl.takeIf { cardArt }, f.coverArtist.takeIf { cardArt },
+                onClick = { onOpenFolder(f.id) }, variant = f.id.toInt() + 1,
             )
         }
         if (all.isEmpty()) line("hint") {
@@ -89,10 +88,12 @@ internal fun BoxList(library: LibraryViewModel, all: List<CardWithQuantity>, onO
 
 @Composable
 internal fun CardsTile(title: String, cards: List<CardWithQuantity>, onClick: () -> Unit) {
+    val cardArt = LocalFantasy.current == null
     val dearest = remember(cards) { cards.maxByOrNull { it.card.eurValue(it.foil) ?: 0.0 }?.card }
     ArtTile(
-        title, "${cardCount(totalCount(cards))} · ${formatEur(totalEur(cards))}", artUrl(dearest?.imageUrls?.firstOrNull()), dearest?.artist,
-        onClick = onClick,
+        title, "${cardCount(totalCount(cards))} · ${formatEur(totalEur(cards))}",
+        artUrl(dearest?.imageUrls?.firstOrNull()).takeIf { cardArt }, dearest?.artist.takeIf { cardArt },
+        onClick = onClick, variant = if (title == Pile.DECKS.title) 1 else 0,
     )
 }
 

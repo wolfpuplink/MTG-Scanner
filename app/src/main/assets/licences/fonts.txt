@@ -1,0 +1,5 @@
+Fonts of the fantasy looks, all under the SIL Open Font License. Its text is in the file named after each font.
+
+scry_hall_*: a changed version of Cinzel. scry_atlas_*: a changed version of Cinzel Decorative.
+  In both, the figure 1 has a flag, as it looked like a capital I. Scry Hall has fewer characters than Cinzel.
+grenze_gotisch_*: with fewer characters, and full-height figures in place of the lower ones. spectral_*: with fewer characters.

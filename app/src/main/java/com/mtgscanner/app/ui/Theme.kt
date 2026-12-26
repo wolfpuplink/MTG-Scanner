@@ -5,6 +5,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.mtgscanner.app.Brightness
 import com.mtgscanner.app.Look
+import com.mtgscanner.app.LookStyle
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -91,13 +92,20 @@ private val shapes = Shapes(
 
 @Composable
 fun AppTheme(look: Look = Look(), content: @Composable () -> Unit) {
+    val fantasy = fantasyOf(look.style)
+    if (fantasy != null) {
+        CompositionLocalProvider(LocalFantasy provides fantasy, LocalInkBrush provides fantasy.panel) {
+            MaterialTheme(fantasy.scheme, fantasy.shapes, fantasy.type, content)
+        }
+        return
+    }
     val darkTheme = look.isDark()
     val scheme = remember(look, darkTheme) { (if (darkTheme) dark else light).themed(look) }
-    CompositionLocalProvider(LocalInkBrush provides remember(look) { inkBrush(look) }) { MaterialTheme(scheme, shapes, type, content) }
+    CompositionLocalProvider(LocalFantasy provides null, LocalInkBrush provides remember(look) { inkBrush(look) }) { MaterialTheme(scheme, shapes, type, content) }
 }
 
 @Composable
-fun Look.isDark() = when (brightness) {
+fun Look.isDark() = if (style != LookStyle.CLASSIC) true else when (brightness) {
     Brightness.PHONE -> isSystemInDarkTheme()
     Brightness.LIGHT -> false
     Brightness.DARK -> true

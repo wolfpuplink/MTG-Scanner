@@ -93,8 +93,9 @@ fun CardRow(
     Row(
         Modifier
             .fillMaxWidth()
+            .then(if (LocalFantasy.current == null) Modifier else Modifier.padding(horizontal = 10.dp, vertical = 3.dp).clip(MaterialTheme.shapes.medium).slab())
             .clickable(onClick = onClick)
-            .padding(start = 16.dp, end = 12.dp, top = 7.dp, bottom = 7.dp),
+            .padding(start = if (LocalFantasy.current == null) 16.dp else 8.dp, end = if (LocalFantasy.current == null) 12.dp else 4.dp, top = 7.dp, bottom = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CardThumb(card, 52.dp, foil)
@@ -172,10 +173,13 @@ fun ValuePanel(value: Double, caption: String, note: String? = null, progress: F
             .padding(horizontal = 16.dp, vertical = 6.dp)
             .clip(MaterialTheme.shapes.medium)
             .background(InkBrush)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .panelFrame()
+            .padding(horizontal = if (LocalFantasy.current == null) 16.dp else 26.dp, vertical = if (LocalFantasy.current == null) 10.dp else 14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(formatEur(value), style = MaterialTheme.typography.titleLarge, color = OnInk)
+            Text(
+                formatEur(value), style = MaterialTheme.typography.titleLarge, color = if (LocalFantasy.current == null) OnInk else MaterialTheme.colorScheme.primary,
+            )
             Text(
                 caption,
                 style = MaterialTheme.typography.bodyMedium,
