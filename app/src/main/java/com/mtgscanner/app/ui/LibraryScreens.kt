@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -63,6 +64,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.background
 import androidx.compose.ui.platform.LocalContext
@@ -542,6 +544,7 @@ private fun DeckTile(deck: DeckSummary, onClick: () -> Unit) {
         deck.coverUrl, deck.coverArtist, onClick,
         badge = deck.bracket?.takeIf { deck.format == DeckFormat.COMMANDER.key }?.let { "Bracket $it" },
         note = deck.tags.joinToString(" · ").ifEmpty { null },
+        tall = true,
     )
 }
 
@@ -556,55 +559,68 @@ internal fun ArtTile(
     note: String? = null,
     /** Tells tiles without a picture apart. */
     variant: Int = title.hashCode(),
+    /** Leaves room for a badge and a note, so that tiles side by side match whether they have them or not. */
+    tall: Boolean = false,
 ) {
+    val fantasy = LocalFantasy.current != null
+    val height = if (fantasy && tall) 160.dp else 132.dp
     Box(
         Modifier
             .fillMaxWidth()
-            .height(132.dp)
+            .heightIn(min = height)
             .clip(MaterialTheme.shapes.large)
             .background(InkBrush)
             .then(if (artUrl == null) Modifier.tileArt(variant) else Modifier)
             .clickable(onClick = onClick),
     ) {
         artUrl?.let {
-            AsyncImage(it, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            AsyncImage(it, contentDescription = null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
         }
         // Darkens the art so the text stays readable on any picture.
-        Box(Modifier.fillMaxSize().background(
-            if (LocalFantasy.current != null && artUrl == null) Brush.horizontalGradient(0f to Ink.copy(alpha = 0.6f), 0.7f to Color.Transparent)
+        Box(Modifier.matchParentSize().background(
+            if (fantasy && artUrl == null) Brush.horizontalGradient(0f to Ink.copy(alpha = 0.6f), 0.7f to Color.Transparent)
             else Brush.verticalGradient(listOf(Color.Transparent, Ink.copy(alpha = 0.9f))),
         ))
         TileFrame(Modifier.matchParentSize())
-        Column(Modifier.align(Alignment.BottomStart).padding(if (LocalFantasy.current == null) 16.dp else 22.dp)) {
-            Text(
-                title,
-                style = MaterialTheme.typography.headlineSmall,
-                color = OnInk,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                subtitle,
-                style = MaterialTheme.typography.bodyMedium,
-                color = OnInk.copy(alpha = 0.85f),
-            )
-            note?.let {
-                Text(it, style = MaterialTheme.typography.labelLarge, color = OnInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // One column, so the tile grows with longer or larger text and the badge never covers the name.
+        Column(
+            Modifier.fillMaxWidth().heightIn(min = height).padding(if (fantasy) 16.dp else 10.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+                if (badge != null) FoilTag(badge, Modifier.padding(end = 8.dp), large = true) else Spacer(Modifier)
+                // Scryfall asks for the artist to be named wherever cropped art is shown.
+                artist?.let {
+                    Text(
+                        "Art: $it",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = OnInk,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .background(Ink.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                }
             }
-        }
-        badge?.let { FoilTag(it, Modifier.align(Alignment.TopStart).padding(if (LocalFantasy.current == null) 10.dp else 16.dp), large = true) }
-        // Scryfall asks for the artist to be named wherever cropped art is shown.
-        artist?.let {
-            Text(
-                "Art: $it",
-                style = MaterialTheme.typography.labelSmall,
-                color = OnInk,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(if (LocalFantasy.current == null) 8.dp else 14.dp)
-                    .background(Ink.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
-            )
+            Column(Modifier.padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 4.dp)) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = OnInk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = OnInk.copy(alpha = 0.85f),
+                )
+                note?.let {
+                    Text(it, style = MaterialTheme.typography.labelLarge, color = OnInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
         }
     }
 }
