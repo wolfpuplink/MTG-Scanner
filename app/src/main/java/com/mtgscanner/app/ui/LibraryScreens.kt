@@ -1,5 +1,7 @@
 package com.mtgscanner.app.ui
 
+import com.mtgscanner.app.data.db.DeckCardItem
+import com.mtgscanner.app.data.canJoin
 import com.mtgscanner.app.data.BoxOrder
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.foundation.lazy.grid.items
@@ -374,6 +376,9 @@ fun DeckDetailScreen(
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var collapsed by rememberSaveable { mutableStateOf(listOf<String>()) }
     var editing by rememberSaveable { mutableStateOf(false) }
+    // A card that would take the place of the commanders there are.
+    var replacing by remember { mutableStateOf<DeckCardItem?>(null) }
+    val commanders = cards.orEmpty().filter { it.commander }.map { it.card }
     val columns by library.deckColumns.collectAsStateWithLifecycle()
     fun toggle(title: String) { collapsed = if (title in collapsed) collapsed - title else collapsed + title }
 
@@ -471,9 +476,12 @@ fun DeckDetailScreen(
                                     Icons.Filled.Star, contentDescription = "Your commander", tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.padding(horizontal = 4.dp),
                                 )
-                                // Until there's a commander, the stars are there to choose one.
-                                else if (item.commander || ((editing || list.none { it.commander }) && format != null && item.card.canBeCommander(format))) {
-                                    IconButton(onClick = { library.toggleCommander(deckId, item.card.id, item.foil) }) {
+                                // The stars are there while there's a commander left to choose: the first, or one that can join it.
+                                else if (item.commander || ((editing || commanders.isEmpty() || canJoin(commanders, item.card)) && format != null && item.card.canBeCommander(format))) {
+                                    IconButton(onClick = {
+                                        if (item.commander || commanders.isEmpty() || canJoin(commanders, item.card)) library.toggleCommander(deckId, item.card.id, item.foil)
+                                        else replacing = item
+                                    }) {
                                         Icon(
                                             if (item.commander) Icons.Filled.Star else Icons.Outlined.StarBorder,
                                             contentDescription = if (item.commander) "Remove ${item.card.name} as commander"
@@ -510,6 +518,17 @@ fun DeckDetailScreen(
                 suggestedDeckTags(cards.orEmpty().flatMap { item -> List(item.quantity) { cardTags[item.card.id].orEmpty() } })
             },
             onChange = { library.setDeckTags(deckId, it) },
+        )
+    }
+    replacing?.let { item ->
+        val names = commanders.map { it.name }
+        ConfirmDialog(
+            title = "Change your commander?",
+            body = if (names.size > 1) "A deck can have two commanders at most. ${item.card.name} would replace ${names.joinToString(" and ")}."
+            else "${item.card.name} can't be a second commander with ${names.joinToString()}. Both need an ability that lets them pair, such as Partner.",
+            confirmLabel = "Replace",
+            onConfirm = { library.toggleCommander(deckId, item.card.id, item.foil); replacing = null },
+            onDismiss = { replacing = null },
         )
     }
     if (renaming) {

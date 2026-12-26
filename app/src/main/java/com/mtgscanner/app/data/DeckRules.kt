@@ -38,6 +38,9 @@ fun Card.canBeCommander(format: DeckFormat): Boolean {
         (format != DeckFormat.COMMANDER && "Planeswalker" in frontType)
 }
 
+/** Whether [card] could join the deck's one commander as a second. */
+fun canJoin(commanders: List<Card>, card: Card) = commanders.size == 1 && canPair(commanders[0], card)
+
 /** Whether two cards may lead a deck together: partners, a background, or a Doctor and companion. */
 fun canPair(a: Card, b: Card): Boolean {
     fun oneWay(x: Card, y: Card) =

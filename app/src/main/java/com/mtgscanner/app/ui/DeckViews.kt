@@ -1,5 +1,7 @@
 package com.mtgscanner.app.ui
 
+import com.mtgscanner.app.data.canBeCommander
+import com.mtgscanner.app.data.canJoin
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Color
@@ -88,6 +90,12 @@ internal fun DeckHeader(
             SummaryLine(
                 if (columns) "Switch to the list and tap a star to choose your commander."
                 else "Tap a star to choose your commander."
+            )
+        } else if (format?.hasCommander == true) {
+            val commanders = cards.filter { it.commander }.map { it.card }
+            if (cards.any { canJoin(commanders, it.card) && it.card.canBeCommander(format) }) SummaryLine(
+                if (columns) "Switch to the list and tap a star to add a second commander."
+                else "Tap a star to add a second commander."
             )
         }
         Row(
