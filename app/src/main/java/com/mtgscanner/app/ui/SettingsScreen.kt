@@ -1,10 +1,14 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.Icons
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Card
+import com.mtgscanner.app.BuildConfig
 import androidx.compose.runtime.remember
 import com.mtgscanner.app.AppLook
 import com.mtgscanner.app.Brightness
 import com.mtgscanner.app.Look
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -66,7 +70,7 @@ import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(alert: ValueAlert, look: AppLook, onBack: () -> Unit) {
+fun SettingsScreen(alert: ValueAlert, look: AppLook, onBack: () -> Unit, onAbout: () -> Unit = {}) {
     val context = LocalContext.current
     val settings by alert.settings.collectAsStateWithLifecycle()
     var amount by rememberSaveable { mutableStateOf(String.format(Locale.UK, "%.2f", settings.minimumEur)) }
@@ -89,8 +93,8 @@ fun SettingsScreen(alert: ValueAlert, look: AppLook, onBack: () -> Unit) {
             Modifier.padding(padding).verticalScroll(rememberScrollState()).readable().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            LookSettings(look)
-            HorizontalDivider()
+            Section { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { LookSettings(look) } }
+            Section { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(end = 16.dp)) {
                     Text("Valuable card sound", style = MaterialTheme.typography.titleMedium)
@@ -146,7 +150,43 @@ fun SettingsScreen(alert: ValueAlert, look: AppLook, onBack: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            } }
+            Card(onClick = onAbout, modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("About ScryWolf", style = MaterialTheme.typography.titleMedium)
+                        Text("Version, sources and credits", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+                }
+            }
         }
+    }
+}
+
+/** What the app is made from. The licences of the icons and fonts ask for their makers to be named. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AboutScreen(onBack: () -> Unit) = Scaffold(
+    topBar = { TopAppBar(title = { Text("About") }, navigationIcon = { BackButton(onBack) }) },
+) { padding ->
+    Column(
+        Modifier.padding(padding).verticalScroll(rememberScrollState()).readable().padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Section("ScryWolf") { Text("Version ${BuildConfig.VERSION_NAME}") }
+        Section("Cards and prices") {
+            Text("Cards, pictures and Cardmarket prices come from Scryfall. Deck suggestions come from EDHREC, and combos from Commander Spellbook.")
+        }
+        Section("Icons") {
+            Text("By Lorc, Delapouite, Caro Asercion, Faithtoken and Sbed, from game-icons.net (CC BY 3.0). Used in Iron Hall, Moonlit Wolf and Star Atlas.")
+        }
+        Section("Fonts") {
+            Text("Grenze Gotisch, Spectral, and changed versions of Cinzel and Cinzel Decorative (SIL Open Font License).")
+        }
+        Text(
+            "ScryWolf is made by fans and isn't connected to Wizards of the Coast. Magic: The Gathering and its cards belong to them.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -162,9 +202,7 @@ private fun LookSettings(settings: AppLook) {
         }
     }
     if (look.style != LookStyle.CLASSIC) return Text(
-        "This look is always dark and has colours of its own. For your own colours, choose Classic.\n\n" +
-            "Icons by Lorc, Delapouite, Caro Asercion, Faithtoken and Sbed, from game-icons.net (CC BY 3.0). " +
-            "Fonts Grenze Gotisch, Spectral, and changed versions of Cinzel and Cinzel Decorative (SIL Open Font License).",
+        "This look is always dark and has colours of its own. For your own colours, choose Classic.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     Text("Theme colour", style = MaterialTheme.typography.titleMedium)

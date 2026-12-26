@@ -33,11 +33,16 @@ internal fun WideList(
     state: LazyGridState = rememberLazyGridState(),
     contentPadding: PaddingValues = PaddingValues(0.dp),
     gap: Dp = 0.dp,
+    columns: GridCells = GridCells.Adaptive(360.dp),
     content: LazyGridScope.() -> Unit,
 ) = LazyVerticalGrid(
-    GridCells.Adaptive(360.dp), modifier, state, contentPadding,
+    columns, modifier, state, contentPadding,
     verticalArrangement = Arrangement.spacedBy(gap), horizontalArrangement = Arrangement.spacedBy(gap), content = content,
 )
 
 /** Something that takes a whole line, such as a heading. */
 internal fun LazyGridScope.line(key: Any? = null, content: @Composable () -> Unit) = item(key, span = { GridItemSpan(maxLineSpan) }) { content() }
+
+/** Two boxes side by side on a phone, and more where there's room. */
+@Composable
+internal fun boxColumns() = if (LocalConfiguration.current.screenWidthDp < 600) GridCells.Fixed(2) else GridCells.Adaptive(230.dp)

@@ -135,13 +135,11 @@ import com.mtgscanner.app.GameViewModel
 import com.mtgscanner.app.OpenTable
 import com.mtgscanner.app.Shared
 import com.mtgscanner.app.data.db.DeckSummary
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import com.mtgscanner.app.LibraryViewModel
 import com.mtgscanner.app.data.LifeGame
-import com.mtgscanner.app.data.Player
 import com.mtgscanner.app.data.commanderTax
 import kotlinx.coroutines.delay
 
@@ -819,7 +817,8 @@ private fun TrackerPanel(
     onColour: ((Int) -> Unit)?, onDone: () -> Unit,
 ) {
     val player = game.players[seat]
-    Column(Modifier.fillMaxSize().background(colours[seat]).padding(12.dp)) {
+    val fantasy = LocalFantasy.current != null
+    Column(Modifier.fillMaxSize().seatPanel(colours[seat], out = false, plain = true).padding(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 "${player.seat.name} · ${player.life} life", style = MaterialTheme.typography.titleLarge, color = PanelInk,
@@ -836,15 +835,15 @@ private fun TrackerPanel(
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item {
-                SwitchRow(Icons.Filled.Shield, "Can't lose the game", "For cards like Platinum Angel", player.cantLose) { on -> change { setCantLose(seat, on) } }
+                SwitchRow(if (fantasy) FantasyIcons.BorderedShield else Icons.Filled.Shield, "Can't lose the game", "For cards like Platinum Angel", player.cantLose) { on -> change { setCantLose(seat, on) } }
             }
-            item { Counter(Icons.Filled.Science, "Poison", "Out at 10", "${player.poison}") { change { changePoison(seat, it) } } }
+            item { Counter(if (fantasy) FantasyIcons.PoisonBottle else Icons.Filled.Science, "Poison", "Out at 10", "${player.poison}") { change { changePoison(seat, it) } } }
             item { Counter(Icons.Filled.AutoAwesome, "Experience", null, "${player.experience}") { change { changeExperience(seat, it) } } }
             repeat(if (player.seat.partners) 2 else 1) { which ->
                 item {
                     val casts = player.casts[which]
                     Counter(
-                        Icons.Filled.Paid, "Commander tax" + if (player.seat.partners) " ${which + 1}" else "",
+                        if (fantasy) FantasyIcons.CrownCoin else Icons.Filled.Paid, "Commander tax" + if (player.seat.partners) " ${which + 1}" else "",
                         if (casts == 0) "Tap + after each cast" else if (casts == 1) "Cast once" else "Cast $casts times",
                         "+${commanderTax(casts)}",
                     ) { change { changeCasts(seat, which, it) } }
@@ -856,7 +855,7 @@ private fun TrackerPanel(
                 repeat(if (other.partners) 2 else 1) { which ->
                     item {
                         Counter(
-                            Sword,
+                            if (fantasy) FantasyIcons.Dagger else Sword,
                             (if (from == seat) "Own commander" else other.name) + if (other.partners) " ${which + 1}" else "",
                             if (from == seat) "Commander damage" else "Commander damage, out at 21",
                             "${player.damageFrom(from, which)}", colours[from],
@@ -866,7 +865,7 @@ private fun TrackerPanel(
             }
             if (onColour != null) item {
                 val shown = seatColours(game.seats)
-                Column(Modifier.fillMaxWidth().background(PanelBack.copy(alpha = 0.55f), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 8.dp)) {
+                Column(Modifier.fillMaxWidth().background(PanelBack.copy(alpha = 0.55f), RoundedCornerShape(12.dp)).rowEdge().padding(horizontal = 12.dp, vertical = 8.dp)) {
                     Text("Your colour", style = MaterialTheme.typography.titleSmall, color = PanelInk)
                     ColourPicker(
                         shown[seat], taken = game.seats.indices.minus(seat).associate { shown[it] to game.seats[it].name }, ring = PanelInk, onPick = onColour,
@@ -889,7 +888,7 @@ private fun PlayerPanel(
     mana: List<Int>, onMana: (List<Int>) -> Unit, onDone: () -> Unit,
 ) {
     fun count(i: Int, by: Int) = onMana(mana.mapIndexed { at, n -> if (at == i) (n + by).coerceAtLeast(0) else n })
-    Column(Modifier.fillMaxSize().background(colours[seat]).padding(12.dp)) {
+    Column(Modifier.fillMaxSize().seatPanel(colours[seat], out = false, plain = true).padding(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 game.seats[seat].name, style = MaterialTheme.typography.titleLarge, color = PanelInk,
@@ -922,7 +921,7 @@ private fun PlayerPanel(
 
 @Composable
 private fun SwitchRow(icon: ImageVector, title: String, detail: String, on: Boolean, onChange: (Boolean) -> Unit) = Row(
-    Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(RoundedCornerShape(12.dp)).background(PanelBack.copy(alpha = 0.55f))
+    Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(RoundedCornerShape(12.dp)).background(PanelBack.copy(alpha = 0.55f)).rowEdge()
         .toggleable(on, role = Role.Switch, onValueChange = onChange).padding(horizontal = 12.dp),
     verticalAlignment = Alignment.CenterVertically,
 ) {
@@ -947,7 +946,7 @@ private fun Counter(
     icon: ImageVector?, title: String, detail: String?, value: String, color: Color? = null, pip: String? = null, onChange: (Int) -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 60.dp).background(PanelBack.copy(alpha = 0.55f), RoundedCornerShape(12.dp)).padding(start = 12.dp),
+        Modifier.fillMaxWidth().heightIn(min = 60.dp).background(PanelBack.copy(alpha = 0.55f), RoundedCornerShape(12.dp)).rowEdge().padding(start = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(30.dp).background(color ?: Color.Transparent, CircleShape), contentAlignment = Alignment.Center) {

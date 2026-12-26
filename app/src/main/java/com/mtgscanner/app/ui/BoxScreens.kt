@@ -368,13 +368,13 @@ private fun PackFolder(pack: PackSummary, onClick: () -> Unit) {
             .fillMaxWidth()
             .aspectRatio(0.74f)
             .clip(if (opened) OpenedPackShape else SealedPackShape)
-            .background(if (opened) SolidColor(MaterialTheme.colorScheme.surfaceContainerHighest) else FoilBrush)
+            .background(if (opened) SolidColor(MaterialTheme.colorScheme.surfaceContainerHighest) else AccentBrush)
             .clickable(onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        val colour = if (opened) MaterialTheme.colorScheme.onSurface else Ink
+        val colour = if (opened) MaterialTheme.colorScheme.onSurface else OnAccent
         if (pack.pack.topper) {
             Text(label, style = MaterialTheme.typography.titleMedium, color = colour, textAlign = TextAlign.Center)
         } else {

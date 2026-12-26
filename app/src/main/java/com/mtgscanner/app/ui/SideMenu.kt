@@ -63,7 +63,7 @@ internal fun SideMenu(
     val login by account.state.collectAsStateWithLifecycle()
     ModalDrawerSheet(Modifier.width(300.dp)) {
         Row(
-            Modifier.padding(12.dp).fillMaxWidth().clip(MaterialTheme.shapes.medium).background(InkBrush).tileArt(if (LocalFantasy.current?.style == LookStyle.STARS) 1 else 0).padding(8.dp),
+            Modifier.padding(12.dp).fillMaxWidth().clip(MaterialTheme.shapes.medium).background(InkBrush).tileArt(if (LocalFantasy.current?.style == LookStyle.STARS) 1 else 0, small = true).padding(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Image(
@@ -78,9 +78,12 @@ internal fun SideMenu(
                 Icons.Filled.AccountCircle, "Account", onAccount,
                 detail = if (login.choosing || login.error != null) "Needs a look" else login.email ?: "Log in to save online",
             )
-            Item(Icons.Filled.History, "Scan history", onHistory)
-            Item(Icons.Filled.Group, "Players", onPlayers)
+            Group("Cards")
             Item(Icons.Filled.AllInbox, "Booster boxes", onBoxes)
+            Item(Icons.Filled.History, "Scan history", onHistory)
+            Group("Playing")
+            Item(Icons.Filled.Group, "Players", onPlayers)
+            Group("App")
             Item(Icons.Filled.Settings, "Settings", onSettings)
             Item(Icons.Filled.SystemUpdate, "Check for updates", onUpdates)
             Spacer(Modifier.height(12.dp))
@@ -91,6 +94,11 @@ internal fun SideMenu(
         }
     }
 }
+
+@Composable
+private fun Group(title: String) = Text(
+    title, Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+)
 
 @Composable
 private fun Item(icon: ImageVector, label: String, onClick: () -> Unit, detail: String? = null) = NavigationDrawerItem(

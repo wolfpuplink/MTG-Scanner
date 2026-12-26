@@ -176,6 +176,7 @@ class FriendsScreenTest {
         compose.onNodeWithText("×2").assertExists()
         compose.onNodeWithContentDescription("Back").performClick()
         wait("See all cards")
+        compose.onNodeWithContentDescription("Search").performClick()
         compose.onNode(hasSetTextAction()).performTextInput("bolt")
         wait("0 cards")
         compose.onNodeWithText("Trades").assertDoesNotExist()

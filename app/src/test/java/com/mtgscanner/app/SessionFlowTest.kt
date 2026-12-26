@@ -1,5 +1,7 @@
 package com.mtgscanner.app
 
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.performTouchInput
 import com.mtgscanner.app.ui.Pile
 import com.mtgscanner.app.ui.PileScreen
 import android.graphics.Bitmap
@@ -84,8 +86,9 @@ class SessionFlowTest {
         await("3 cards · 3 to put away · still open")
         compose.onNodeWithText("3 cards · 3 to put away · still open").performClick()
         await("Move all 3 to…")
-        compose.onNodeWithContentDescription("Select Elf").performClick()
         compose.onAllNodesWithText("Foil").onFirst().performClick()
+        compose.onNodeWithText("Elf").performTouchInput { longClick() }
+        await("1 chosen")
         shot("9-session")
         compose.onNodeWithText("Move 1 selected to…").performClick()
         await("New box…")
@@ -110,10 +113,9 @@ class SessionFlowTest {
         await("Unsorted")
         shot("12-boxes")
         compose.onNodeWithText("Unsorted").performClick()
-        await("Select")
-        compose.onNodeWithText("Select").performClick()
-        compose.waitUntilAtLeastOneExists(hasContentDescription("Select Elf"), 10_000)
-        compose.onNodeWithContentDescription("Select Elf").performClick()
+        await("Elf")
+        compose.onNodeWithText("Elf").performTouchInput { longClick() }
+        compose.waitUntilAtLeastOneExists(hasContentDescription("Select Bear"), 10_000)
         shot("13-unsorted")
         compose.onNodeWithText("Put 1 card in a box…").performClick()
         await("Trade binder")

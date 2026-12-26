@@ -80,10 +80,13 @@ class SortTest {
             }
         }
         fun top(text: String) = compose.onNodeWithText(text, useUnmergedTree = true).getUnclippedBoundsInRoot().top.value
-        fun order(vararg names: String) = names.sortedBy(::top)
+        fun left(text: String) = compose.onNodeWithText(text, useUnmergedTree = true).getUnclippedBoundsInRoot().left.value
+        // The boxes are side by side.
+        fun order(vararg names: String) = names.sortedWith(compareBy(::top, ::left))
         fun sort(by: String) {
-            compose.onNodeWithContentDescription("Sort by").performClick()
+            compose.onNodeWithContentDescription("Sort and filter").performClick()
             compose.onNodeWithText(by).performClick()
+            compose.onNodeWithText("Done").performClick()
             compose.waitForIdle()
         }
         compose.waitUntilAtLeastOneExists(hasText("Ant"), 10_000)
@@ -98,7 +101,7 @@ class SortTest {
         sort("Copies")
         assertEquals(listOf("Bat", "Cat", "Ant", "Den"), order("Ant", "Bat", "Cat", "Den"))
         runBlocking { app.repository.changeCollection("Den", false, 9) }
-        compose.waitUntilAtLeastOneExists(hasText("11"), 10_000)
+        compose.waitUntilAtLeastOneExists(hasText("×11"), 10_000)
         assertEquals(listOf("Bat", "Cat", "Ant", "Den"), order("Ant", "Bat", "Cat", "Den"))
 
         boxes = true

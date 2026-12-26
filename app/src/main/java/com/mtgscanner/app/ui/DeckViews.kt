@@ -1,8 +1,16 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import com.mtgscanner.app.data.db.artUrl
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.verticalScroll
 import com.mtgscanner.app.data.GameRecord
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -102,6 +110,7 @@ internal fun DeckHeader(
 }
 
 /** Everything about a deck but its cards. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DeckOverview(
     cards: List<DeckCardItem>,
@@ -114,49 +123,90 @@ internal fun DeckOverview(
     onIdeas: () -> Unit,
     onTags: () -> Unit,
     onRecord: () -> Unit,
+    onPlay: () -> Unit,
     reviews: @Composable () -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).readable().padding(bottom = 24.dp)) {
-        OverviewTitle("Format")
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+    Column(
+        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).readable().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        DeckCover(cards, format, bracket, record)
+        Button(onClick = onPlay, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Filled.PlayArrow, contentDescription = null)
+            Text("Play this deck", Modifier.padding(start = 8.dp))
+        }
+        Section("Format") {
             FormatPicker(format, onPick = onFormat)
-            if (format == DeckFormat.COMMANDER && bracket != null) FoilTag("Bracket $bracket", large = true)
-        }
-        if (format != null && cards.isNotEmpty()) Row(
-            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Button(onClick = onCheck, modifier = Modifier.weight(1f)) { Text("Check deck") }
-            if (format == DeckFormat.COMMANDER) {
-                OutlinedButton(onClick = onIdeas, modifier = Modifier.weight(1f)) { Text("Suggestions") }
+            if (format != null && cards.isNotEmpty()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedButton(onClick = onCheck, modifier = Modifier.weight(1f)) { Text("Check deck") }
+                if (format == DeckFormat.COMMANDER) OutlinedButton(onClick = onIdeas, modifier = Modifier.weight(1f)) { Text("Suggestions") }
             }
         }
-        OverviewTitle("Tags")
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            tags.forEach { TagPill(it) }
-            TextButton(onClick = onTags, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                Text(if (tags.isEmpty()) "Add tags" else "Edit tags")
-            }
+        LinedSection("Tags", if (tags.isEmpty()) "Add" else "Edit", "Change tags", onTags) {
+            if (tags.isEmpty()) Quiet("Say what the deck does, such as Lifegain or Mill.")
+            else FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { tags.forEach { TagPill(it) } }
         }
-        OverviewTitle("Games")
-        TextButton(onClick = onRecord, modifier = Modifier.padding(horizontal = 8.dp)) {
-            Text(if (record.games == 0) "No games recorded yet" else "Record ${record.short} · ${record.winRate}% wins · View")
+        LinedSection("Games", if (record.games == 0) "Add" else "View", "Open the record", onRecord) {
+            Quiet(if (record.games == 0) "No games recorded yet" else "Record ${record.short} · ${record.winRate}% wins")
         }
         reviews()
     }
 }
 
 @Composable
-internal fun OverviewTitle(text: String) =
-    Text(text, Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 4.dp), style = MaterialTheme.typography.titleMedium)
+private fun Quiet(text: String) = Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+/** A box with something to do beside its heading. */
+@Composable
+private fun LinedSection(title: String, action: String, label: String, onAction: () -> Unit, content: @Composable () -> Unit) = Section {
+    Row(Modifier.height(36.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+        TextButton(onClick = onAction, modifier = Modifier.semantics { contentDescription = label }) { Text(action) }
+    }
+    content()
+}
+
+/** What the deck is, on its commander's picture, or failing that its dearest card's. */
+@Composable
+private fun DeckCover(cards: List<DeckCardItem>, format: DeckFormat?, bracket: Int?, record: GameRecord) {
+    val commanders = cards.filter { it.commander }
+    val face = commanders.firstOrNull() ?: cards.maxByOrNull { it.card.eurValue(it.foil) ?: 0.0 }
+    val art = artUrl(face?.card?.imageUrls?.firstOrNull())
+    Box(
+        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(InkBrush).then(if (art == null) Modifier.tileArt(0) else Modifier),
+    ) {
+        if (art != null) AsyncImage(art, contentDescription = null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+        Box(Modifier.matchParentSize().background(Brush.verticalGradient(0.15f to Color.Transparent, 1f to Ink.copy(alpha = 0.92f))))
+        TileFrame(Modifier.matchParentSize())
+        Column(Modifier.fillMaxWidth().heightIn(min = 216.dp).padding(18.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+                if (format == DeckFormat.COMMANDER && bracket != null) FoilTag("Bracket $bracket", Modifier.padding(end = 8.dp), large = true) else Spacer(Modifier)
+                face?.card?.artist?.takeIf { art != null }?.let {
+                    Text(
+                        "Art: $it", style = MaterialTheme.typography.labelSmall, color = OnInk, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false).background(Ink.copy(alpha = 0.6f), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                }
+            }
+            Column(Modifier.padding(top = 24.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    commanders.joinToString(" & ") { it.card.name }.ifEmpty { format?.label ?: "No format yet" },
+                    style = MaterialTheme.typography.titleLarge, color = OnInk, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        listOfNotNull(
+                            cardCount(cards.sumOf { it.quantity }), formatEur(cards.sumOf { (it.card.eurValue(it.foil) ?: 0.0) * it.quantity }),
+                            if (record.games > 0) "${record.short} record" else null,
+                        ).joinToString(" · "),
+                        Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = OnInk.copy(alpha = 0.85f),
+                    )
+                    val colours = deckColours(cards)
+                    if (colours.isNotEmpty()) ManaText(colours.map { "{$it}" }.joinToString(""), MaterialTheme.typography.titleLarge)
+                }
+            }
+        }
+    }
+}
 
 /** A heading that folds its cards away. */
 @Composable
