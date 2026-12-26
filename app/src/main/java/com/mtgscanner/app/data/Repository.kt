@@ -401,6 +401,28 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
         if (missing > 0 && delta > 0) adjustOwned(cardId, foil, missing)
     }
 
+    /** Puts copies in the box [to], or among the unsorted. They come out of the box [from], or else from wherever they are, decks aside. */
+    suspend fun moveCards(cards: List<CardWithQuantity>, from: Long?, to: Long?) = db.withTransaction {
+        cards.forEach {
+            val id = it.card.id
+            if (from != null) adjustFolder(from, id, it.foil, -it.quantity)
+            if (to == null) return@forEach
+            val there = dao.getFolderCards(id, it.foil).find { f -> f.folderId == to }?.quantity ?: 0
+            val free = ownedCopies(id, it.foil) - copiesInDecks(id, it.foil)
+            adjustFolder(to, id, it.foil, minOf(it.quantity, free - there).coerceAtLeast(0))
+            leaveFolders(id, it.foil, except = to)
+        }
+    }
+
+    /** Takes copies out of the collection, and first out of the box [from]. Copies that decks use stay. */
+    suspend fun deleteCards(cards: List<CardWithQuantity>, from: Long?) = db.withTransaction {
+        cards.forEach {
+            if (from != null) adjustFolder(from, it.card.id, it.foil, -it.quantity)
+            val free = ownedCopies(it.card.id, it.foil) - copiesInDecks(it.card.id, it.foil)
+            adjustOwned(it.card.id, it.foil, -minOf(it.quantity, free).coerceAtLeast(0))
+        }
+    }
+
     /** Files unsorted copies. */
     suspend fun addToFolder(folderId: Long, cards: List<CardWithQuantity>) = db.withTransaction {
         cards.forEach { changeFolder(folderId, it.card.id, it.foil, it.quantity) }

@@ -1,5 +1,7 @@
 package com.mtgscanner.app.ui
 
+import com.mtgscanner.app.data.db.DeckCardItem
+import com.mtgscanner.app.data.canJoin
 import com.mtgscanner.app.data.BoxOrder
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.foundation.lazy.grid.items
@@ -186,20 +188,26 @@ fun CollectionScreen(
         collection.orEmpty().filter { it.card.matchesText(filter) && chosen.matches(it, tags[it.card.id].orEmpty()) }
     }
     val shown = rememberSorted(found, sorting)
+    val picking = rememberPicking()
+    // The boxes and sets have nothing to pick.
+    LaunchedEffect(narrowed, tab) { if (!narrowed || tab != 0) picking.stop() }
 
     Scaffold(
         contentWindowInsets = WindowInsets(0),
+        bottomBar = { if (picking.on) PickedBar(picking, collection.orEmpty(), library) },
         topBar = {
             TopAppBar(
-                title = { Text("Collection") },
-                navigationIcon = { MenuButton() },
+                title = { Text(picking.title ?: "Collection") },
+                navigationIcon = { if (picking.on) BackButton { picking.stop() } else MenuButton() },
                 actions = {
                     val cards = collection
-                    if (editing && narrowed && tab == 0) TextButton(onClick = { editing = false }) { Text("Done") }
+                    if (picking.on) PickAllButton(picking, shown)
+                    else if (editing && narrowed && tab == 0) TextButton(onClick = { editing = false }) { Text("Done") }
                     else if (tab == 0 && !cards.isNullOrEmpty()) ListActions(tools, chosen.count)
-                    if (tab == 0) MoreMenu(
+                    if (tab == 0 && !picking.on) MoreMenu(
                         *listOfNotNull(
                             "New box" to { creating = true },
+                            if (narrowed && !editing) "Select cards" to { picking.start() } else null,
                             if (narrowed && !editing) "Change amounts" to { editing = true } else null,
                             "Import cards" to onImport,
                             if (cards.isNullOrEmpty()) null else "Export as CSV" to { shareText(context, "MTG collection", collectionCsv(cards)) },
@@ -238,11 +246,13 @@ fun CollectionScreen(
                         items(shown, key = { "${it.card.id} ${it.foil}" }) { item ->
                             CardRow(
                                 item.card,
-                                item.card.setLine(),
-                                onClick = { onOpenCard(item.card.id) },
+                                item.card.setLine() + if (picking.on && item.quantity > 1) " · ×${item.quantity}" else "",
+                                onClick = { if (picking.on) picking.toggle(item) else onOpenCard(item.card.id) },
                                 price = item.card.eurValue(item.foil),
                                 foil = item.foil,
                                 tags = tags[item.card.id].orEmpty(),
+                                picked = picking.has(item),
+                                onHold = if (picking.on || editing) null else ({ picking.start(item) }),
                             ) {
                                 Amount(item.quantity, editing) { library.changeCollection(item.card.id, item.foil, it) }
                             }
@@ -374,6 +384,9 @@ fun DeckDetailScreen(
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var collapsed by rememberSaveable { mutableStateOf(listOf<String>()) }
     var editing by rememberSaveable { mutableStateOf(false) }
+    // A card that would take the place of the commanders there are.
+    var replacing by remember { mutableStateOf<DeckCardItem?>(null) }
+    val commanders = cards.orEmpty().filter { it.commander }.map { it.card }
     val columns by library.deckColumns.collectAsStateWithLifecycle()
     fun toggle(title: String) { collapsed = if (title in collapsed) collapsed - title else collapsed + title }
 
@@ -471,9 +484,12 @@ fun DeckDetailScreen(
                                     Icons.Filled.Star, contentDescription = "Your commander", tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.padding(horizontal = 4.dp),
                                 )
-                                // Until there's a commander, the stars are there to choose one.
-                                else if (item.commander || ((editing || list.none { it.commander }) && format != null && item.card.canBeCommander(format))) {
-                                    IconButton(onClick = { library.toggleCommander(deckId, item.card.id, item.foil) }) {
+                                // The stars are there while there's a commander left to choose: the first, or one that can join it.
+                                else if (item.commander || ((editing || commanders.isEmpty() || canJoin(commanders, item.card)) && format != null && item.card.canBeCommander(format))) {
+                                    IconButton(onClick = {
+                                        if (item.commander || commanders.isEmpty() || canJoin(commanders, item.card)) library.toggleCommander(deckId, item.card.id, item.foil)
+                                        else replacing = item
+                                    }) {
                                         Icon(
                                             if (item.commander) Icons.Filled.Star else Icons.Outlined.StarBorder,
                                             contentDescription = if (item.commander) "Remove ${item.card.name} as commander"
@@ -510,6 +526,17 @@ fun DeckDetailScreen(
                 suggestedDeckTags(cards.orEmpty().flatMap { item -> List(item.quantity) { cardTags[item.card.id].orEmpty() } })
             },
             onChange = { library.setDeckTags(deckId, it) },
+        )
+    }
+    replacing?.let { item ->
+        val names = commanders.map { it.name }
+        ConfirmDialog(
+            title = "Change your commander?",
+            body = if (names.size > 1) "A deck can have two commanders at most. ${item.card.name} would replace ${names.joinToString(" and ")}."
+            else "${item.card.name} can't be a second commander with ${names.joinToString()}. Both need an ability that lets them pair, such as Partner.",
+            confirmLabel = "Replace",
+            onConfirm = { library.toggleCommander(deckId, item.card.id, item.foil); replacing = null },
+            onDismiss = { replacing = null },
         )
     }
     if (renaming) {

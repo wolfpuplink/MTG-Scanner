@@ -127,6 +127,8 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     fun changeFolder(folderId: Long, cardId: String, foil: Boolean, delta: Int) =
         launch { repo.changeFolder(folderId, cardId, foil, delta) }
     fun addToFolder(folderId: Long, cards: List<CardWithQuantity>) = launch { repo.addToFolder(folderId, cards) }
+    fun moveCards(cards: List<CardWithQuantity>, from: Long?, to: Long?) = launch { repo.moveCards(cards, from, to) }
+    fun deleteCards(cards: List<CardWithQuantity>, from: Long?) = launch { repo.deleteCards(cards, from) }
     fun addToNewFolder(name: String, cardId: String, foil: Boolean) =
         launch { repo.changeFolder(repo.createFolder(name), cardId, foil, 1) }
     fun createFolder(name: String, onCreated: (Long) -> Unit) {

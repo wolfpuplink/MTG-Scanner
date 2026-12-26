@@ -14,12 +14,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.grid.items
 import com.mtgscanner.app.data.sortedBoxes
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import com.mtgscanner.app.AddTarget
 import com.mtgscanner.app.data.CardFilter
 import com.mtgscanner.app.data.db.artUrl
 import com.mtgscanner.app.data.matchesText
@@ -133,53 +131,38 @@ fun PileScreen(pile: Pile, library: LibraryViewModel, onBack: () -> Unit, onOpen
         Pile.UNSORTED -> library.unsorted
         Pile.DECKS -> library.inDecks
     }.collectAsStateWithLifecycle()
-    val folders by library.folders.collectAsStateWithLifecycle()
     val tags by library.cardTags.collectAsStateWithLifecycle()
     val tagStatus by library.tagStatus.collectAsStateWithLifecycle()
     val tools = rememberListTools()
     val text = tools.text
     var filter by remember { mutableStateOf(CardFilter()) }
     var editing by remember { mutableStateOf(false) }
-    // Null unless cards are being picked.
-    var picked by remember { mutableStateOf<Set<String>?>(null) }
-    var moving by remember { mutableStateOf(false) }
-    fun key(item: CardWithQuantity) = "${item.card.id} ${item.foil}"
+    val picking = rememberPicking()
     val all = cards
     val sorting by library.cardSorting.collectAsStateWithLifecycle()
     val found = remember(all, text, filter, tags) {
         all.orEmpty().filter { it.card.matchesText(text) && filter.matches(it, tags[it.card.id].orEmpty()) }
     }
     val shown = rememberSorted(found, sorting)
-    val chosen = all.orEmpty().filter { key(it) in picked.orEmpty() }
-    BackHandler(picked != null) { picked = null }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(picked?.let { if (it.isEmpty()) "Choose cards" else "${it.size} chosen" } ?: pile.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                navigationIcon = { BackButton { if (picked != null) picked = null else onBack() } },
+                title = { Text(picking.title ?: pile.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                navigationIcon = { BackButton { if (picking.on) picking.stop() else onBack() } },
                 actions = {
-                    val now = picked
-                    if (now != null) {
-                        val keys = shown.map(::key).toSet()
-                        val every = now.containsAll(keys)
-                        TextButton(onClick = { picked = if (every) now - keys else now + keys }) { Text(if (every) "Select none" else "Select all") }
-                    } else if (editing) TextButton(onClick = { editing = false }) { Text("Done") }
+                    if (picking.on) PickAllButton(picking, shown)
+                    else if (editing) TextButton(onClick = { editing = false }) { Text("Done") }
                     else if (!all.isNullOrEmpty()) {
                         ListActions(tools, filter.count)
                         // Taking one out of a deck here would leave the deck with a card that isn't owned.
-                        if (pile != Pile.DECKS) MoreMenu(*listOfNotNull(
-                            if (pile == Pile.UNSORTED) "Select cards" to { picked = emptySet() } else null,
-                            "Change amounts" to { editing = true },
-                        ).toTypedArray())
+                        if (pile != Pile.DECKS) MoreMenu("Select cards" to { picking.start() }, "Change amounts" to { editing = true })
                     }
                 },
             )
         },
         bottomBar = {
-            if (chosen.isNotEmpty()) Button(
-                onClick = { moving = true }, modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp),
-            ) { Text("Put ${cardCount(totalCount(chosen))} in a box…") }
+            if (picking.on) PickedBar(picking, all.orEmpty(), library, unsorted = pile == Pile.UNSORTED)
         },
     ) { padding ->
         Column(Modifier.padding(padding)) {
@@ -194,14 +177,13 @@ fun PileScreen(pile: Pile, library: LibraryViewModel, onBack: () -> Unit, onOpen
                     SearchField(tools)
                     ValuePanel(totalEur(shown), "${cardCount(totalCount(shown))} · ${shown.distinctBy { it.card.id }.size} different")
                     WideList(state = listState(sorting)) {
-                        items(shown, key = ::key) { item ->
-                            fun toggle() { picked = picked?.let { if (key(item) in it) it - key(item) else it + key(item) } }
+                        items(shown, key = { it.key() }) { item ->
                             CardRow(
-                                item.card, item.card.setLine() + if (picked != null && item.quantity > 1) " · ×${item.quantity}" else "",
-                                onClick = { if (picked != null) toggle() else onOpenCard(item.card.id) },
+                                item.card, item.card.setLine() + if (picking.on && item.quantity > 1) " · ×${item.quantity}" else "",
+                                onClick = { if (picking.on) picking.toggle(item) else onOpenCard(item.card.id) },
                                 price = item.card.eurValue(item.foil), foil = item.foil, tags = tags[item.card.id].orEmpty(),
-                                picked = picked?.contains(key(item)),
-                                onHold = if (pile != Pile.UNSORTED || picked != null || editing) null else ({ picked = setOf(key(item)) }),
+                                picked = picking.has(item),
+                                onHold = if (pile == Pile.DECKS || picking.on || editing) null else ({ picking.start(item) }),
                             ) { Amount(item.quantity, editing) { library.changeCollection(item.card.id, item.foil, it) } }
                         }
                     }
@@ -209,12 +191,6 @@ fun PileScreen(pile: Pile, library: LibraryViewModel, onBack: () -> Unit, onOpen
             }
         }
     }
-    if (moving) DestinationDialog(
-        title = "Put ${cardCount(totalCount(chosen))} in", collection = false, folders = folders.orEmpty(), decks = null,
-        onPick = { (it as? AddTarget.InFolder)?.let { f -> library.addToFolder(f.id, chosen) }; moving = false; picked = null },
-        onNewFolder = { name -> library.createFolder(name) { library.addToFolder(it, chosen) }; moving = false; picked = null },
-        onDismiss = { moving = false },
-    )
     if (tools.choosing) ModalBottomSheet(onDismissRequest = { tools.choosing = false }) {
         FilterContent(
             filter, totalCount(shown), tagStatus, onChange = { filter = it }, onDownloadTags = library::updateTags,
@@ -245,6 +221,7 @@ fun FolderScreen(
     val text = tools.text
     var filter by remember { mutableStateOf(CardFilter()) }
     var editing by remember { mutableStateOf(false) }
+    val picking = rememberPicking()
     val sorting by library.cardSorting.collectAsStateWithLifecycle()
     val found = remember(cards, text, filter, tags) {
         cards.orEmpty().filter { it.card.matchesText(text) && filter.matches(it, tags[it.card.id].orEmpty()) }
@@ -254,21 +231,26 @@ fun FolderScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(folder?.name ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                title = { Text(picking.title ?: folder?.name ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = { if (picking.on) picking.stop() else onBack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
                 actions = {
-                    if (editing) TextButton(onClick = { editing = false }) { Text("Done") }
+                    if (picking.on) PickAllButton(picking, shown)
+                    else if (editing) TextButton(onClick = { editing = false }) { Text("Done") }
                     else if (!cards.isNullOrEmpty()) ListActions(tools, filter.count)
-                    MoreMenu(*(if (cards.isNullOrEmpty() || editing) emptyArray() else arrayOf<Pair<String, () -> Unit>>("Change amounts" to { editing = true })), "Import cards" to onImport, "Rename box" to { renaming = true }, "Delete box" to { confirmDelete = true })
+                    if (!picking.on) MoreMenu(
+                        *(if (cards.isNullOrEmpty() || editing) emptyArray() else arrayOf<Pair<String, () -> Unit>>("Select cards" to { picking.start() }, "Change amounts" to { editing = true })),
+                        "Import cards" to onImport, "Rename box" to { renaming = true }, "Delete box" to { confirmDelete = true },
+                    )
                 },
             )
         },
+        bottomBar = { if (picking.on) PickedBar(picking, cards.orEmpty(), library, from = folderId) },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
+            if (!picking.on) ExtendedFloatingActionButton(
                 onClick = onAddCards,
                 icon = { Icon(Icons.Filled.Add, contentDescription = "Add cards") },
                 text = { Text("Add cards") },
@@ -290,11 +272,13 @@ fun FolderScreen(
                         items(shown, key = { "${it.card.id} ${it.foil}" }) { item ->
                             CardRow(
                                 item.card,
-                                item.card.setLine(),
-                                onClick = { onOpenCard(item.card.id) },
+                                item.card.setLine() + if (picking.on && item.quantity > 1) " · ×${item.quantity}" else "",
+                                onClick = { if (picking.on) picking.toggle(item) else onOpenCard(item.card.id) },
                                 price = item.card.eurValue(item.foil),
                                 foil = item.foil,
                                 tags = tags[item.card.id].orEmpty(),
+                                picked = picking.has(item),
+                                onHold = if (picking.on || editing) null else ({ picking.start(item) }),
                             ) {
                                 Amount(item.quantity, editing) { library.changeFolder(folderId, item.card.id, item.foil, it) }
                             }
@@ -341,9 +325,8 @@ fun AddToFolderScreen(folderId: Long, library: LibraryViewModel, onDone: () -> U
     val cards by library.unsorted.collectAsStateWithLifecycle()
     var filter by remember { mutableStateOf("") }
     var picked by remember { mutableStateOf(emptySet<String>()) }
-    fun key(item: CardWithQuantity) = "${item.card.id} ${item.foil}"
     fun toggle(item: CardWithQuantity) {
-        picked = if (key(item) in picked) picked - key(item) else picked + key(item)
+        picked = if (item.key() in picked) picked - item.key() else picked + item.key()
     }
 
     val list = cards
@@ -351,7 +334,7 @@ fun AddToFolderScreen(folderId: Long, library: LibraryViewModel, onDone: () -> U
         filter.isBlank() || it.card.name.contains(filter.trim(), ignoreCase = true) ||
             it.card.setCode.equals(filter.trim(), ignoreCase = true)
     }
-    val chosen = list.orEmpty().filter { key(it) in picked }
+    val chosen = list.orEmpty().filter { it.key() in picked }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -363,7 +346,7 @@ fun AddToFolderScreen(folderId: Long, library: LibraryViewModel, onDone: () -> U
                 },
                 actions = {
                     if (shown.isNotEmpty()) {
-                        val all = shown.map(::key).toSet()
+                        val all = shown.map { it.key() }.toSet()
                         val every = picked.containsAll(all)
                         TextButton(onClick = { picked = if (every) picked - all else picked + all }) {
                             Text(if (every) "Select none" else "Select all")
@@ -395,14 +378,14 @@ fun AddToFolderScreen(folderId: Long, library: LibraryViewModel, onDone: () -> U
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                     )
                     WideList {
-                        items(shown, key = ::key) { item ->
+                        items(shown, key = { it.key() }) { item ->
                             CardRow(
                                 item.card,
                                 item.card.setLine() + if (item.quantity > 1) " · ×${item.quantity}" else "",
                                 onClick = { toggle(item) },
                                 price = item.card.eurValue(item.foil),
                                 foil = item.foil,
-                                picked = key(item) in picked,
+                                picked = item.key() in picked,
                             )
                         }
                     }

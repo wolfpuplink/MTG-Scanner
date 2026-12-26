@@ -61,6 +61,47 @@ class FolderSessionTest {
     private suspend fun folder(id: Long) = repo.observeFolderCards(id).first().map { Triple(it.card.id, it.foil, it.quantity) }
     private suspend fun deck(id: Long) = repo.observeDeckCards(id).first().map { it.card.id to it.quantity }
 
+    @Test fun `many cards move or go at once, but not those in decks`() = runBlocking {
+        val a = repo.createFolder("Trades")
+        val b = repo.createFolder("Binder")
+        val deck = repo.createDeck("Deck")
+        repo.changeCollection("bear", false, 5)
+        repo.changeCollection("bear", true, 1)
+        repo.changeCollection("elf", false, 2)
+        repo.changeDeck(deck, "bear", false, 1)
+        repo.changeFolder(a, "bear", false, 2)
+        repo.changeFolder(b, "bear", false, 1)
+        val decked = repo.observeDeckCards(deck).first().sumOf { it.quantity - it.wanted }
+        val bears = owned("bear").getValue(false)
+
+        // Of everything, asking for more than is free. What's in the box already isn't counted twice.
+        repo.moveCards(repo.collection.first(), null, b)
+        assertEquals(emptyList<Any>(), folder(a))
+        assertEquals(setOf(Triple("bear", false, bears - decked), Triple("bear", true, 1), Triple("elf", false, 2)), folder(b).toSet())
+        assertEquals(emptyList<Any>(), repo.unsorted.first())
+        assertEquals("nothing is made or lost", mapOf(false to bears, true to 1), owned("bear"))
+
+        // Some from one box to another, and some back among the unsorted.
+        repo.moveCards(repo.observeFolderCards(b).first().filter { it.card.id == "bear" }, b, a)
+        repo.moveCards(repo.observeFolderCards(b).first(), b, null)
+        assertEquals(emptyList<Any>(), folder(b))
+        assertEquals(setOf(Triple("bear", false, bears - decked), Triple("bear", true, 1)), folder(a).toSet())
+        assertEquals(listOf("elf" to 2), repo.unsorted.first().map { it.card.id to it.quantity })
+
+        // Unsorted ones go without touching a box, and those of a box without touching the unsorted.
+        repo.changeCollection("bear", false, 1)
+        repo.deleteCards(repo.unsorted.first().filter { it.card.id == "bear" }, null)
+        assertEquals(setOf(Triple("bear", false, bears - decked), Triple("bear", true, 1)), folder(a).toSet())
+        repo.deleteCards(repo.observeFolderCards(a).first(), a)
+        assertEquals(emptyList<Any>(), folder(a))
+        assertEquals(mapOf(false to decked), owned("bear"))
+        assertEquals(mapOf(false to 2), owned("elf"))
+
+        repo.deleteCards(repo.collection.first(), null)
+        assertEquals("the deck keeps its own", listOf("bear" to decked), repo.collection.first().map { it.card.id to it.quantity })
+        assertEquals(listOf("bear" to 1), deck(deck))
+    }
+
     @Test fun `folders hold copies from the collection`() = runBlocking {
         val a = repo.createFolder("Trades")
         val b = repo.createFolder("Binder")
