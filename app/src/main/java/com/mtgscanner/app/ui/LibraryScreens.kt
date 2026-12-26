@@ -188,20 +188,26 @@ fun CollectionScreen(
         collection.orEmpty().filter { it.card.matchesText(filter) && chosen.matches(it, tags[it.card.id].orEmpty()) }
     }
     val shown = rememberSorted(found, sorting)
+    val picking = rememberPicking()
+    // The boxes and sets have nothing to pick.
+    LaunchedEffect(narrowed, tab) { if (!narrowed || tab != 0) picking.stop() }
 
     Scaffold(
         contentWindowInsets = WindowInsets(0),
+        bottomBar = { if (picking.on) PickedBar(picking, collection.orEmpty(), library) },
         topBar = {
             TopAppBar(
-                title = { Text("Collection") },
-                navigationIcon = { MenuButton() },
+                title = { Text(picking.title ?: "Collection") },
+                navigationIcon = { if (picking.on) BackButton { picking.stop() } else MenuButton() },
                 actions = {
                     val cards = collection
-                    if (editing && narrowed && tab == 0) TextButton(onClick = { editing = false }) { Text("Done") }
+                    if (picking.on) PickAllButton(picking, shown)
+                    else if (editing && narrowed && tab == 0) TextButton(onClick = { editing = false }) { Text("Done") }
                     else if (tab == 0 && !cards.isNullOrEmpty()) ListActions(tools, chosen.count)
-                    if (tab == 0) MoreMenu(
+                    if (tab == 0 && !picking.on) MoreMenu(
                         *listOfNotNull(
                             "New box" to { creating = true },
+                            if (narrowed && !editing) "Select cards" to { picking.start() } else null,
                             if (narrowed && !editing) "Change amounts" to { editing = true } else null,
                             "Import cards" to onImport,
                             if (cards.isNullOrEmpty()) null else "Export as CSV" to { shareText(context, "MTG collection", collectionCsv(cards)) },
@@ -240,11 +246,13 @@ fun CollectionScreen(
                         items(shown, key = { "${it.card.id} ${it.foil}" }) { item ->
                             CardRow(
                                 item.card,
-                                item.card.setLine(),
-                                onClick = { onOpenCard(item.card.id) },
+                                item.card.setLine() + if (picking.on && item.quantity > 1) " · ×${item.quantity}" else "",
+                                onClick = { if (picking.on) picking.toggle(item) else onOpenCard(item.card.id) },
                                 price = item.card.eurValue(item.foil),
                                 foil = item.foil,
                                 tags = tags[item.card.id].orEmpty(),
+                                picked = picking.has(item),
+                                onHold = if (picking.on || editing) null else ({ picking.start(item) }),
                             ) {
                                 Amount(item.quantity, editing) { library.changeCollection(item.card.id, item.foil, it) }
                             }
