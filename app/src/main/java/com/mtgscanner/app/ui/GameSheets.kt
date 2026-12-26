@@ -1,11 +1,13 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.ColumnScope
 import com.mtgscanner.app.Friend
 import com.mtgscanner.app.Hosting
 import androidx.compose.ui.draw.clip
@@ -18,8 +20,6 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Group
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import com.mtgscanner.app.Guest
 import com.mtgscanner.app.OpenTable
@@ -272,26 +272,45 @@ internal fun GameSetup(
             Column(Modifier.padding(top = 4.dp)) {
                 Text("Who's playing", style = MaterialTheme.typography.titleLarge)
                 Text(
-                    "Results go on the record of the saved players and decks you choose.",
+                    "Tap a player to choose who they are and what they play.",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             val colours = seatColours(seats.take(count))
+            // Whose name and deck are being changed.
+            var opened by rememberSaveable { mutableStateOf<Int?>(null) }
             repeat(count) { i ->
                 val seat = seats[i]
-                Card(Modifier.fillMaxWidth()) { Row(Modifier.padding(start = 8.dp, top = 8.dp, end = 16.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val open = opened == i
+                Card(Modifier.fillMaxWidth()) { Row(
+                    (if (open) Modifier else Modifier.clickable(onClickLabel = "Change", role = Role.Button) { opened = i }).padding(start = 8.dp, top = 6.dp, end = 4.dp, bottom = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = if (open) Alignment.Top else Alignment.CenterVertically,
+                ) {
                     // Friends who chose one themselves keep it. Nobody misses the colour of an empty seat.
                     val chose = guests?.find { it.uid == seat.friendId }?.colour != null
                     SeatColour(
                         seat.name, colours[i], enabled = seat.friendId == null || !chose,
                         taken = seats.take(count).withIndex().filter { (n, s) -> n != i && s.colour == colours[n] && !s.isFree() }.associate { (n, s) -> colours[n] to s.name },
                         // Level with the name, which has its label above it.
-                        modifier = Modifier.padding(top = 14.dp),
+                        modifier = Modifier.padding(top = if (open) 14.dp else 0.dp),
                     ) { c ->
                         seats = seats.mapIndexed { n, s -> if (n == i) s.copy(colour = c) else if (s.colour == c) s.copy(colour = null) else s }
                         players.find { it.id == seat.playerId }?.let { saveColour(it, c) }
                     }
-                    Column(Modifier.weight(1f)) {
+                    if (!open) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                seat.name.ifBlank { "Player ${i + 1}" }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                listOfNotNull(
+                                    if (seat.friendId != null) "Friend" else null, seat.deckName ?: "No deck", if (seat.partners) "two commanders" else null,
+                                ).joinToString(" · "),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { Icon(Icons.Filled.ExpandMore, contentDescription = null) }
+                    } else Column(Modifier.weight(1f)) {
                         OutlinedTextField(
                             seat.name, { name -> edit(i) { it.copy(name = name.take(MAX_NAME)) } }, singleLine = true,
                             readOnly = seat.playerId != null || seat.friendId != null,
@@ -330,6 +349,9 @@ internal fun GameSetup(
                             )
                         }
                     }
+                    if (open) IconButton(onClick = { opened = null }, modifier = Modifier.padding(top = 12.dp)) {
+                        Icon(Icons.Filled.ExpandLess, contentDescription = "Close ${seat.name}")
+                    }
                 } }
             }
             Spacer(Modifier.height(8.dp))
@@ -350,12 +372,6 @@ internal fun TableCard(table: OpenTable, enabled: Boolean, onDecline: () -> Unit
             if (table.invited) TextButton(onClick = onDecline, enabled = enabled) { Text("Decline") }
         }
     }
-}
-
-/** A box around things that belong together. */
-@Composable
-private fun Section(content: @Composable ColumnScope.() -> Unit) = Card(Modifier.fillMaxWidth()) {
-    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp), content = content)
 }
 
 /** One number out of a few, across the whole width. */

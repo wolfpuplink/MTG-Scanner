@@ -1,7 +1,8 @@
 package com.mtgscanner.app.ui
 
+import com.mtgscanner.app.data.BoxOrder
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.material.icons.filled.PlayArrow
 import com.mtgscanner.app.data.wantedText
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.material3.FilterChip
@@ -26,7 +27,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -173,12 +173,15 @@ fun CollectionScreen(
     val collection by library.collection.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var creating by remember { mutableStateOf(false) }
-    var filter by remember { mutableStateOf("") }
-    var choosing by remember { mutableStateOf(false) }
+    val tools = rememberListTools()
+    val filter = tools.text
+    var editing by remember { mutableStateOf(false) }
     val chosen by library.filter.collectAsStateWithLifecycle()
     val tags by library.cardTags.collectAsStateWithLifecycle()
     val tagStatus by library.tagStatus.collectAsStateWithLifecycle()
     val sorting by library.cardSorting.collectAsStateWithLifecycle()
+    val boxSorting by library.boxSorting.collectAsStateWithLifecycle()
+    val narrowed = filter.isNotBlank() || chosen.count > 0
     val found = remember(collection, filter, chosen, tags) {
         collection.orEmpty().filter { it.card.matchesText(filter) && chosen.matches(it, tags[it.card.id].orEmpty()) }
     }
@@ -192,8 +195,12 @@ fun CollectionScreen(
                 navigationIcon = { MenuButton() },
                 actions = {
                     val cards = collection
+                    if (editing && narrowed && tab == 0) TextButton(onClick = { editing = false }) { Text("Done") }
+                    else if (tab == 0 && !cards.isNullOrEmpty()) ListActions(tools, chosen.count)
                     if (tab == 0) MoreMenu(
                         *listOfNotNull(
+                            "New box" to { creating = true },
+                            if (narrowed && !editing) "Change amounts" to { editing = true } else null,
                             "Import cards" to onImport,
                             if (cards.isNullOrEmpty()) null else "Export as CSV" to { shareText(context, "MTG collection", collectionCsv(cards)) },
                         ).toTypedArray(),
@@ -201,26 +208,15 @@ fun CollectionScreen(
                 },
             )
         },
-        floatingActionButton = {
-            if (tab == 0 && filter.isBlank() && chosen.count == 0) ExtendedFloatingActionButton(
-                onClick = { creating = true },
-                icon = { Icon(Icons.Filled.Add, contentDescription = "New box") },
-                text = { Text("New box") },
-            )
-        },
     ) { padding ->
         Column(Modifier.padding(padding)) {
             Tabs(listOf("Cards", "Sets"), tab, onPick = { tab = it })
             val all = collection
-            if (tab == 0 && !all.isNullOrEmpty()) SearchRow(
-                filter, { filter = it }, chosen.count, onFilter = { choosing = true },
-                // The boxes have their own, above them.
-                sort = if (filter.isBlank() && chosen.count == 0) null else ({ CardSortButton(sorting, library::sortCards) }),
-            )
+            if (tab == 0 && !all.isNullOrEmpty()) SearchField(tools)
             when {
                 tab == 1 -> SetList(library, onOpenSet)
                 all == null -> Loading()
-                filter.isBlank() && chosen.count == 0 -> BoxList(library, all, onOpenFolder, onOpenPile)
+                !narrowed -> BoxList(library, all, onOpenFolder, onOpenPile, onNew = { creating = true })
                 else -> {
                     val what = "${totalCount(shown)} cards · ${shown.distinctBy { it.card.id }.size} different"
                     ValuePanel(totalEur(shown), what)
@@ -234,7 +230,7 @@ fun CollectionScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f),
                         )
-                        TextButton(onClick = { library.setFilter(CardFilter()); filter = "" }) {
+                        TextButton(onClick = { library.setFilter(CardFilter()); tools.stop() }) {
                             Text("Show all")
                         }
                     }
@@ -248,10 +244,7 @@ fun CollectionScreen(
                                 foil = item.foil,
                                 tags = tags[item.card.id].orEmpty(),
                             ) {
-                                QuantityStepper(
-                                    item.quantity,
-                                    onChange = { library.changeCollection(item.card.id, item.foil, it) },
-                                )
+                                Amount(item.quantity, editing) { library.changeCollection(item.card.id, item.foil, it) }
                             }
                         }
                     }
@@ -270,11 +263,17 @@ fun CollectionScreen(
             fieldLabel = "Box name",
         )
     }
-    if (choosing) ModalBottomSheet(onDismissRequest = { choosing = false }) {
+    if (tools.choosing) ModalBottomSheet(onDismissRequest = { tools.choosing = false }) {
         FilterContent(
             chosen, totalCount(shown), tagStatus,
             onChange = library::setFilter,
             onDownloadTags = library::updateTags,
+            // What's on the page is what's sorted.
+            sort = {
+                if (narrowed) CardSortChips(sorting, library::sortCards)
+                else SortChips(BoxOrder.entries, boxSorting, BoxOrder::label, BoxOrder::descending, library::sortBoxes)
+            },
+            onDone = { tools.choosing = false },
         )
     }
 }
@@ -374,6 +373,8 @@ fun DeckDetailScreen(
     val cardTags by library.cardTags.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var collapsed by rememberSaveable { mutableStateOf(listOf<String>()) }
+    var editing by rememberSaveable { mutableStateOf(false) }
+    val columns by library.deckColumns.collectAsStateWithLifecycle()
     fun toggle(title: String) { collapsed = if (title in collapsed) collapsed - title else collapsed + title }
 
     Scaffold(
@@ -387,7 +388,10 @@ fun DeckDetailScreen(
                 },
                 actions = {
                     val list = cards
-                    IconButton(onClick = onPlay) { Icon(Icons.Filled.PlayArrow, contentDescription = "Play this deck") }
+                    if (tab == 0 && !columns && !list.isNullOrEmpty()) {
+                        if (editing) TextButton(onClick = { editing = false }) { Text("Done") }
+                        else IconButton(onClick = { editing = true }) { Icon(Icons.Filled.Edit, contentDescription = "Edit cards") }
+                    }
                     MoreMenu(
                         *listOfNotNull(
                             if (list.isNullOrEmpty()) null else "Export decklist" to { shareText(context, deck?.name ?: "Decklist", deckListText(list)) },
@@ -402,7 +406,6 @@ fun DeckDetailScreen(
         Column(Modifier.padding(padding)) {
             val format = DeckFormat.of(deck?.format)
             val list = cards
-            val columns by library.deckColumns.collectAsStateWithLifecycle()
             val grouping by library.deckGrouping.collectAsStateWithLifecycle()
             Tabs(listOf("Cards", "Overview"), tab, onPick = { tab = it })
             val header = @Composable {
@@ -429,6 +432,7 @@ fun DeckDetailScreen(
                     onIdeas = onIdeas,
                     onTags = { tagging = true },
                     onRecord = { showRecord = true },
+                    onPlay = onPlay,
                     reviews = reviews,
                 )
                 list.isEmpty() -> {
@@ -463,7 +467,12 @@ fun DeckDetailScreen(
                                 foil = item.foil,
                                 tags = cardTags[item.card.id].orEmpty(),
                             ) {
-                                if (item.commander || (format != null && item.card.canBeCommander(format))) {
+                                if (item.commander && !editing) Icon(
+                                    Icons.Filled.Star, contentDescription = "Your commander", tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(horizontal = 4.dp),
+                                )
+                                // Until there's a commander, the stars are there to choose one.
+                                else if (item.commander || ((editing || list.none { it.commander }) && format != null && item.card.canBeCommander(format))) {
                                     IconButton(onClick = { library.toggleCommander(deckId, item.card.id, item.foil) }) {
                                         Icon(
                                             if (item.commander) Icons.Filled.Star else Icons.Outlined.StarBorder,
@@ -473,10 +482,7 @@ fun DeckDetailScreen(
                                         )
                                     }
                                 }
-                                QuantityStepper(
-                                    item.quantity,
-                                    onChange = { library.changeDeck(deckId, item.card.id, item.foil, it) },
-                                )
+                                Amount(item.quantity, editing) { library.changeDeck(deckId, item.card.id, item.foil, it) }
                             }
                         }
                     }
@@ -561,6 +567,8 @@ internal fun ArtTile(
     variant: Int = title.hashCode(),
     /** Leaves room for a badge and a note, so that tiles side by side match whether they have them or not. */
     tall: Boolean = false,
+    /** For tiles side by side on a phone. */
+    small: Boolean = false,
 ) {
     val fantasy = LocalFantasy.current != null
     val height = if (fantasy && tall) 160.dp else 132.dp
@@ -570,7 +578,7 @@ internal fun ArtTile(
             .heightIn(min = height)
             .clip(MaterialTheme.shapes.large)
             .background(InkBrush)
-            .then(if (artUrl == null) Modifier.tileArt(variant) else Modifier)
+            .then(if (artUrl == null) Modifier.tileArt(variant, small) else Modifier)
             .clickable(onClick = onClick),
     ) {
         artUrl?.let {
@@ -607,7 +615,7 @@ internal fun ArtTile(
             Column(Modifier.padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 4.dp)) {
                 Text(
                     title,
-                    style = MaterialTheme.typography.headlineSmall,
+                    style = if (small) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
                     color = OnInk,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

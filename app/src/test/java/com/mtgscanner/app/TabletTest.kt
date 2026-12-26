@@ -83,6 +83,7 @@ class TabletTest {
         assertTrue(box("Friends").left.value < 100 && box("Scan").left.value < 100)
         compose.onNodeWithText("Life").performClick()
         compose.waitUntilAtLeastOneExists(hasText("Start game"), 10_000)
+        compose.onNodeWithText("Player 1").performClick()
         compose.onNodeWithText("Player 1").performTextReplacement("Ann")
         assertTrue("${box("Start game")}", box("Ann").let { it.left.value > 300 && it.right.value < 1200 })
         compose.onNodeWithText("Start game").performClick()
@@ -146,7 +147,8 @@ class TurningTest {
             fun top(text: String) = compose.onNodeWithText(text, useUnmergedTree = true).getUnclippedBoundsInRoot().top.value
             compose.onNodeWithText("Life").performClick()
             compose.waitUntilAtLeastOneExists(hasText("Start game"), 10_000)
-            compose.onNodeWithText("Player 1").performTextReplacement("Ann")
+            compose.onNodeWithText("Player 1").performClick()
+        compose.onNodeWithText("Player 1").performTextReplacement("Ann")
             assertTrue("the tabs are at the side", top("Scan") < top("Start game"))
             RuntimeEnvironment.setQualifiers("sw924dp-w924dp-h1480dp-port-mdpi")
             compose.waitForIdle()

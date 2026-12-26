@@ -322,7 +322,7 @@ fun ScannerScreen(
                         .size(76.dp)
                         .border(4.dp, Color.White, CircleShape)
                         .padding(8.dp)
-                        .background(if (busy) SolidColor(Color.Gray) else FoilBrush, CircleShape)
+                        .background(if (busy) SolidColor(Color.Gray) else AccentBrush, CircleShape)
                         .clickable(enabled = !busy) { capture() },
                 )
 

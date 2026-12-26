@@ -1,5 +1,6 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.material3.Button
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -47,12 +48,20 @@ internal fun FilterContent(
     tagStatus: TagStatus,
     onChange: (CardFilter) -> Unit,
     onDownloadTags: () -> Unit,
+    /** Chooses the order. */
+    sort: (@Composable () -> Unit)? = null,
+    onDone: (() -> Unit)? = null,
 ) {
     Column(
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)
             .navigationBarsPadding().padding(bottom = 20.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        if (onDone != null) Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(if (sort == null) "" else "Sort by", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+            Button(onClick = onDone) { Text("Done") }
+        }
+        sort?.invoke()
+        Row(Modifier.padding(top = if (sort == null) 0.dp else 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Filter", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
             Text("${cardCount(matching)} fit", color = MaterialTheme.colorScheme.onSurfaceVariant)
             TextButton(onClick = { onChange(CardFilter()) }, enabled = filter.count > 0) { Text("Clear") }

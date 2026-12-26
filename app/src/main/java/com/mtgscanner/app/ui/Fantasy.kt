@@ -58,6 +58,12 @@ internal val PanelInk: Color @Composable get() = if (LocalFantasy.current == nul
 /** On top of [PanelInk]. */
 internal val PanelBack: Color @Composable get() = if (LocalFantasy.current == null) OnInk else Night
 
+/** For what should catch the eye without being a foil card: foil in the classic look, else the look's own metal. */
+internal val AccentBrush: Brush @Composable get() = LocalFantasy.current?.button ?: FoilBrush
+
+/** On top of [AccentBrush]. */
+internal val OnAccent: Color @Composable get() = LocalFantasy.current?.scheme?.onPrimaryContainer ?: Ink
+
 /** The colours players can have. The same places in both lists have the same names. */
 internal val SeatPalette: List<Color> @Composable get() = if (LocalFantasy.current == null) SeatColors else DeepSeatColors
 
@@ -110,7 +116,7 @@ private val iron by lazy {
         panel = gradient(0xFF17151B, 0xFF0D0C10), frame = Color(0xFFC9A253),
         button = Brush.verticalGradient(listOf(Color(0xFFF5D98F), Color(0xFFB98630))), buttonShape = CutCornerShape(14.dp),
         numbers = Cinzel, numbersLow = 0f, glow = Shadow(Color(0xCC000000), Offset(0f, 4f), 10f),
-        tabs = FantasyIcons.run { listOf(AllSeeingEye, LockedChest, Cards, CrownedHeart, RoundTable) },
+        tabs = FantasyIcons.run { listOf(LockedChest, Cards, AllSeeingEye, CrownedHeart, RoundTable) },
     )
 }
 
@@ -131,7 +137,7 @@ private val moon by lazy {
         panel = gradient(0xFF143A45, 0xFF0A222B), frame = Color(0x88A9D8D2),
         button = Brush.verticalGradient(listOf(Color(0xFFD6FAF3), Color(0xFF86DCC9))), buttonShape = RoundedCornerShape(50),
         numbers = Gotisch, numbersLow = 0.08f, glow = Shadow(Color(0x99FFFFFF), Offset.Zero, 28f),
-        tabs = FantasyIcons.run { listOf(CrystalBall, Chest, Scroll, HeartDrop, HowlingWolf) },
+        tabs = FantasyIcons.run { listOf(Chest, Scroll, CrystalBall, HeartDrop, HowlingWolf) },
     )
 }
 
@@ -152,7 +158,7 @@ private val stars by lazy {
         panel = gradient(0xFF161C4A, 0xFF0A0E28), frame = Color(0xAAE8C477),
         button = Brush.verticalGradient(listOf(Color(0xFFFFE9B5), Color(0xFFD5A94F))), buttonShape = RoundedCornerShape(50),
         numbers = Cinzel, numbersLow = 0f, glow = Shadow(Color(0x88FFE7AB), Offset.Zero, 28f),
-        tabs = FantasyIcons.run { listOf(Spyglass, Astrolabe, StarSwirl, Sun, Planet) },
+        tabs = FantasyIcons.run { listOf(Astrolabe, StarSwirl, Spyglass, Sun, Planet) },
     )
 }
 

@@ -1,5 +1,8 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material3.OutlinedButton
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -23,7 +26,6 @@ import androidx.compose.material.icons.filled.Style
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -41,7 +43,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mtgscanner.app.AddTarget
@@ -115,26 +116,43 @@ fun SessionScreen(sessionId: Long, library: LibraryViewModel, onBack: () -> Unit
     val folders by library.folders.collectAsStateWithLifecycle()
     val session = sessions?.find { it.session.id == sessionId }
 
-    var picked by remember { mutableStateOf(emptySet<Long>()) }
+    // Null unless cards are being picked.
+    var selection by remember { mutableStateOf<Set<Long>?>(null) }
+    val picked = selection.orEmpty()
+    BackHandler(selection != null) { selection = null }
     var moving by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(session?.title() ?: "Session", maxLines = 1) },
+                title = { Text(selection?.let { if (it.isEmpty()) "Choose cards" else "${it.size} chosen" } ?: session?.title() ?: "Session", maxLines = 1) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = { if (selection != null) selection = null else onBack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
                 actions = {
-                    if (session?.isOpen() == true && picked.isEmpty()) {
-                        TextButton(onClick = { library.finishSession(sessionId) }) { Text("End session") }
+                    val ids = cards.orEmpty().map { it.sessionCardId }.toSet()
+                    if (selection != null) TextButton(onClick = { selection = if (picked == ids) emptySet() else ids }) {
+                        Text(if (picked == ids) "Select none" else "Select all")
+                    } else {
+                        if (session?.isOpen() == true) TextButton(onClick = { library.finishSession(sessionId) }) { Text("End session") }
+                        if (session != null) MoreMenu("Select cards" to { selection = emptySet() }, "Delete session" to { confirmDelete = true })
                     }
-                    if (session != null) MoreMenu((if (picked.isEmpty()) "Delete session" else "Remove selected cards") to { confirmDelete = true })
                 },
             )
+        },
+        bottomBar = {
+            val all = cards.orEmpty().size
+            if (all > 0 && (selection == null || picked.isNotEmpty())) Row(
+                Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), Arrangement.spacedBy(12.dp),
+            ) {
+                if (picked.isNotEmpty()) OutlinedButton(onClick = { confirmDelete = true }) { Text("Remove") }
+                Button(onClick = { moving = true }, modifier = Modifier.weight(1f)) {
+                    Text(if (picked.isEmpty()) "Move all $all to…" else "Move ${picked.size} selected to…")
+                }
+            }
         },
     ) { padding ->
         Column(Modifier.padding(padding)) {
@@ -149,18 +167,17 @@ fun SessionScreen(sessionId: Long, library: LibraryViewModel, onBack: () -> Unit
                         value, cardCount(list.size),
                         note = if (unfiled == 0) "All put away" else "$unfiled not put away yet",
                     )
-                    Button(
-                        onClick = { moving = true },
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                    ) {
-                        Text(if (picked.isEmpty()) "Move all ${list.size} to…" else "Move ${picked.size} selected to…")
-                    }
                     WideList(Modifier.weight(1f)) {
                         items(list, key = { it.sessionCardId }) { item ->
                             CardRow(
                                 item.card,
                                 "${item.card.setLine()} · ${item.whereabouts()}",
-                                onClick = { onOpenCard(item.card.id) },
+                                onClick = {
+                                    if (selection == null) onOpenCard(item.card.id)
+                                    else selection = if (item.sessionCardId in picked) picked - item.sessionCardId else picked + item.sessionCardId
+                                },
+                                picked = if (selection == null) null else item.sessionCardId in picked,
+                                onHold = if (selection != null) null else ({ selection = setOf(item.sessionCardId) }),
                                 price = item.card.eurValue(item.foil),
                                 // The Foil chip already says so.
                             ) {
@@ -169,13 +186,6 @@ fun SessionScreen(sessionId: Long, library: LibraryViewModel, onBack: () -> Unit
                                     onClick = { library.setSessionFoil(item, !item.foil) },
                                     enabled = !item.card.foilOnly,
                                     label = { Text("Foil") },
-                                )
-                                Checkbox(
-                                    checked = item.sessionCardId in picked,
-                                    onCheckedChange = {
-                                        picked = if (it) picked + item.sessionCardId else picked - item.sessionCardId
-                                    },
-                                    modifier = Modifier.semantics { contentDescription = "Select ${item.card.name}" },
                                 )
                             }
                         }
@@ -191,7 +201,7 @@ fun SessionScreen(sessionId: Long, library: LibraryViewModel, onBack: () -> Unit
         val scope = rememberCoroutineScope()
         fun move(to: AddTarget) {
             library.moveSession(sessionId, chosen.map { it.sessionCardId }, to.filing(), whole = chosen.size == list.size)
-            picked = emptySet()
+            selection = null
             moving = false
         }
         DestinationDialog(
@@ -210,7 +220,7 @@ fun SessionScreen(sessionId: Long, library: LibraryViewModel, onBack: () -> Unit
             title = "Remove ${cardCount(picked.size)}?",
             body = "They're also taken out of the deck, box or collection this session put them in.",
             confirmLabel = "Remove",
-            onConfirm = { library.removeFromSession(picked); picked = emptySet(); confirmDelete = false },
+            onConfirm = { library.removeFromSession(picked); selection = null; confirmDelete = false },
             onDismiss = { confirmDelete = false },
         )
     } else if (confirmDelete) {

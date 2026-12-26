@@ -1,5 +1,22 @@
 package com.mtgscanner.app.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Card as MaterialCard
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.key
 import androidx.compose.material.icons.automirrored.filled.Sort
@@ -16,7 +33,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.foundation.layout.heightIn
@@ -27,7 +43,6 @@ import androidx.compose.runtime.remember
 import com.mtgscanner.app.data.CardTag
 import android.content.Context
 import android.content.Intent
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -79,7 +94,8 @@ fun shareText(context: Context, subject: String, text: String) {
     context.startActivity(Intent.createChooser(send, subject))
 }
 
-/** One card in a list: thumbnail, name, set line, price, optional trailing controls. */
+/** One card in a list: thumbnail, name, set line, price, optional trailing controls. While cards are being picked, [picked] says whether this one is. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun CardRow(
     card: Card,
@@ -88,13 +104,16 @@ fun CardRow(
     price: Double? = null,
     foil: Boolean = false,
     tags: List<CardTag> = emptyList(),
+    picked: Boolean? = null,
+    onHold: (() -> Unit)? = null,
     trailing: @Composable () -> Unit = {},
 ) {
     Row(
         Modifier
             .fillMaxWidth()
             .then(if (LocalFantasy.current == null) Modifier else Modifier.padding(horizontal = 10.dp, vertical = 3.dp).clip(MaterialTheme.shapes.medium).slab())
-            .clickable(onClick = onClick)
+            .then(if (picked == true) Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)) else Modifier)
+            .combinedClickable(onClick = onClick, onLongClick = onHold, onLongClickLabel = if (onHold == null) null else "Select")
             .padding(start = if (LocalFantasy.current == null) 16.dp else 8.dp, end = if (LocalFantasy.current == null) 12.dp else 4.dp, top = 7.dp, bottom = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -132,7 +151,26 @@ fun CardRow(
                 )
             }
         }
-        trailing()
+        if (picked == null) trailing()
+        else Checkbox(picked, onCheckedChange = { onClick() }, modifier = Modifier.semantics { contentDescription = "Select ${card.name}" })
+    }
+}
+
+/** How many there are. Only becomes buttons while they're being changed. */
+@Composable
+internal fun Amount(quantity: Int, editing: Boolean, onChange: (delta: Int) -> Unit) =
+    if (editing) QuantityStepper(quantity, onChange)
+    else Text(
+        "×$quantity", Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.titleMedium, maxLines = 1, softWrap = false,
+        color = if (quantity == 1) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+    )
+
+/** A box around things that belong together. */
+@Composable
+internal fun Section(title: String? = null, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) = MaterialCard(modifier.fillMaxWidth()) {
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (title != null) Text(title, Modifier.padding(bottom = 4.dp), style = MaterialTheme.typography.titleMedium)
+        content()
     }
 }
 
@@ -157,9 +195,10 @@ fun FoilTag(text: String = "Foil", modifier: Modifier = Modifier, large: Boolean
     Text(
         text,
         style = if (large) MaterialTheme.typography.labelLarge else MaterialTheme.typography.labelSmall,
-        color = Ink,
+        color = if (large) OnAccent else Ink,
         modifier = modifier
-            .background(FoilBrush, RoundedCornerShape(if (large) 8.dp else 5.dp))
+            // Small ones stand for foil cards, which look the same everywhere.
+            .background(if (large) AccentBrush else FoilBrush, RoundedCornerShape(if (large) 8.dp else 5.dp))
             .padding(horizontal = if (large) 10.dp else 6.dp, vertical = if (large) 4.dp else 1.dp),
     )
 }
@@ -214,10 +253,11 @@ fun TagPill(text: String) {
 
 @Composable
 fun FoilProgress(progress: Float, track: Color = MaterialTheme.colorScheme.surfaceVariant) {
+    val colours = LocalFantasy.current?.scheme?.run { listOf(secondary, primary) } ?: FoilColors
     Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(track)) {
         // The colours span the whole track, so more of them appear as it fills.
         Box(Modifier.fillMaxSize().drawBehind {
-            drawRect(Brush.horizontalGradient(FoilColors), size = size.copy(width = size.width * progress.coerceIn(0f, 1f)))
+            drawRect(Brush.horizontalGradient(colours), size = size.copy(width = size.width * progress.coerceIn(0f, 1f)))
         })
     }
 }
@@ -252,7 +292,7 @@ fun EmptyState(title: String, body: String) {
                 Box(card.graphicsLayer { rotationZ = -12f; translationX = -14.dp.toPx() }
                     .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(6.dp)))
                 Box(card.graphicsLayer { rotationZ = 8f; translationX = 12.dp.toPx() }
-                    .background(FoilBrush, RoundedCornerShape(6.dp)))
+                    .background(AccentBrush, RoundedCornerShape(6.dp)))
             }
             Text(title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
             Text(
@@ -288,64 +328,78 @@ internal fun MoreMenu(vararg options: Pair<String, () -> Unit>) {
     }
 }
 
-/** Searching and filtering cards, the same wherever there's a list of them. */
+/** Searching a list, and the page with how it's sorted and filtered. The same wherever there's a list of cards. */
+internal class ListTools(text: String = "", searching: Boolean = false) {
+    var text by mutableStateOf(text)
+    var searching by mutableStateOf(searching)
+    /** Whether the search has only just been opened, and should be typed in. */
+    var fresh = false
+    var choosing by mutableStateOf(false)
+
+    fun search() { searching = true; fresh = true }
+    fun stop() { searching = false; text = "" }
+}
+
 @Composable
-internal fun SearchRow(text: String, onText: (String) -> Unit, filters: Int, onFilter: () -> Unit, sort: (@Composable () -> Unit)? = null) = Row(
-    Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically,
-) {
-    OutlinedTextField(
-        text, onText, singleLine = true, placeholder = { Text("Name or type, such as Elf") }, modifier = Modifier.weight(1f),
-        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-        trailingIcon = if (text.isEmpty()) null else ({
-            IconButton(onClick = { onText("") }) { Icon(Icons.Filled.Close, contentDescription = "Clear search") }
-        }),
-    )
-    IconButton(onClick = onFilter) {
-        BadgedBox(badge = { if (filters > 0) Badge { Text("$filters") } }) { Icon(Icons.Filled.FilterList, contentDescription = "Filter") }
+internal fun rememberListTools() = rememberSaveable(
+    saver = listSaver({ listOf(it.text, it.searching) }, { ListTools(it[0] as String, it[1] as Boolean) }),
+) { ListTools() }
+
+/** For the top corner. [filters] is how many are on. */
+@Composable
+internal fun ListActions(tools: ListTools, filters: Int) {
+    if (!tools.searching) IconButton(onClick = tools::search) { Icon(Icons.Filled.Search, contentDescription = "Search") }
+    IconButton(onClick = { tools.choosing = true }) {
+        BadgedBox(badge = { if (filters > 0) Badge { Text("$filters") } }) { Icon(Icons.Filled.Tune, contentDescription = "Sort and filter") }
     }
-    sort?.invoke()
+}
+
+@Composable
+internal fun SearchField(tools: ListTools) {
+    if (!tools.searching) return
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { if (tools.fresh) { tools.fresh = false; focus.requestFocus() } }
+    BackHandler { tools.stop() }
+    OutlinedTextField(
+        tools.text, { tools.text = it }, singleLine = true, placeholder = { Text("Name or type, such as Elf") },
+        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 6.dp).focusRequester(focus),
+        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+        trailingIcon = { IconButton(onClick = tools::stop) { Icon(Icons.Filled.Close, contentDescription = "Close search") } },
+    )
 }
 
 /** Above a list of boxes. */
 @Composable
-internal fun BoxesHeading(sort: (@Composable () -> Unit)? = null, onSeeAll: (() -> Unit)?) = Row(
+internal fun BoxesHeading(onSeeAll: (() -> Unit)?) = Row(
     Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically,
 ) {
     Text("Boxes", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
     if (onSeeAll != null) TextButton(onClick = onSeeAll) { Text("See all cards") }
-    sort?.invoke()
 }
 
 /** Chooses what to sort by. Tapping the present choice turns it round. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun <T> SortButton(
+internal fun <T> SortChips(
     options: List<T>, sorting: Sorting<T>, label: (T) -> String, startsDescending: (T) -> Boolean, onSort: (Sorting<T>) -> Unit,
-) {
-    var open by remember { mutableStateOf(false) }
-    IconButton(onClick = { open = true }) {
-        Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "Sort by")
-        DropdownMenu(open, onDismissRequest = { open = false }) {
-            Text("Sort by", Modifier.padding(horizontal = 12.dp, vertical = 8.dp), style = MaterialTheme.typography.titleSmall)
-            options.forEach { option ->
-                val chosen = option == sorting.by
-                DropdownMenuItem(
-                    text = { Text(label(option), color = if (chosen) MaterialTheme.colorScheme.primary else Color.Unspecified) },
-                    trailingIcon = if (!chosen) null else ({
-                        Icon(
-                            if (sorting.descending) Icons.Filled.ArrowDownward else Icons.Filled.ArrowUpward,
-                            contentDescription = if (sorting.descending) "Highest first" else "Lowest first", tint = MaterialTheme.colorScheme.primary,
-                        )
-                    }),
-                    onClick = { open = false; onSort(Sorting(option, if (chosen) !sorting.descending else startsDescending(option))) },
+) = FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    options.forEach { option ->
+        val chosen = option == sorting.by
+        FilterChip(
+            chosen, onClick = { onSort(Sorting(option, if (chosen) !sorting.descending else startsDescending(option))) }, label = { Text(label(option)) },
+            trailingIcon = if (!chosen) null else ({
+                Icon(
+                    if (sorting.descending) Icons.Filled.ArrowDownward else Icons.Filled.ArrowUpward,
+                    contentDescription = if (sorting.descending) "Highest first" else "Lowest first", modifier = Modifier.size(18.dp),
                 )
-            }
-        }
+            }),
+        )
     }
 }
 
 @Composable
-internal fun CardSortButton(sorting: Sorting<CardOrder>, onSort: (Sorting<CardOrder>) -> Unit) =
-    SortButton(CardOrder.entries, sorting, CardOrder::label, CardOrder::descending, onSort)
+internal fun CardSortChips(sorting: Sorting<CardOrder>, onSort: (Sorting<CardOrder>) -> Unit) =
+    SortChips(CardOrder.entries, sorting, CardOrder::label, CardOrder::descending, onSort)
 
 /** Back at the top once the sorting changes. */
 @Composable

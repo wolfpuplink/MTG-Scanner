@@ -121,6 +121,7 @@ class MenuTest {
         val ann = runBlocking { app.repository.createPlayer("Ann", 4) }
         compose.onNodeWithText("Life").performClick()
         compose.waitUntilAtLeastOneExists(hasText("Start game"), 10_000)
+        compose.onNodeWithText("Player 1").performClick()
         compose.onNodeWithContentDescription("Choose a saved player for Player 1").performClick()
         compose.onNodeWithText("Ann").performClick()
         compose.waitUntilAtLeastOneExists(hasText("Saved player"), 10_000)

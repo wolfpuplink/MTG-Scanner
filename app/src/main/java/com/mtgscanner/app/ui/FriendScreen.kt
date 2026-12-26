@@ -1,7 +1,7 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.ModalBottomSheet
 import com.mtgscanner.app.LibraryViewModel
@@ -22,7 +22,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -88,12 +87,16 @@ fun FriendScreen(
     var place by rememberSaveable { mutableStateOf<String?>(null) }
     val opened = (collection as? Fetched.Here)?.value?.places()?.find { it.first == place }
     BackHandler(opened != null) { place = null }
+    val tools = rememberListTools()
+    // How many filters are on, once there's something to filter.
+    var filters by remember { mutableStateOf<Int?>(null) }
     val reviews by produceState<Reviews?>(null, uid) { value = try { friends.reviews.of(uid) } catch (e: IOException) { null } }
 
     Scaffold(topBar = {
         TopAppBar(
             title = { Text(deck?.name ?: opened?.second ?: name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             navigationIcon = { BackButton { if (deck != null) deckId = null else if (opened != null) place = null else onBack() } },
+            actions = { if (tab == 0 && deck == null) filters?.let { ListActions(tools, it) } },
         )
     }) { padding ->
         Column(Modifier.padding(padding)) {
@@ -105,7 +108,7 @@ fun FriendScreen(
             if (opened == null) Tabs(listOf("Collection", "Decks", "Sharing"), tab, onPick = { tab = it })
             if (tab == 0) Shown(collection, "collection", name) { shared ->
                 if (shared.cards.isEmpty()) EmptyState("No cards yet", "$name's collection is empty.")
-                else FriendCollection(shared, opened?.first, friends, library, onOpenPlace = { place = it }, onOpenCard)
+                else FriendCollection(shared, opened?.first, friends, library, tools, { filters = it }, onOpenPlace = { place = it }, onOpenCard)
             } else if (tab == 2) state.friends.find { it.uid == uid && it.accepted }?.let { friend ->
                 Column(Modifier.padding(16.dp)) {
                     Text("What $name can see of yours", style = MaterialTheme.typography.titleMedium)
@@ -178,13 +181,13 @@ private fun SharedCollection.places(): List<Triple<String, String, List<SharedCa
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FriendCollection(
-    shared: SharedCollection, place: String?, friends: FriendsManager, library: LibraryViewModel,
+    shared: SharedCollection, place: String?, friends: FriendsManager, library: LibraryViewModel, tools: ListTools, onFilters: (Int) -> Unit,
     onOpenPlace: (String) -> Unit, onOpenCard: (String) -> Unit,
 ) {
     val (known, note) = details(shared.cards, friends)
-    var text by rememberSaveable { mutableStateOf("") }
+    val text = tools.text
     var filter by remember { mutableStateOf(CardFilter()) }
-    var filtering by remember { mutableStateOf(false) }
+    LaunchedEffect(filter.count) { onFilters(filter.count) }
     val tags by produceState(emptyMap<String, List<CardTag>>(), known) { value = friends.tagsOf(known.values) }
     val tagStatus by library.tagStatus.collectAsStateWithLifecycle()
     val places = remember(shared, known) {
@@ -200,14 +203,11 @@ private fun FriendCollection(
     }
     val shown = rememberSorted(found, sorting)
     val boxes = place == null && places.size > 1 && !narrowed
-    SearchRow(
-        text, { text = it }, filter.count, onFilter = { filtering = true },
-        sort = if (boxes) null else ({ CardSortButton(sorting, library::sortCards) }),
-    )
+    SearchField(tools)
     ValuePanel(totalEur(shown), "${cardCount(totalCount(shown))} · ${shown.distinctBy { it.card.id }.size} different")
     note?.let { SummaryLine(it) }
     if (boxes) WideList(
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp), gap = 12.dp,
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp), gap = 12.dp, columns = boxColumns(),
     ) {
         line { BoxesHeading(onSeeAll = { onOpenPlace(ALL) }) }
         items(places.drop(1), key = { it.first }) { (key, title, cards) -> CardsTile(title, cards) { onOpenPlace(key) } }
@@ -219,8 +219,11 @@ private fun FriendCollection(
             ) { Text("×${it.quantity}", style = MaterialTheme.typography.titleMedium) }
         }
     }
-    if (filtering) ModalBottomSheet(onDismissRequest = { filtering = false }) {
-        FilterContent(filter, totalCount(shown), tagStatus, onChange = { filter = it }, onDownloadTags = library::updateTags)
+    if (tools.choosing) ModalBottomSheet(onDismissRequest = { tools.choosing = false }) {
+        FilterContent(
+            filter, totalCount(shown), tagStatus, onChange = { filter = it }, onDownloadTags = library::updateTags,
+            sort = if (boxes) null else ({ CardSortChips(sorting, library::sortCards) }), onDone = { tools.choosing = false },
+        )
     }
 }
 

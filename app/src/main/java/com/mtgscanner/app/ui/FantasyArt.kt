@@ -94,7 +94,7 @@ private fun DrawScope.forest() {
     drawRect(Brush.verticalGradient(0f to Color(0xFF14404C), 0.34f to Color(0xFF0B222B), 1f to Color(0xFF081A21)))
     val random = Random(3)
     // Dim, as titles and buttons can be in front of it.
-    moon(Offset(size.width * 0.66f, 58.dp.toPx()), 24.dp.toPx(), 0.3f)
+    moon(Offset(size.width * 0.53f, 58.dp.toPx()), 24.dp.toPx(), 0.3f)
     pines(random, 250.dp.toPx(), 84.dp.toPx(), Color(0xFF17404A))
     pines(random, 278.dp.toPx(), 70.dp.toPx(), Color(0xFF0F2F39))
     // Mist, down to the plain colour that lists are on.
@@ -183,9 +183,9 @@ private val Dusk = listOf(0xFF2F6A72 to 0xFF16414B, 0xFF4A4F86 to 0xFF242C57, 0x
 private val Heavens = listOf(0xFF1C2560 to 0xFF3F3480, 0xFF123A5E to 0xFF1F5A80, 0xFF3A1F52 to 0xFF7A3A62, 0xFF1B4A4A to 0xFF2A6B70, 0xFF4A2A2A to 0xFF80503A)
 private val Planets = listOf(0xFFF6E3B4, 0xFF9FC4F2, 0xFFE59A7A, 0xFF9FE0C4, 0xFFF0B0C0).map { Color(it) }
 
-/** The picture on a tile that has none of its own. [variant] tells them apart. */
+/** The picture on a tile that has none of its own. [variant] tells them apart, [small] leaves more room for text. */
 @Composable
-internal fun Modifier.tileArt(variant: Int): Modifier {
+internal fun Modifier.tileArt(variant: Int, small: Boolean = false): Modifier {
     val look = LocalFantasy.current ?: return this
     val stone = if (look.style == LookStyle.IRON) stone() else null
     return clipToBounds().drawWithCache {
@@ -195,21 +195,23 @@ internal fun Modifier.tileArt(variant: Int): Modifier {
                 LookStyle.IRON -> {
                     drawRect(Brush.verticalGradient(listOf(Color(0xFF4F4A56), Color(0xFF2B2830))))
                     drawRect(stone!!)
-                    gem(Offset(size.width - 57.dp.toPx(), size.height / 2), 23.dp.toPx(), Gems[variant.mod(Gems.size)])
+                    if (small) gem(Offset(size.width - 36.dp.toPx(), 36.dp.toPx()), 12.dp.toPx(), Gems[variant.mod(Gems.size)])
+                    else gem(Offset(size.width - 57.dp.toPx(), size.height / 2), 23.dp.toPx(), Gems[variant.mod(Gems.size)])
                 }
                 LookStyle.STARS -> {
                     val random = Random(variant + 11)
                     val sky = Heavens[variant.mod(Heavens.size)]
                     drawRect(Brush.linearGradient(listOf(Color(sky.first), Color(sky.second))))
                     stars(random, (size.width / 5.dp.toPx()).toInt())
-                    val at = Offset(size.width - 68.dp.toPx(), size.height / 2)
-                    orbit(at, listOf(50f, 40f, 28f).map { it.dp.toPx() }, 0.8f)
-                    drawCircle(Planets[variant.mod(Planets.size)], 20.dp.toPx(), at)
+                    val part = if (small) 0.5f else 1f
+                    val at = if (small) Offset(size.width - 34.dp.toPx(), 34.dp.toPx()) else Offset(size.width - 68.dp.toPx(), size.height / 2)
+                    orbit(at, listOf(50f, 40f, 28f).map { it.dp.toPx() * part }, 0.8f)
+                    drawCircle(Planets[variant.mod(Planets.size)], 20.dp.toPx() * part, at)
                     val turn = variant * 2.1f
-                    drawCircle(Color.Black, 19.dp.toPx(), at + Offset(cos(turn), sin(turn)) * 10.dp.toPx(), 0.5f)
-                    drawCircle(Brass, 5.dp.toPx(), at - Offset(cos(turn), sin(turn)) * 40.dp.toPx())
+                    drawCircle(Color.Black, 19.dp.toPx() * part, at + Offset(cos(turn), sin(turn)) * (10.dp.toPx() * part), 0.5f)
+                    drawCircle(Brass, 5.dp.toPx() * part, at - Offset(cos(turn), sin(turn)) * (40.dp.toPx() * part))
                     val points = Constellations[variant.mod(3)].map { (x, y) -> Offset(size.width - (380 - x).dp.toPx(), size.height / 2 + (y - 59).dp.toPx()) }
-                    if (size.width > 300.dp.toPx()) {
+                    if (!small && size.width > 300.dp.toPx()) {
                         points.zipWithNext { a, b -> drawLine(Brass, a, b, 1.dp.toPx(), alpha = 0.75f) }
                         points.forEachIndexed { i, p -> spark(p, (if (i % 2 == 0) 8 else 5).dp.toPx()) }
                     }
@@ -218,10 +220,10 @@ internal fun Modifier.tileArt(variant: Int): Modifier {
                     val random = Random(variant + 3)
                     val sky = Dusk[variant.mod(Dusk.size)]
                     drawRect(Brush.verticalGradient(listOf(Color(sky.first), Color(sky.second))))
-                    val at = Offset(size.width - (58 + 22 * variant.mod(3)).dp.toPx(), size.height * 0.36f)
+                    val at = Offset(size.width - (if (small) 40 + 12 * variant.mod(3) else 58 + 22 * variant.mod(3)).dp.toPx(), if (small) 33.dp.toPx() else size.height * 0.36f)
                     if (variant.mod(2) == 0) {
                         // The wolf is the part of the moon that's left out.
-                        val radius = 29.dp.toPx()
+                        val radius = (if (small) 19 else 29).dp.toPx()
                         drawCircle(Brush.radialGradient(listOf(Moonlight.copy(alpha = 0.5f), Color.Transparent), at, radius * 2.2f), radius * 2.2f, at)
                         drawCircle(Color(0xFF0B252E), radius * 0.97f, at)
                         translate(at.x - radius * 1.1f, at.y - radius * 1.1f) { scale(radius * 2.2f / 512, Offset.Zero) { drawPath(wolf!!, Moonlight) } }
@@ -305,9 +307,9 @@ internal fun Modifier.slab(): Modifier {
 
 private val Runes = listOf("M-3 0v11M-3 0l6 4-6 3", "M0 0v11M-4 3l8 5", "M-4 11V2l8 9V0", "M0 0v11M0 0l-4 5M0 0l4 5", "M-4 0l8 11M4 0l-8 11")
 
-/** A player's panel, in their colour. [out] is for those who have lost. */
+/** A player's panel, in their colour. [out] is for those who have lost, [plain] for a page of rows, which leaves out what goes round the life total. */
 @Composable
-internal fun Modifier.seatPanel(color: Color, out: Boolean): Modifier {
+internal fun Modifier.seatPanel(color: Color, out: Boolean, plain: Boolean = false): Modifier {
     val look = LocalFantasy.current ?: return background(color)
     val stone = if (look.style == LookStyle.IRON) stone() else null
     return clipToBounds().drawWithCache {
@@ -322,6 +324,7 @@ internal fun Modifier.seatPanel(color: Color, out: Boolean): Modifier {
             when (look.style) {
                 LookStyle.IRON -> {
                     drawRect(stone!!, alpha = 0.85f)
+                    if (plain) return@onDrawBehind
                     val gold = Color(0xFFE2BD6D)
                     drawCircle(gold, radius, at, 0.4f * strength, Stroke(1.5.dp.toPx()))
                     drawCircle(gold, radius * 0.78f, at, 0.28f * strength, Stroke(1.dp.toPx()))
@@ -334,6 +337,7 @@ internal fun Modifier.seatPanel(color: Color, out: Boolean): Modifier {
                 }
                 LookStyle.STARS -> {
                     stars(Random(size.width.toInt()), (size.width * size.height / (30.dp.toPx() * 30.dp.toPx())).toInt(), 0.7f)
+                    if (plain) return@onDrawBehind
                     orbit(at, listOf(radius, radius * 0.86f, radius * 0.72f), 0.55f * strength)
                     if (!out) {
                         // Clear of the life total, the name and the buttons.
@@ -341,7 +345,7 @@ internal fun Modifier.seatPanel(color: Color, out: Boolean): Modifier {
                         drawCircle(Color.White, 3.5.dp.toPx(), at + Offset(0.77f, -0.64f) * radius)
                     }
                 }
-                else -> {
+                else -> if (!plain) {
                     // A pool with the moon in it.
                     drawCircle(Brush.radialGradient(0f to Color.White.copy(alpha = 0.16f * strength), 0.7f to Color.White.copy(alpha = 0.03f), 1f to Color.Transparent, center = at, radius = radius), radius, at)
                     drawCircle(Color.White, radius, at, 0.32f * strength, Stroke(1.dp.toPx()))
@@ -350,6 +354,13 @@ internal fun Modifier.seatPanel(color: Color, out: Boolean): Modifier {
             }
         }
     }.border(1.5.dp, look.frame, MaterialTheme.shapes.medium)
+}
+
+/** The edge of a row on a player's page. */
+@Composable
+internal fun Modifier.rowEdge(): Modifier {
+    val look = LocalFantasy.current ?: return this
+    return border(1.dp, look.frame.copy(alpha = look.frame.alpha * 0.6f), RoundedCornerShape(12.dp))
 }
 
 /** Damage from another player's commander, in a colour close to theirs. */

@@ -1,5 +1,24 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Spacer
@@ -87,6 +106,7 @@ private object Routes {
     const val FOLDER_ADD = "folder/{id}/add"
     const val SESSION = "session/{id}"
     const val SETTINGS = "settings"
+    const val ABOUT = "about"
     fun game(deckId: Long) = "game/$deckId"
     fun reviews(uid: String, deck: String) = "reviews/$uid/$deck"
     fun friend(uid: String) = "friend/$uid"
@@ -107,9 +127,9 @@ private object Routes {
 private data class Tab(val route: String, val label: String, val icon: ImageVector)
 
 private val tabs = listOf(
-    Tab(Routes.SCAN, "Scan", Icons.Filled.CameraAlt),
     Tab(Routes.COLLECTION, "Collection", Icons.Filled.Inventory2),
     Tab(Routes.DECKS, "Decks", Icons.Filled.Style),
+    Tab(Routes.SCAN, "Scan", Icons.Filled.CameraAlt),
     Tab(Routes.LIFE, "Life", Icons.Filled.Favorite),
     Tab(Routes.FRIENDS, "Friends", Icons.Filled.Diversity3),
 )
@@ -118,6 +138,25 @@ private val tabs = listOf(
 private fun TabIcon(tab: Tab, news: Int) = BadgedBox(badge = { if (tab.route == Routes.FRIENDS && news > 0) Badge { Text("$news") } }) {
     Icon(LocalFantasy.current?.tabs?.get(tabs.indexOf(tab)) ?: tab.icon, contentDescription = null, modifier = Modifier.size(24.dp))
 }
+
+/** Scanning is what the app is for, so its button stands out. */
+@Composable
+private fun ScanButton(selected: Boolean, modifier: Modifier = Modifier) {
+    val look = LocalFantasy.current
+    val colours = MaterialTheme.colorScheme
+    Box(
+        modifier.size(SCAN_SIZE).shadow(6.dp, CircleShape).background(look?.button ?: SolidColor(colours.primary), CircleShape)
+            .border(3.dp, if (selected) colours.onSurface else look?.frame ?: colours.surfaceContainer, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            look?.tabs?.get(tabs.indexOfFirst { it.route == Routes.SCAN }) ?: Icons.Filled.CameraAlt, contentDescription = null,
+            tint = if (look == null) colours.onPrimary else colours.onPrimaryContainer, modifier = Modifier.size(28.dp),
+        )
+    }
+}
+
+private val SCAN_SIZE = 56.dp
 
 private const val INVITATIONS_MS = 20_000L
 
@@ -213,7 +252,14 @@ fun AppNav(
             if (showTabs && sideways) NavigationRail {
                 Spacer(Modifier.weight(1f))
                 tabs.forEach { tab ->
-                    NavigationRailItem(
+                    val scan = tab.route == Routes.SCAN
+                    if (scan) Column(
+                        Modifier.padding(vertical = 10.dp).selectable(route == tab.route, role = Role.Tab, interactionSource = null, indication = null) { openTab(tab.route) },
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        ScanButton(route == tab.route)
+                        Text(tab.label, style = MaterialTheme.typography.labelMedium)
+                    } else NavigationRailItem(
                         selected = route == tab.route, onClick = { openTab(tab.route) }, icon = { TabIcon(tab, news) }, label = { Text(tab.label) },
                         modifier = Modifier.padding(vertical = 6.dp),
                     )
@@ -225,15 +271,28 @@ fun AppNav(
                 // Each screen handles the status bar itself; the bottom bar handles the navigation bar.
                 contentWindowInsets = WindowInsets(0),
                 bottomBar = {
-                    if (showTabs && !sideways) {
+                    if (showTabs && !sideways) Box {
                         NavigationBar {
                             tabs.forEach { tab ->
+                                val scan = tab.route == Routes.SCAN
                                 NavigationBarItem(
                                     selected = route == tab.route,
                                     onClick = { openTab(tab.route) },
-                                    icon = { TabIcon(tab, news) },
+                                    icon = { if (scan) Spacer(Modifier.size(24.dp)) else TabIcon(tab, news) },
                                     label = { Text(tab.label) },
+                                    colors = if (scan) NavigationBarItemDefaults.colors(indicatorColor = Color.Transparent) else NavigationBarItemDefaults.colors(),
                                 )
+                            }
+                        }
+                        // On top, as the bar would cut off what sticks out of it. The item below it has the label.
+                        Row(Modifier.fillMaxWidth()) {
+                            tabs.forEach { tab ->
+                                Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
+                                    if (tab.route == Routes.SCAN) ScanButton(
+                                        route == tab.route,
+                                        Modifier.offset(y = (-10).dp).clip(CircleShape).clickable { openTab(tab.route) }.clearAndSetSemantics {},
+                                    )
+                                }
                             }
                         }
                     }
@@ -289,7 +348,8 @@ fun AppNav(
                             )
                         } else cameraPermissionScreen()
                     }
-                    composable(Routes.SETTINGS) { SettingsScreen(valueAlert, look, onBack = { nav.popBackStack() }) }
+                    composable(Routes.SETTINGS) { SettingsScreen(valueAlert, look, onBack = { nav.popBackStack() }, onAbout = { nav.navigate(Routes.ABOUT) }) }
+                    composable(Routes.ABOUT) { AboutScreen(onBack = { nav.popBackStack() }) }
                     composable(Routes.HISTORY) { HistoryScreen(library, onBack = { nav.popBackStack() }, openCard, openSession) }
                     composable(Routes.COLLECTION) {
                         CollectionScreen(library, openCard, onOpenSet = { nav.navigate(Routes.set(it)) }, onOpenFolder = openFolder, onOpenPile = { nav.navigate("pile/${it.name}") }, onImport = { nav.navigate("import") })
