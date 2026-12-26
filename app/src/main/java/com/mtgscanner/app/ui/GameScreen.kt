@@ -723,7 +723,10 @@ private fun CommanderDamage(
     val from = game.players.indices.flatMap { other -> (0..1).map { other to it } }.filter { (other, which) ->
         if (other == seat) player.damageFrom(other, which) > 0 else which == 0 || game.seats[other].partners
     }
-    BoxWithConstraints(modifier.height(CORNER).clip(RoundedCornerShape(14.dp))) {
+    val look = LocalFantasy.current
+    val box = RoundedCornerShape(8.dp)
+    // Boxes with an edge of their own are rounded one by one, as rounding the whole strip cuts through the outer ones.
+    BoxWithConstraints(modifier.height(CORNER).then(if (look == null) Modifier.clip(RoundedCornerShape(14.dp)) else Modifier)) {
         val each = maxWidth / from.size
         if (each < 22.dp) {
             val worst = player.damage.max()
@@ -737,8 +740,8 @@ private fun CommanderDamage(
                 val damage = player.damageFrom(other, which)
                 val source = game.seats[other].name + if (game.seats[other].partners) " ${which + 1}" else ""
                 Row(
-                    Modifier.weight(1f).fillMaxHeight().background(damageShade(colours[other]))
-                        .then(LocalFantasy.current?.let { Modifier.border(1.dp, it.frame, RoundedCornerShape(6.dp)) } ?: Modifier)
+                    Modifier.weight(1f).fillMaxHeight().then(if (look == null) Modifier else Modifier.clip(box)).background(damageShade(colours[other]))
+                        .then(if (look == null) Modifier else Modifier.border(1.dp, look.frame, box))
                         // Too small to hit the right one, so that's done in the tracker.
                         .counting(if (each < 32.dp) null else ({ by -> change { changeDamage(seat, other, which, by) } }), onTracker)
                         .semantics(mergeDescendants = true) { contentDescription = "${player.seat.name}, commander damage from $source, $damage" },

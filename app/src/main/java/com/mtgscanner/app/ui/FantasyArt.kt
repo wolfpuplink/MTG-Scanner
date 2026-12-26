@@ -336,8 +336,8 @@ internal fun Modifier.seatPanel(color: Color, out: Boolean): Modifier {
                     stars(Random(size.width.toInt()), (size.width * size.height / (30.dp.toPx() * 30.dp.toPx())).toInt(), 0.7f)
                     orbit(at, listOf(radius, radius * 0.86f, radius * 0.72f), 0.55f * strength)
                     if (!out) {
-                        // Beside the life total and what's above and below it.
-                        drawCircle(Starlight, 5.dp.toPx(), at + Offset(-0.77f, 0.64f) * radius)
+                        // Clear of the life total, the name and the buttons.
+                        drawCircle(Starlight, 5.dp.toPx(), at + Offset(-1f, 0f) * radius)
                         drawCircle(Color.White, 3.5.dp.toPx(), at + Offset(0.77f, -0.64f) * radius)
                     }
                 }
