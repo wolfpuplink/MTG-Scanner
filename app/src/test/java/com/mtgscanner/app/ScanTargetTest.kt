@@ -25,6 +25,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import com.mtgscanner.app.data.Card
@@ -181,7 +182,7 @@ class ScanTargetTest {
         compose.waitUntilAtLeastOneExists(hasSetTextAction(), 10_000)
         compose.onNode(hasSetTextAction()).performTextReplacement("7,50")
         compose.waitUntil(10_000) { app.valueAlert.settings.value.let { it.enabled && it.minimumEur == 7.5 } }
-        compose.onNodeWithText("Test").performClick()
+        compose.onNodeWithText("Test").performScrollTo().performClick()
         assertEquals(1, played.size)
         shot("7-settings")
     }

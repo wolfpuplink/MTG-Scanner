@@ -40,10 +40,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -61,6 +59,9 @@ import com.mtgscanner.app.ValueAlert
 import com.mtgscanner.app.parseEur
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.mtgscanner.app.LookStyle
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -154,6 +155,18 @@ fun SettingsScreen(alert: ValueAlert, look: AppLook, onBack: () -> Unit) {
 private fun LookSettings(settings: AppLook) {
     val look by settings.look.collectAsStateWithLifecycle()
     val own = Color(0xFF0B8A77)
+    Text("Look", style = MaterialTheme.typography.titleMedium)
+    LookStyle.entries.chunked(2).forEach { row ->
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            row.forEach { style -> StyleCard(style, look.style == style, Modifier.weight(1f)) { settings.update(look.copy(style = style)) } }
+        }
+    }
+    if (look.style != LookStyle.CLASSIC) return Text(
+        "This look is always dark and has colours of its own. For your own colours, choose Classic.\n\n" +
+            "Icons by Lorc, Delapouite, Caro Asercion, Faithtoken and Sbed, from game-icons.net (CC BY 3.0). " +
+            "Fonts Grenze Gotisch, Spectral, and changed versions of Cinzel and Cinzel Decorative (SIL Open Font License).",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
     Text("Theme colour", style = MaterialTheme.typography.titleMedium)
     THEMES.chunked(4).forEach { row ->
         Row(Modifier.fillMaxWidth()) {
@@ -190,6 +203,27 @@ private fun LookSettings(settings: AppLook) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Brightness.entries.forEach {
             FilterChip(look.brightness == it, onClick = { settings.update(look.copy(brightness = it)) }, label = { Text(it.label) })
+        }
+    }
+}
+
+/** A look to pick, shown as it is. */
+@Composable
+private fun StyleCard(style: LookStyle, picked: Boolean, modifier: Modifier, onPick: () -> Unit) {
+    val ring = MaterialTheme.colorScheme.primary
+    val outline = MaterialTheme.colorScheme.outlineVariant
+    Box(modifier.border(if (picked) 3.dp else 1.dp, if (picked) ring else outline, RoundedCornerShape(16.dp)).padding(6.dp)) {
+        AppTheme(Look(style = style)) {
+            Box(
+                Modifier.fillMaxWidth().height(92.dp).clip(RoundedCornerShape(11.dp)).background(if (style == LookStyle.CLASSIC) FoilBrush else InkBrush).tileArt(0)
+                    .selectable(picked, role = Role.RadioButton, onClick = onPick),
+            ) {
+                Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color.Transparent, Ink.copy(alpha = 0.85f)))))
+                Text(
+                    style.label, Modifier.align(Alignment.BottomStart).padding(12.dp), style = MaterialTheme.typography.titleLarge, color = OnInk,
+                    fontSize = MaterialTheme.typography.titleLarge.fontSize * 0.8f, maxLines = 1,
+                )
+            }
         }
     }
 }

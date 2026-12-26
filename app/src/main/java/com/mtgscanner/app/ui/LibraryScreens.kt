@@ -12,7 +12,6 @@ import com.mtgscanner.app.data.suggestedDeckTags
 import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.delay
 import com.mtgscanner.app.data.deckGroups
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -41,16 +40,13 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -558,6 +554,8 @@ internal fun ArtTile(
     onClick: () -> Unit,
     badge: String? = null,
     note: String? = null,
+    /** Tells tiles without a picture apart. */
+    variant: Int = title.hashCode(),
 ) {
     Box(
         Modifier
@@ -565,14 +563,19 @@ internal fun ArtTile(
             .height(132.dp)
             .clip(MaterialTheme.shapes.large)
             .background(InkBrush)
+            .then(if (artUrl == null) Modifier.tileArt(variant) else Modifier)
             .clickable(onClick = onClick),
     ) {
         artUrl?.let {
             AsyncImage(it, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }
         // Darkens the art so the text stays readable on any picture.
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Ink.copy(alpha = 0.9f)))))
-        Column(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
+        Box(Modifier.fillMaxSize().background(
+            if (LocalFantasy.current != null && artUrl == null) Brush.horizontalGradient(0f to Ink.copy(alpha = 0.6f), 0.7f to Color.Transparent)
+            else Brush.verticalGradient(listOf(Color.Transparent, Ink.copy(alpha = 0.9f))),
+        ))
+        TileFrame(Modifier.matchParentSize())
+        Column(Modifier.align(Alignment.BottomStart).padding(if (LocalFantasy.current == null) 16.dp else 22.dp)) {
             Text(
                 title,
                 style = MaterialTheme.typography.headlineSmall,
@@ -589,7 +592,7 @@ internal fun ArtTile(
                 Text(it, style = MaterialTheme.typography.labelLarge, color = OnInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        badge?.let { FoilTag(it, Modifier.align(Alignment.TopStart).padding(10.dp), large = true) }
+        badge?.let { FoilTag(it, Modifier.align(Alignment.TopStart).padding(if (LocalFantasy.current == null) 10.dp else 16.dp), large = true) }
         // Scryfall asks for the artist to be named wherever cropped art is shown.
         artist?.let {
             Text(
@@ -598,7 +601,7 @@ internal fun ArtTile(
                 color = OnInk,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(8.dp)
+                    .padding(if (LocalFantasy.current == null) 8.dp else 14.dp)
                     .background(Ink.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
                     .padding(horizontal = 6.dp, vertical = 2.dp),
             )

@@ -24,14 +24,11 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -55,9 +52,9 @@ internal val COLOUR_NAMES = listOf("Green", "Blue", "Purple", "Pink", "Orange", 
 /** A player's initial on their colour. */
 @Composable
 internal fun Avatar(name: String, colour: Int, size: Dp) {
-    Box(Modifier.size(size).background(SeatColors[colour % SeatColors.size], CircleShape), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(size).background(SeatPalette[colour % SeatColors.size], CircleShape), contentAlignment = Alignment.Center) {
         Text(
-            name.take(1).uppercase(), color = Ink,
+            name.take(1).uppercase(), color = PanelInk,
             style = if (size > 40.dp) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleSmall,
         )
     }
@@ -217,9 +214,9 @@ internal fun ColourPicker(
                 ) {
                     Box(
                         Modifier.size(38.dp).then(if (i == picked) Modifier.border(3.dp, ring, CircleShape) else Modifier).padding(6.dp)
-                            .alpha(if (by == null) 1f else 0.45f).background(SeatColors[i], CircleShape).border(1.dp, Ink.copy(alpha = 0.25f), CircleShape),
+                            .alpha(if (by == null) 1f else 0.45f).background(SeatPalette[i], CircleShape).border(1.dp, Ink.copy(alpha = 0.25f), CircleShape),
                         contentAlignment = Alignment.Center,
-                    ) { if (by != null) Text(by.take(1).uppercase(), color = Ink, style = MaterialTheme.typography.labelMedium) }
+                    ) { if (by != null) Text(by.take(1).uppercase(), color = PanelInk, style = MaterialTheme.typography.labelMedium) }
                 }
             }
         }

@@ -189,10 +189,10 @@ private fun TurnTimer(game: LifeGame, colours: List<Color>, change: (LifeGame.()
         ) {
             val weight = if (i == turn.seat) FontWeight.Bold else null
             Text(
-                p.seat.name + if (p.outBecause != null) " (out)" else "", Modifier.weight(1f), color = Ink, fontWeight = weight,
+                p.seat.name + if (p.outBecause != null) " (out)" else "", Modifier.weight(1f), color = PanelInk, fontWeight = weight,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            Text(clock(turn.total(i, now)), color = Ink, fontWeight = weight)
+            Text(clock(turn.total(i, now)), color = PanelInk, fontWeight = weight)
         }
     }
     Quiet("Tap a player if it's really their turn.")

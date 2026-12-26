@@ -37,10 +37,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mtgscanner.app.AccountManager
 import com.mtgscanner.app.BuildConfig
+import com.mtgscanner.app.LookStyle
 import com.mtgscanner.app.R
 
 /** Opens the side menu. Null on screens that don't have it, which show a back arrow instead. */
@@ -61,14 +63,15 @@ internal fun SideMenu(
     val login by account.state.collectAsStateWithLifecycle()
     ModalDrawerSheet(Modifier.width(300.dp)) {
         Row(
-            Modifier.padding(12.dp).fillMaxWidth().background(InkBrush, MaterialTheme.shapes.medium).padding(8.dp),
+            Modifier.padding(12.dp).fillMaxWidth().clip(MaterialTheme.shapes.medium).background(InkBrush).tileArt(if (LocalFantasy.current?.style == LookStyle.STARS) 1 else 0).padding(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Image(
                 painterResource(R.drawable.ic_launcher_foreground), contentDescription = null,
-                contentScale = ContentScale.Fit, modifier = Modifier.size(88.dp),
+                contentScale = ContentScale.Fit, modifier = Modifier.padding(vertical = if (LocalFantasy.current == null) 0.dp else 12.dp)
+                    .size(if (LocalFantasy.current == null) 88.dp else 64.dp),
             )
-            Text("ScryWolf", style = MaterialTheme.typography.headlineMedium, color = OnInk)
+            Text("ScryWolf", style = if (LocalFantasy.current == null) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge.run { copy(fontSize = fontSize * 0.85f) }, color = OnInk)
         }
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
             if (account.available) Item(

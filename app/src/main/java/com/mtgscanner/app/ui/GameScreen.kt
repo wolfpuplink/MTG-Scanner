@@ -100,6 +100,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.foundation.border
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -137,8 +139,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.TopAppBar
 import com.mtgscanner.app.LibraryViewModel
 import com.mtgscanner.app.data.LifeGame
 import com.mtgscanner.app.data.Player
@@ -352,8 +352,8 @@ internal fun GameBoard(
     // For each player. It's gone before anyone else needs to know, so it stays on this phone.
     var mana by rememberSaveable(game.startedAt) { mutableStateOf(List(count) { NO_MANA }) }
     var pick by remember(game.startedAt) { mutableStateOf<Pick?>(null) }
-    val colours = seatColours(game.seats).map { SeatColors[it] }
-    BoxWithConstraints(Modifier.fillMaxSize().background(Ink).safeDrawingPadding()) {
+    val colours = seatColours(game.seats).map { SeatPalette[it] }
+    BoxWithConstraints(Modifier.fillMaxSize().then(if (LocalFantasy.current == null) Modifier.background(Ink) else Modifier.backdrop()).safeDrawingPadding()) {
         val sideways = maxWidth > maxHeight
         fun turn(players: Int, seat: Int) = if (mine != null) 0 else seatRotation(players, seat, sideways)
         val rows = seatRows(count, mine, sideways)
@@ -476,8 +476,11 @@ private fun MenuHandle(modifier: Modifier, onOpen: () -> Unit) = Box(
         .semantics { contentDescription = "Game menu" },
     contentAlignment = Alignment.CenterEnd,
 ) {
-    Box(Modifier.size(16.dp, HANDLE).background(Ink, RoundedCornerShape(topStart = 10.dp, bottomStart = 10.dp)), contentAlignment = Alignment.Center) {
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = null, tint = OnInk, modifier = Modifier.requiredSize(20.dp))
+    Box(
+        Modifier.size(16.dp, HANDLE).background(LocalFantasy.current?.button ?: SolidColor(Ink), RoundedCornerShape(topStart = 10.dp, bottomStart = 10.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = null, tint = if (LocalFantasy.current == null) OnInk else Ink, modifier = Modifier.requiredSize(20.dp))
     }
 }
 
@@ -498,7 +501,7 @@ private fun BoxScope.GameMenu(
         open, Modifier.align(Alignment.CenterEnd), enter = slideInHorizontally { it }, exit = slideOutHorizontally { it },
     ) {
         Surface(
-            Modifier.fillMaxHeight().width(280.dp).draggable(rememberDraggableState { if (it > 0) onClose() }, Orientation.Horizontal),
+            Modifier.fillMaxHeight().width(if (LocalFantasy.current == null) 280.dp else 304.dp).draggable(rememberDraggableState { if (it > 0) onClose() }, Orientation.Horizontal),
             shape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp),
         ) {
             Column {
@@ -562,7 +565,8 @@ private fun LifePanel(game: LifeGame, seat: Int, colours: List<Color>, change: (
     val danger = player.danger
 
     val shade by animateColorAsState(if (out == null) colours[seat] else lerp(colours[seat], OutGrey, 0.75f), label = "shade")
-    BoxWithConstraints(Modifier.fillMaxSize().background(shade)) {
+    val look = LocalFantasy.current
+    BoxWithConstraints(Modifier.fillMaxSize().seatPanel(shade, out != null)) {
         val height = min(maxHeight * 0.44f, maxWidth * 0.3f)
         val size = with(LocalDensity.current) { height.toSp() }
         if (danger != null) RedGlow()
@@ -578,7 +582,7 @@ private fun LifePanel(game: LifeGame, seat: Int, colours: List<Color>, change: (
                         .padding(horizontal = 12.dp),
                     contentAlignment = if (sign < 0) Alignment.CenterStart else Alignment.CenterEnd,
                 ) {
-                    Icon(if (sign < 0) Icons.Filled.Remove else Icons.Filled.Add, contentDescription = null, tint = Ink.copy(alpha = 0.6f))
+                    Icon(if (sign < 0) Icons.Filled.Remove else Icons.Filled.Add, contentDescription = null, tint = PanelInk.copy(alpha = 0.6f))
                 }
             }
         }
@@ -600,13 +604,13 @@ private fun LifePanel(game: LifeGame, seat: Int, colours: List<Color>, change: (
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Row(
-                    Modifier.weight(1f, fill = false).heightIn(min = 32.dp).clip(CircleShape).background(Ink.copy(alpha = 0.12f))
+                    Modifier.weight(1f, fill = false).heightIn(min = 32.dp).clip(CircleShape).background(PanelInk.copy(alpha = 0.12f))
                         .clickable(onClickLabel = "Monarch, mana and storm", role = Role.Button, onClick = onName).padding(horizontal = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (monarch && !below) Marker(Crown, "$name is the monarch")
                     Text(
-                        name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium, color = Ink,
+                        name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium, color = PanelInk,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     if (initiative && !below) Marker(Icons.Filled.Castle, "$name has the initiative")
@@ -623,11 +627,11 @@ private fun LifePanel(game: LifeGame, seat: Int, colours: List<Color>, change: (
                 Text(danger, style = MaterialTheme.typography.labelMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
             } else if (below) Row(beside.padding(top = 1.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (monarch) Marker(Crown, "$name is the monarch")
-                Text("Turn ${turn!!.number}", style = MaterialTheme.typography.labelMedium, color = Ink, maxLines = 1)
+                Text("Turn ${turn!!.number}", style = MaterialTheme.typography.labelMedium, color = PanelInk, maxLines = 1)
                 if (initiative) Marker(Icons.Filled.Castle, "$name has the initiative")
             } else (out?.let { if (player.life < 0) "$it · ${player.life} life" else it } ?: safe ?: player.seat.deckName)?.let {
                 Text(
-                    it, beside, style = MaterialTheme.typography.labelMedium, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    it, beside, style = MaterialTheme.typography.labelMedium, color = PanelInk, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     fontWeight = if (out != null || safe != null) FontWeight.Bold else null,
                 )
             }
@@ -636,17 +640,17 @@ private fun LifePanel(game: LifeGame, seat: Int, colours: List<Color>, change: (
             Modifier.align(Alignment.Center).semantics(mergeDescendants = true) { contentDescription = "${player.seat.name}, out, came ${ordinal(place)}" },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Icon(Skull, contentDescription = null, tint = Ink, modifier = Modifier.size(height * 0.72f))
-            Text("Came ${ordinal(place)}", color = Ink, fontFamily = HeadingFont, fontWeight = FontWeight.Bold, fontSize = size * 0.28f, lineHeight = size * 0.34f, maxLines = 1)
+            Icon(if (look == null) Skull else FantasyIcons.DeathSkull, contentDescription = null, tint = PanelInk, modifier = Modifier.size(height * 0.72f))
+            Text("Came ${ordinal(place)}", color = PanelInk, fontFamily = look?.numbers ?: HeadingFont, fontWeight = FontWeight.Bold, fontSize = size * 0.28f, lineHeight = size * 0.34f, maxLines = 1)
         } else Box(Modifier.align(Alignment.Center)) {
             Text(
-                "${player.life}", color = Ink, fontFamily = HeadingFont, fontWeight = FontWeight.Bold, fontSize = size, lineHeight = size,
-                modifier = Modifier.semantics { contentDescription = "${player.seat.name}, ${player.life} life" },
+                "${player.life}", color = PanelInk, fontFamily = look?.numbers ?: HeadingFont, fontWeight = FontWeight.Bold, fontSize = size, lineHeight = size, style = LocalTextStyle.current.copy(shadow = look?.glow),
+                modifier = Modifier.offset(y = height * -(look?.numbersLow ?: 0f)).semantics { contentDescription = "${player.seat.name}, ${player.life} life" },
             )
         }
         if (recent != 0) Text(
             if (recent > 0) "+$recent" else "−${-recent}",
-            style = MaterialTheme.typography.titleLarge, color = Ink,
+            style = MaterialTheme.typography.titleLarge, color = PanelInk,
             modifier = Modifier.align(Alignment.Center).padding(start = maxWidth * 0.6f),
         )
         Corners(game, seat, colours, change, onTracker)
@@ -661,18 +665,19 @@ private val CORNER = 44.dp
 private fun BoxScope.Corners(game: LifeGame, seat: Int, colours: List<Color>, change: (LifeGame.() -> LifeGame) -> Unit, onTracker: () -> Unit) {
     val player = game.players[seat]
     val name = player.seat.name
-    val shade = Ink.copy(alpha = 0.12f)
+    val shade = PanelInk.copy(alpha = 0.12f)
+    val look = LocalFantasy.current
 
     Box(
-        Modifier.align(Alignment.TopStart).padding(8.dp).size(CORNER).clip(CircleShape).background(if (player.cantLose) Ink else shade)
+        Modifier.align(Alignment.TopStart).padding(8.dp).size(CORNER).clip(CircleShape).background(if (player.cantLose) PanelInk else shade).then(if (player.cantLose) Modifier else Modifier.studded(50))
             .toggleable(player.cantLose, role = Role.Switch) { on -> change { setCantLose(seat, on) } }
             .semantics { contentDescription = "$name can't lose" },
         contentAlignment = Alignment.Center,
-    ) { Icon(Icons.Filled.Shield, contentDescription = null, tint = if (player.cantLose) OnInk else Ink, modifier = Modifier.size(24.dp)) }
+    ) { Icon(if (look == null) Icons.Filled.Shield else FantasyIcons.BorderedShield, contentDescription = null, tint = if (player.cantLose) PanelBack else PanelInk, modifier = Modifier.size(24.dp)) }
 
     val tax = player.casts.map(::commanderTax)
     Tally(
-        Icons.Filled.Paid, if (player.seat.partners) tax.joinToString("/") { "+$it" }.takeIf { tax.any { t -> t > 0 } } else tax[0].takeIf { it > 0 }?.let { "+$it" },
+        if (look == null) Icons.Filled.Paid else FantasyIcons.CrownCoin, if (player.seat.partners) tax.joinToString("/") { "+$it" }.takeIf { tax.any { t -> t > 0 } } else tax[0].takeIf { it > 0 }?.let { "+$it" },
         "$name, commander tax", Modifier.align(Alignment.TopEnd).padding(8.dp),
         // Which of two commanders it was is asked in the tracker.
         onChange = if (player.seat.partners) null else ({ by -> change { changeCasts(seat, 0, by) } }), onTracker = onTracker,
@@ -680,7 +685,7 @@ private fun BoxScope.Corners(game: LifeGame, seat: Int, colours: List<Color>, ch
 
     Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Tally(Icons.Filled.Tune, null, "$name, tracker", onChange = null, onTracker = onTracker)
-        Tally(Icons.Filled.Science, player.poison.takeIf { it > 0 }?.toString(), "$name, poison", onChange = { by -> change { changePoison(seat, by) } })
+        Tally(if (look == null) Icons.Filled.Science else FantasyIcons.PoisonBottle, player.poison.takeIf { it > 0 }?.toString(), "$name, poison", onChange = { by -> change { changePoison(seat, by) } })
         // Few decks use it, so it only takes up room once it's counted.
         if (player.experience > 0) Tally(
             Icons.Filled.AutoAwesome, "${player.experience}", "$name, experience", onChange = { by -> change { changeExperience(seat, by) } },
@@ -695,12 +700,12 @@ private fun BoxScope.Corners(game: LifeGame, seat: Int, colours: List<Color>, ch
 private fun Tally(
     icon: ImageVector, value: String?, label: String, modifier: Modifier = Modifier, onChange: ((Int) -> Unit)?, onTracker: () -> Unit = {},
 ) = Column(
-    modifier.height(CORNER).widthIn(min = CORNER).clip(CircleShape).background(Ink.copy(alpha = 0.12f)).counting(onChange, onTracker)
+    modifier.height(CORNER).widthIn(min = CORNER).clip(CircleShape).background(PanelInk.copy(alpha = 0.12f)).studded(50).counting(onChange, onTracker)
         .semantics(mergeDescendants = true) { contentDescription = label + value?.let { ", $it" }.orEmpty() }.padding(horizontal = 6.dp),
     verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
 ) {
-    Icon(icon, contentDescription = null, tint = Ink, modifier = Modifier.size(if (value == null) 24.dp else 16.dp))
-    if (value != null) Text(value, style = MaterialTheme.typography.titleSmall, lineHeight = 16.sp, fontWeight = FontWeight.Bold, color = Ink, maxLines = 1)
+    Icon(icon, contentDescription = null, tint = PanelInk, modifier = Modifier.size(if (value == null) 24.dp else 16.dp))
+    if (value != null) Text(value, style = MaterialTheme.typography.titleSmall, lineHeight = 16.sp, fontWeight = FontWeight.Bold, color = PanelInk, maxLines = 1)
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -732,18 +737,19 @@ private fun CommanderDamage(
                 val damage = player.damageFrom(other, which)
                 val source = game.seats[other].name + if (game.seats[other].partners) " ${which + 1}" else ""
                 Row(
-                    Modifier.weight(1f).fillMaxHeight().background(lerp(colours[other], Color.White, 0.25f))
+                    Modifier.weight(1f).fillMaxHeight().background(damageShade(colours[other]))
+                        .then(LocalFantasy.current?.let { Modifier.border(1.dp, it.frame, RoundedCornerShape(6.dp)) } ?: Modifier)
                         // Too small to hit the right one, so that's done in the tracker.
                         .counting(if (each < 32.dp) null else ({ by -> change { changeDamage(seat, other, which, by) } }), onTracker)
                         .semantics(mergeDescendants = true) { contentDescription = "${player.seat.name}, commander damage from $source, $damage" },
                     horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (each >= 52.dp) Icon(Sword, contentDescription = null, tint = Ink, modifier = Modifier.padding(end = 3.dp).size(16.dp))
+                    if (each >= 52.dp) Icon(if (LocalFantasy.current == null) Sword else FantasyIcons.Dagger, contentDescription = null, tint = PanelInk, modifier = Modifier.padding(end = 3.dp).size(16.dp))
                     if (each >= 120.dp) Text(
-                        source, Modifier.weight(1f, fill = false).padding(end = 6.dp), style = MaterialTheme.typography.labelLarge, color = Ink,
+                        source, Modifier.weight(1f, fill = false).padding(end = 6.dp), style = MaterialTheme.typography.labelLarge, color = PanelInk,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
-                    Text("$damage", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Ink, maxLines = 1, softWrap = false)
+                    Text("$damage", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PanelInk, maxLines = 1, softWrap = false)
                 }
             }
         }
@@ -751,19 +757,19 @@ private fun CommanderDamage(
 }
 
 @Composable
-private fun Marker(icon: ImageVector, label: String) = Icon(icon, contentDescription = label, tint = Ink, modifier = Modifier.size(18.dp))
+private fun Marker(icon: ImageVector, label: String) = Icon(icon, contentDescription = label, tint = PanelInk, modifier = Modifier.size(18.dp))
 
 /** Beside a player's name while it's their turn. */
 @Composable
 private fun TurnPill(turn: Turn, name: String, onPass: () -> Unit) {
     val now = ticking(turn.since != null)
     Row(
-        Modifier.height(32.dp).clip(CircleShape).background(Ink).clickable(onClickLabel = "Pass the turn", role = Role.Button, onClick = onPass)
+        Modifier.height(32.dp).clip(CircleShape).background(PanelInk).clickable(onClickLabel = "Pass the turn", role = Role.Button, onClick = onPass)
             .semantics(mergeDescendants = true) { contentDescription = "$name's turn, pass it on" }.padding(start = 10.dp, end = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(clock(turn.current(now)), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = OnInk, maxLines = 1, softWrap = false)
-        Icon(if (turn.since == null) Icons.Filled.Pause else Icons.Filled.SkipNext, contentDescription = null, tint = OnInk, modifier = Modifier.size(18.dp))
+        Text(clock(turn.current(now)), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = PanelBack, maxLines = 1, softWrap = false)
+        Icon(if (turn.since == null) Icons.Filled.Pause else Icons.Filled.SkipNext, contentDescription = null, tint = PanelBack, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -792,9 +798,10 @@ private fun RedGlow() {
     val strength by rememberInfiniteTransition(label = "danger").animateFloat(
         1f, 0.35f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "glow",
     )
+    val red = if (LocalFantasy.current == null) DangerRed.copy(alpha = 0.6f) else Color(0xE6FF3A2A)
     Canvas(Modifier.fillMaxSize()) {
         val reach = size.minDimension * 0.24f
-        val glow = listOf(DangerRed.copy(alpha = 0.6f), Color.Transparent)
+        val glow = listOf(red, Color.Transparent)
         drawRect(Brush.verticalGradient(glow, 0f, reach), alpha = strength)
         drawRect(Brush.verticalGradient(glow, size.height, size.height - reach), alpha = strength)
         drawRect(Brush.horizontalGradient(glow, 0f, reach), alpha = strength)
@@ -812,14 +819,14 @@ private fun TrackerPanel(
     Column(Modifier.fillMaxSize().background(colours[seat]).padding(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "${player.seat.name} · ${player.life} life", style = MaterialTheme.typography.titleLarge, color = Ink,
+                "${player.seat.name} · ${player.life} life", style = MaterialTheme.typography.titleLarge, color = PanelInk,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
             )
             TextButton(
                 onClick = { change { setLeft(seat, !player.left) } },
-                colors = ButtonDefaults.textButtonColors(contentColor = Ink),
+                colors = ButtonDefaults.textButtonColors(contentColor = PanelInk),
             ) { Text(if (player.left) "Back in the game" else "Out of the game") }
-            Button(onClick = onDone, colors = ButtonDefaults.buttonColors(containerColor = Ink, contentColor = OnInk)) { Text("Done") }
+            Button(onClick = onDone, colors = ButtonDefaults.buttonColors(containerColor = PanelInk, contentColor = PanelBack)) { Text("Done") }
         }
         LazyVerticalGrid(
             GridCells.Adaptive(320.dp), Modifier.padding(top = 8.dp),
@@ -856,10 +863,10 @@ private fun TrackerPanel(
             }
             if (onColour != null) item {
                 val shown = seatColours(game.seats)
-                Column(Modifier.fillMaxWidth().background(OnInk.copy(alpha = 0.55f), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 8.dp)) {
-                    Text("Your colour", style = MaterialTheme.typography.titleSmall, color = Ink)
+                Column(Modifier.fillMaxWidth().background(PanelBack.copy(alpha = 0.55f), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    Text("Your colour", style = MaterialTheme.typography.titleSmall, color = PanelInk)
                     ColourPicker(
-                        shown[seat], taken = game.seats.indices.minus(seat).associate { shown[it] to game.seats[it].name }, ring = Ink, onPick = onColour,
+                        shown[seat], taken = game.seats.indices.minus(seat).associate { shown[it] to game.seats[it].name }, ring = PanelInk, onPick = onColour,
                     )
                 }
             }
@@ -882,13 +889,13 @@ private fun PlayerPanel(
     Column(Modifier.fillMaxSize().background(colours[seat]).padding(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                game.seats[seat].name, style = MaterialTheme.typography.titleLarge, color = Ink,
+                game.seats[seat].name, style = MaterialTheme.typography.titleLarge, color = PanelInk,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
             )
             TextButton(
-                onClick = { onMana(NO_MANA) }, enabled = mana != NO_MANA, colors = ButtonDefaults.textButtonColors(contentColor = Ink),
+                onClick = { onMana(NO_MANA) }, enabled = mana != NO_MANA, colors = ButtonDefaults.textButtonColors(contentColor = PanelInk),
             ) { Text("Clear counts") }
-            Button(onClick = onDone, colors = ButtonDefaults.buttonColors(containerColor = Ink, contentColor = OnInk)) { Text("Done") }
+            Button(onClick = onDone, colors = ButtonDefaults.buttonColors(containerColor = PanelInk, contentColor = PanelBack)) { Text("Done") }
         }
         LazyVerticalGrid(
             GridCells.Adaptive(320.dp), Modifier.padding(top = 8.dp),
@@ -912,22 +919,22 @@ private fun PlayerPanel(
 
 @Composable
 private fun SwitchRow(icon: ImageVector, title: String, detail: String, on: Boolean, onChange: (Boolean) -> Unit) = Row(
-    Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(RoundedCornerShape(12.dp)).background(OnInk.copy(alpha = 0.55f))
+    Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(RoundedCornerShape(12.dp)).background(PanelBack.copy(alpha = 0.55f))
         .toggleable(on, role = Role.Switch, onValueChange = onChange).padding(horizontal = 12.dp),
     verticalAlignment = Alignment.CenterVertically,
 ) {
     Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) {
-        Icon(icon, contentDescription = null, tint = Ink, modifier = Modifier.size(20.dp))
+        Icon(icon, contentDescription = null, tint = PanelInk, modifier = Modifier.size(20.dp))
     }
     Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
-        Text(title, style = MaterialTheme.typography.titleSmall, color = Ink)
-        Text(detail, style = MaterialTheme.typography.labelSmall, color = Ink)
+        Text(title, style = MaterialTheme.typography.titleSmall, color = PanelInk)
+        Text(detail, style = MaterialTheme.typography.labelSmall, color = PanelInk)
     }
     Switch(
         on, onCheckedChange = null,
         colors = SwitchDefaults.colors(
-            checkedTrackColor = Ink, checkedThumbColor = OnInk, checkedBorderColor = Ink,
-            uncheckedTrackColor = Color.Transparent, uncheckedThumbColor = Ink, uncheckedBorderColor = Ink,
+            checkedTrackColor = PanelInk, checkedThumbColor = PanelBack, checkedBorderColor = PanelInk,
+            uncheckedTrackColor = Color.Transparent, uncheckedThumbColor = PanelInk, uncheckedBorderColor = PanelInk,
         ),
     )
 }
@@ -937,19 +944,19 @@ private fun Counter(
     icon: ImageVector?, title: String, detail: String?, value: String, color: Color? = null, pip: String? = null, onChange: (Int) -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 60.dp).background(OnInk.copy(alpha = 0.55f), RoundedCornerShape(12.dp)).padding(start = 12.dp),
+        Modifier.fillMaxWidth().heightIn(min = 60.dp).background(PanelBack.copy(alpha = 0.55f), RoundedCornerShape(12.dp)).padding(start = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(30.dp).background(color ?: Color.Transparent, CircleShape), contentAlignment = Alignment.Center) {
-            if (icon != null) Icon(icon, contentDescription = null, tint = Ink, modifier = Modifier.size(20.dp))
+            if (icon != null) Icon(icon, contentDescription = null, tint = PanelInk, modifier = Modifier.size(20.dp))
             if (pip != null) ManaText("{$pip}", MaterialTheme.typography.titleLarge)
         }
         Column(Modifier.weight(1f).padding(start = 8.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            detail?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            Text(title, style = MaterialTheme.typography.titleSmall, color = PanelInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            detail?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = PanelInk, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
-        IconButton(onClick = { onChange(-1) }) { Icon(Icons.Filled.Remove, contentDescription = "$title, one fewer", tint = Ink) }
-        Text(value, style = MaterialTheme.typography.titleLarge, color = Ink, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.width(40.dp))
-        IconButton(onClick = { onChange(1) }) { Icon(Icons.Filled.Add, contentDescription = "$title, one more", tint = Ink) }
+        IconButton(onClick = { onChange(-1) }) { Icon(Icons.Filled.Remove, contentDescription = "$title, one fewer", tint = PanelInk) }
+        Text(value, style = MaterialTheme.typography.titleLarge, color = PanelInk, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.width(40.dp))
+        IconButton(onClick = { onChange(1) }) { Icon(Icons.Filled.Add, contentDescription = "$title, one more", tint = PanelInk) }
     }
 }

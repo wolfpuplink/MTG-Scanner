@@ -20,6 +20,9 @@ import com.mtgscanner.app.data.LifeGame
 import com.mtgscanner.app.data.Seat
 import com.mtgscanner.app.data.seatColours
 import com.mtgscanner.app.ui.AppTheme
+import com.mtgscanner.app.ui.DeepSeatColors
+import com.mtgscanner.app.ui.SeatColors
+import com.mtgscanner.app.ui.fantasyOf
 import com.mtgscanner.app.ui.GameSetup
 import com.mtgscanner.app.ui.SettingsScreen
 import com.mtgscanner.app.ui.themed
@@ -85,6 +88,42 @@ class LookTest {
         compose.waitForIdle()
         assertEquals(own, primary)
         assertEquals(Look(), AppLook(app).look.value)
+    }
+
+    @Test fun `fantasy looks can be read too`() {
+        LookStyle.entries.minus(LookStyle.CLASSIC).forEach { style ->
+            val s = fantasyOf(style)!!.scheme
+            listOf(
+                s.onBackground to s.background, s.onSurface to s.surfaceContainerHigh, s.onSurface to s.surfaceContainerHighest, s.onSurface to s.surfaceVariant,
+                s.onSurfaceVariant to s.surface, s.onSurfaceVariant to s.surfaceVariant, s.onPrimary to s.primary, s.primary to s.background,
+                s.primary to s.surfaceVariant, s.onPrimaryContainer to s.primaryContainer, s.onSecondaryContainer to s.secondaryContainer,
+                s.secondary to s.background, s.error to s.background,
+            ).forEachIndexed { i, (text, on) -> assertTrue("pair $i of $style: ${contrast(text, on)}", contrast(text, on) >= 4.5f) }
+        }
+        assertEquals("each colour has a deep one", SeatColors.size, DeepSeatColors.toSet().size)
+        DeepSeatColors.forEachIndexed { i, c -> assertTrue("seat $i: ${contrast(Color(0xFFFFF3DC), c)}", contrast(Color(0xFFFFF3DC), c) >= 4.5f) }
+    }
+
+    @Test fun `a fantasy look is kept, and Classic brings back one's own colours`() {
+        app.look.update(Look(hue = 245, brightness = Brightness.LIGHT))
+        var primary = Color.Unspecified
+        compose.setContent {
+            val look by app.look.look.collectAsState()
+            AppTheme(look) { primary = MaterialTheme.colorScheme.primary; Surface { SettingsScreen(app.valueAlert, app.look, onBack = {}) } }
+        }
+        val own = primary
+        LookStyle.entries.minus(LookStyle.CLASSIC).forEach { style ->
+            compose.onNodeWithText(style.label).performClick()
+            compose.waitForIdle()
+            assertEquals(fantasyOf(style)!!.scheme.primary, primary)
+            assertEquals(style, AppLook(app).look.value.style)
+            compose.onNodeWithText("Ocean").assertDoesNotExist()
+        }
+        compose.onNodeWithText("Classic").performClick()
+        compose.waitForIdle()
+        assertEquals(own, primary)
+        assertEquals(Look(hue = 245, brightness = Brightness.LIGHT), AppLook(app).look.value)
+        compose.onNodeWithText("Ocean").assertIsSelected()
     }
 
     @Test fun `players choose their colours while setting up`() {

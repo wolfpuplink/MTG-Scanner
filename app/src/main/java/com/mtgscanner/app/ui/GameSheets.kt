@@ -56,9 +56,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -448,7 +446,7 @@ private fun SeatColour(name: String, colour: Int, enabled: Boolean, taken: Map<I
             .semantics { contentDescription = "Colour of $name, ${COLOUR_NAMES[colour]}" },
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(30.dp).background(SeatColors[colour], CircleShape).border(1.dp, Ink.copy(alpha = 0.25f), CircleShape))
+        Box(Modifier.size(30.dp).background(SeatPalette[colour], CircleShape).border(1.dp, Ink.copy(alpha = 0.25f), CircleShape))
         DropdownMenu(open, onDismissRequest = { open = false }) {
             Box(Modifier.width(272.dp).padding(horizontal = 8.dp)) { ColourPicker(colour, taken) { open = false; onPick(it) } }
         }
