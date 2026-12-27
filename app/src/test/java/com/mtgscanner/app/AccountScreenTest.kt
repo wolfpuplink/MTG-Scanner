@@ -132,6 +132,42 @@ class AccountScreenTest {
         }
     }
 
+    @Test fun `someone else logging in on the same phone gets only their own cards`() {
+        val (repo, account) = phone("a")
+        val (_, other) = phone("b")
+        fun owned() = runBlocking { repo.ownedCount("a") }
+        fun saved() = compose.waitUntil(10_000) { account.state.value.run { savedAt != null && !working } }
+        runBlocking { repo.changeCollection("a", false, 3) }
+        account.signUp("me@example.com", "long enough")
+        saved()
+        compose.setContent { AppTheme { Surface { AccountScreen(account, onBack = {}) } } }
+        wait("Everything saved")
+        // Changed just before logging out, so it's sent then.
+        runBlocking { repo.changeCollection("a", false, 1) }
+        compose.onNodeWithText("Log out").performScrollTo().performClick()
+        wait("I forgot my password")
+        assertEquals(4, owned())
+        other.logIn("me@example.com", "long enough")
+        compose.waitUntil(10_000) { other.state.value.savedAt != null }
+
+        account.signUp("friend@example.com", "long enough")
+        saved()
+        assertEquals("nothing of the first person's", 0, owned())
+        runBlocking { repo.changeCollection("a", false, 9) }
+        compose.waitUntil(10_000) { !account.state.value.working }
+        compose.onNodeWithText("Empty this account").performScrollTo().performClick()
+        wait("friend@example.com are deleted")
+        compose.onNodeWithText("Empty").performClick()
+        wait("This account is empty now")
+        assertEquals(0, owned())
+
+        compose.onNodeWithText("Log out").performScrollTo().performClick()
+        wait("I forgot my password")
+        account.logIn("me@example.com", "long enough")
+        saved()
+        assertEquals("theirs again, without being asked", 4 to false, owned() to account.state.value.choosing)
+    }
+
     @Test fun `a phone with its own cards waits for an answer`() {
         val (repoA, a) = phone("a")
         val (repoB, b) = phone("b")

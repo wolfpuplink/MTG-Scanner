@@ -133,7 +133,9 @@ class AccountManager(
         start(firebase.signUp(email.trim(), password).also { friends.setFirstName(it.uid, name) })
     }
 
-    private fun start(new: Login) {
+    private suspend fun start(new: Login) {
+        // Whoever was logged in before keeps their own.
+        sync.switchTo(new)
         login = new
         prefs.edit { putString("uid", new.uid); putString("email", new.email); putString("refreshToken", new.refreshToken); remove("savedAt") }
         _state.value = AccountState(new.email, working = true)
@@ -148,11 +150,25 @@ class AccountManager(
         _state.update { it.copy(message = "If there's an account for ${email.trim()}, an email is on its way with a link to choose a new password.") }
     }
 
-    /** Everything stays on the phone. */
+    /** Everything stays on the phone until someone else logs in, and is theirs again when they do. */
     fun logOut() = act {
+        // The last changes may not have been sent yet. If they can't be now, they're kept here.
+        login?.takeIf { !_state.value.choosing }?.let {
+            try { sync.sync(it) } catch (e: IOException) { } catch (e: ChoiceNeededException) { }
+        }
         clearLogin()
         friends.forget()
         _state.value = AccountState()
+    }
+
+    /** Deletes everything in the account, here and online, but not the account. */
+    fun empty() = act {
+        val current = login?.takeIf { !_state.value.choosing } ?: return@act
+        sync.clear(current)
+        val now = System.currentTimeMillis()
+        prefs.edit { putLong("savedAt", now) }
+        _state.update { it.copy(savedAt = now, message = "This account is empty now.") }
+        friends.afterSync()
     }
 
     /** Deletes the account and everything saved in it, but nothing on the phone. */
