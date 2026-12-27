@@ -29,6 +29,7 @@ Android app that photographs a Magic: The Gathering card, reads it on-device wit
 - **Import a decklist** — paste a list from Moxfield, Archidekt, MTG Arena and the like. The app uses copies you own that no other deck needs, and marks the rest as missing, with what they cost.
 - **Missing cards** — see, share and tick off what a deck still needs. Scanning a missing card into the deck ticks it off too.
 - **Deck formats and commanders** — choose a format, then star your commander, or two that can pair (partners, backgrounds, Doctor's companions). *Check deck* reports legality, stats and, for Commander, the bracket, Game Changers and combos.
+- **Deck scores** — *Check deck* rates Commander decks out of 100 for power, mana and balance (enough ramp, card draw, removal and board wipes), shows where the points come from and what would help most. Other formats get the mana score. *Compare decks* shows how a change moves mana and balance.
 - **Bracket badge** — Commander decks show their estimated bracket on the Decks tab and on their own page. It is worked out again after the deck changes.
 - **List and column views** — see a deck as a list or as stacks of overlapping cards, grouped by type or mana value. Tap a heading to fold its cards away.
 - **Deck tags** — label decks Lifegain, Mill or anything you like, and filter the Decks tab by tag.

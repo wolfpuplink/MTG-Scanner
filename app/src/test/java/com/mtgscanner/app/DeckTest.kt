@@ -9,7 +9,9 @@ import com.mtgscanner.app.ui.AppTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.mtgscanner.app.data.nameQueries
@@ -241,17 +243,97 @@ class DeckTest {
         )
     }
 
-    @Test fun `check screen`() {
+    // ---------- Scores ----------
+
+    @Test fun `what lands give`() {
+        fun gives(type: String, text: String = "") = landColours(card("Land", type, text), setOf('W', 'U', 'G')).joinToString("")
+        assertEquals("U", gives("Basic Land — Island", "({T}: Add {U}.)"))
+        assertEquals("WU", gives("Land — Plains Island"))
+        assertEquals("only the deck's colours", "G", gives("Land", "{T}: Add {B} or {G}."))
+        assertEquals("WUG", gives("Land", "{T}: Add one mana of any color in your commander's color identity."))
+        assertEquals("WUG", gives("Land — Desert", "This land enters tapped. As it enters, choose a color.\n{T}: Add one mana of the chosen color."))
+        assertEquals("WU", gives("Land", "{T}, Pay 1 life, Sacrifice this land: Search your library for a Plains or Island card, put it onto the battlefield, then shuffle."))
+        assertEquals("WUG", gives("Land", "{T}, Sacrifice this land: Search your library for a basic land card, put it onto the battlefield tapped."))
+        assertEquals("", gives("Land", "{T}: Add {C}. {2}, {T}, Sacrifice this land: Destroy target nonbasic land. Its controller searches their library for a basic land card."))
+    }
+
+    @Test fun `colours a cost needs`() {
+        fun needs(cost: String) = colourNeeds(card("X").copy(manaCost = cost)).mapKeys { it.key.joinToString("") }
+        assertEquals(mapOf("G" to 2, "W" to 1), needs("{2}{G}{G}{W}"))
+        assertEquals("either will do", mapOf("GW" to 2), needs("{G/W}{G/W}"))
+        assertEquals("can be paid otherwise", emptyMap<String, Int>(), needs("{X}{2/W}{G/P}{C}"))
+        assertEquals("the front", mapOf("U" to 1), needs("{U} // {4}{R}{R}"))
+    }
+
+    private val scoreTags = mapOf(
+        "Ramp" to listOf(CardTag.RAMP, CardTag.TUTOR), "Draw" to listOf(CardTag.DRAW), "Answer" to listOf(CardTag.REMOVAL),
+        "Wipe" to listOf(CardTag.BOARD_WIPE), "Tutor" to listOf(CardTag.TUTOR),
+    )
+    private fun spell(name: String, mana: Double, cost: String = "{G}") = card(name, "Sorcery", manaValue = mana).copy(manaCost = cost)
+
+    /** A hundred cards that follow all the rules of thumb. */
+    private fun solid(lands: Int = 37, forests: Int = lands) = listOf(
+        item(card("Boss", "Legendary Creature", manaValue = 3.0).copy(manaCost = "{2}{G}"), commander = true),
+        item(card("Forest", "Basic Land — Forest", manaValue = 0.0), forests), item(card("Wastes", "Basic Land", "{T}: Add {C}.", manaValue = 0.0), lands - forests),
+        item(spell("Ramp", 2.0), 10), item(spell("Draw", 3.0), 10), item(spell("Answer", 2.0), 10), item(spell("Wipe", 5.0), 3),
+        item(spell("Other", 3.0), 99 - 33 - lands),
+    ).filter { it.quantity > 0 }
+
+    private fun scores(cards: List<DeckCardItem>, report: SpellbookReport? = none, tags: Map<String, List<CardTag>>? = scoreTags) =
+        deckScores(DeckFormat.COMMANDER, cards, tags, estimateBracket(cards, report), report).associateBy { it.kind }
+
+    @Test fun `mana score`() {
+        assertEquals("Karsten's example of 38 lands", 38, Math.round(landsNeeded(DeckFormat.COMMANDER, 3.0, 10)).toInt())
+        fun mana(cards: List<DeckCardItem>) = scores(cards).getValue(ScoreKind.MANA)
+        val good = mana(solid())
+        assertEquals(good.toString(), 100 to null, good.total to good.tip)
+        val few = mana(solid(28))
+        assertTrue(few.toString(), few.total in 60..75 && Regex("Add about \\d+ lands\\.").matches(few.tip!!))
+        val wrong = mana(solid(37, forests = 8))
+        assertTrue(wrong.toString(), wrong.parts[1].points < 15 && "green" in wrong.tip!!)
+        assertEquals("no lands at all", 0, mana(solid().map { if (it.card.mainType == "Land") item(spell("Big", 7.0), it.quantity) else it }).parts[1].points)
+        assertEquals("colourless", 40, mana(solid().map { it.copy(card = it.card.copy(manaCost = "{3}")) }).parts[1].points)
+    }
+
+    @Test fun `balance and power scores`() {
+        val good = scores(solid())
+        assertEquals(100, good.getValue(ScoreKind.BALANCE).total)
+        val power = good.getValue(ScoreKind.POWER)
+        assertEquals("finding lands isn't tutoring", listOf(0, 0, 0), power.parts.take(3).map { it.points })
+        val plain = scores(solid(), tags = mapOf("Draw" to listOf(CardTag.DRAW))).getValue(ScoreKind.BALANCE)
+        assertEquals(30 to "Needs work", plain.total to plain.word)
+        assertEquals("Add about 10 more removal or counterspells.", plain.tip)
+
+        val strong = solid().filter { it.card.name != "Other" } + changers("A", "B", "C", "D", "E", "F") + item(spell("Tutor", 1.0), 8) + item(spell("Fast", 0.0), 15)
+        val top = scores(strong, none.copy(combos = listOf(combo(two = true)))).getValue(ScoreKind.POWER)
+        assertEquals(listOf(25, 25, 20), top.parts.take(3).map { it.points })
+        assertEquals("Very strong", top.word)
+        assertTrue("may be higher" in scores(strong, null).getValue(ScoreKind.POWER).parts[1].detail)
+    }
+
+    @Test fun `when there's nothing to score`() {
+        val part = solid().filter { it.card.name != "Forest" }
+        assertEquals(emptyMap<ScoreKind, DeckScore>(), scores(part))
+        assertEquals(27, cardsToScore(DeckFormat.COMMANDER, part))
+        assertEquals("only mana without tags", setOf(ScoreKind.MANA), scores(solid(), tags = null).keys)
+        assertEquals("only mana in other formats", listOf(ScoreKind.MANA), deckScores(DeckFormat.MODERN, solid(), scoreTags, null, null).map { it.kind })
+    }
+
+    @Test fun `check screen`() = checkScreen(LookStyle.CLASSIC, "4-deck-check")
+    @Test fun `check screen among the stars`() = checkScreen(LookStyle.STARS, "4-deck-check-stars")
+
+    private fun checkScreen(style: LookStyle, name: String) {
         val cards = legalDeck() + changers("Rhystic Study", "Chrome Mox") +
             (1..7).flatMap { mv -> List(8 - mv) { item(card("Spell $mv-$it", identity = "U", manaValue = mv.toDouble())) } }
         val report = none.copy(combos = listOf(combo(two = true)))
         compose.setContent {
-            AppTheme {
+            AppTheme(Look(style = style)) {
                 Surface {
                     DeckCheckContent(
                         DeckCheck(
                             DeckFormat.COMMANDER, cards, deckProblems(DeckFormat.COMMANDER, cards), deckStats(cards),
                             estimateBracket(cards, report), report,
+                            deckScores(DeckFormat.COMMANDER, solid(33, forests = 24), scoreTags, estimateBracket(cards, report), report),
                         ),
                         onRetry = {},
                     )
@@ -260,10 +342,19 @@ class DeckTest {
         }
         compose.onNodeWithText("Bracket 4: High-Power").assertExists()
         compose.onNode(hasText("Two-card combo: A + B", substring = true)).assertExists()
-        val view = compose.activity.window.decorView
-        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
-        compose.runOnUiThread { view.draw(Canvas(bitmap)) }
-        File("build/screens/4-deck-check.png").apply { parentFile!!.mkdirs() }.outputStream()
-            .use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        fun shot(file: String) {
+            compose.waitForIdle()
+            val view = compose.activity.window.decorView
+            val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            compose.runOnUiThread { view.draw(Canvas(bitmap)) }
+            File("build/screens/$file.png").apply { parentFile!!.mkdirs() }.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        compose.onNodeWithText("Mana: Add about 4 lands.").assertExists()
+        shot("$name-closed")
+        compose.onNodeWithContentDescription("Mana: 85 out of 100, Good").performClick()
+        compose.onNodeWithText("Early plays").assertExists()
+        shot(name)
+        compose.onNodeWithContentDescription("Mana: 85 out of 100, Good").performClick()
+        compose.onNodeWithText("Early plays").assertDoesNotExist()
     }
 }

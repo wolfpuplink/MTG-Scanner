@@ -732,6 +732,7 @@ interface MtgDao {
 
     // Card tags
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertTags(tags: List<CardTags>)
+    @Query("SELECT EXISTS (SELECT 1 FROM card_tags)") suspend fun hasTags(): Boolean
     @Query("DELETE FROM card_tags") suspend fun clearTags()
 
     @Query(

@@ -1,5 +1,7 @@
 package com.mtgscanner.app.ui
 
+import com.mtgscanner.app.data.deckScores
+import com.mtgscanner.app.data.CardTag
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -64,6 +66,8 @@ fun CompareScreen(first: Long?, library: LibraryViewModel, onBack: () -> Unit, o
     val loaded by remember(leftId, rightId) {
         combine(library.deckCards(leftId), library.deckCards(rightId)) { a, b -> Both(leftId, rightId, a, b) }
     }.collectAsStateWithLifecycle(null)
+    val tags by library.cardTags.collectAsStateWithLifecycle()
+    val tagStatus by library.tagStatus.collectAsStateWithLifecycle()
     val leftOf = leftColour()
     val rightOf = rightColour()
     var showSame by rememberSaveable { mutableStateOf(false) }
@@ -91,7 +95,7 @@ fun CompareScreen(first: Long?, library: LibraryViewModel, onBack: () -> Unit, o
                     val (_, _, a, b) = both
                     val result = remember(a, b) { compareDecks(a, b) }
                     WideList(contentPadding = PaddingValues(bottom = 32.dp)) {
-                        line("numbers") { Box(Modifier.readable().padding(horizontal = 16.dp, vertical = 6.dp)) { Numbers(left, right, a, b) } }
+                        line("numbers") { Box(Modifier.readable().padding(horizontal = 16.dp, vertical = 6.dp)) { Numbers(left, right, a, b, if (tagStatus.ready) tags else null) } }
                         line("curves") { Box(Modifier.readable().padding(horizontal = 16.dp, vertical = 6.dp)) { Curves(left.name, right.name, a, b) } }
                         // Only then are the first deck's cards there to build on.
                         if (TEST_DECK !in left.tags && TEST_DECK in right.tags) {
@@ -162,7 +166,7 @@ private fun DeckChoice(label: String, chosen: DeckSummary?, decks: List<DeckSumm
 }
 
 @Composable
-private fun Numbers(left: DeckSummary, right: DeckSummary, a: List<DeckCardItem>, b: List<DeckCardItem>) = Section {
+private fun Numbers(left: DeckSummary, right: DeckSummary, a: List<DeckCardItem>, b: List<DeckCardItem>, tags: Map<String, List<CardTag>>?) = Section {
     fun value(cards: List<DeckCardItem>) = cards.sumOf { (it.card.eurValue(it.foil) ?: 0.0) * it.quantity }
     val statsA = deckStats(a)
     val statsB = deckStats(b)
@@ -187,6 +191,11 @@ private fun Numbers(left: DeckSummary, right: DeckSummary, a: List<DeckCardItem>
     number("Cards", a.sumOf { it.quantity }.toDouble(), b.sumOf { it.quantity }.toDouble(), whole)
     number("Average mana", statsA.averageManaValue, statsB.averageManaValue) { String.format(Locale.getDefault(), "%.2f", it) }
     if (listOf(left, right).all { it.format == DeckFormat.COMMANDER.key && it.bracket != null }) number("Bracket", left.bracket!!.toDouble(), right.bracket!!.toDouble(), whole)
+    fun scores(deck: DeckSummary, cards: List<DeckCardItem>) =
+        deckScores(DeckFormat.of(deck.format) ?: DeckFormat.COMMANDER, cards, tags, null, null).associate { it.kind to it.total }
+    val scoresA = remember(left, a, tags) { scores(left, a) }
+    val scoresB = remember(right, b, tags) { scores(right, b) }
+    scoresA.forEach { (kind, score) -> scoresB[kind]?.let { number("${kind.label} score", score.toDouble(), it.toDouble(), whole) } }
     val typesA = statsA.types.toMap()
     val typesB = statsB.types.toMap()
     (typesA.keys + typesB.keys).sortedByDescending { (typesA[it] ?: 0) + (typesB[it] ?: 0) }.forEach { type ->
