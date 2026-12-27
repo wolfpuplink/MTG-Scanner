@@ -849,6 +849,7 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
         val report = if (isCommander) runCatchingIo { spellbook.check(cards) } else null
         val bracket = if (isCommander) estimateBracket(cards, report) else null
         if (bracket != null && report != null) saveBracket(deckId, cards, bracket)
+        val tags = if (dao.hasTags()) tagsOf(cards.map { it.card }) else null
         return DeckCheck(
             format = format,
             cards = cards,
@@ -856,6 +857,8 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
             stats = deckStats(cards),
             bracket = bracket,
             spellbook = report,
+            scores = deckScores(format, cards, tags, bracket, report),
+            tagsKnown = tags != null,
         )
     }
 

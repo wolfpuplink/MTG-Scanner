@@ -178,4 +178,7 @@ data class DeckCheck(
     val bracket: BracketEstimate?,
     /** Null when it wasn't needed or couldn't be reached. */
     val spellbook: SpellbookReport?,
+    val scores: List<DeckScore> = emptyList(),
+    /** False until the list of what cards do has been downloaded, without which only mana can be scored. */
+    val tagsKnown: Boolean = true,
 )
