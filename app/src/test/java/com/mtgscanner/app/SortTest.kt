@@ -76,7 +76,7 @@ class SortTest {
         var boxes by mutableStateOf(false)
         compose.setContent {
             AppTheme {
-                Surface { if (boxes) CollectionScreen(library, {}, {}, {}, {}, {}) else PileScreen(Pile.ALL, library, {}, {}) }
+                Surface { if (boxes) CollectionScreen(library, {}, {}, {}, {}, {}, {}) else PileScreen(Pile.ALL, library, {}, {}, {}) }
             }
         }
         fun top(text: String) = compose.onNodeWithText(text, useUnmergedTree = true).getUnclippedBoundsInRoot().top.value

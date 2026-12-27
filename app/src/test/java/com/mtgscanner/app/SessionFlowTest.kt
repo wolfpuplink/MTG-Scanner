@@ -75,10 +75,10 @@ class SessionFlowTest {
                     when (where) {
                         "history" -> HistoryScreen(library, {}, {}, onOpenSession = { assertEquals(session, it); where = "session" })
                         "session" -> SessionScreen(session, library, onBack = {}, onOpenCard = {})
-                        "folder" -> FolderScreen(binder, library, {}, {}, onAddCards = { where = "add" }, onImport = {})
-                        "add" -> AddToFolderScreen(binder, library, onDone = { where = "folder" })
-                        "pile" -> PileScreen(pile, library, onBack = { where = "collection" }, {})
-                        else -> CollectionScreen(library, {}, {}, onOpenFolder = { where = "folder" }, onOpenPile = { pile = it; where = "pile" }, onImport = {})
+                        "folder" -> FolderScreen(binder, library, {}, {}, onAddCards = { where = "add" }, onAddNew = {}, onImport = {})
+                        "add" -> AddToFolderScreen(binder, library, onDone = { where = "folder" }, onAddNew = {})
+                        "pile" -> PileScreen(pile, library, onBack = { where = "collection" }, {}, {})
+                        else -> CollectionScreen(library, {}, {}, onOpenFolder = { where = "folder" }, onOpenPile = { pile = it; where = "pile" }, onImport = {}, onAddCards = {})
                     }
                 }
             }

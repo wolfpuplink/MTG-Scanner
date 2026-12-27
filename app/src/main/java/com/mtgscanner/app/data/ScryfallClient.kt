@@ -155,6 +155,19 @@ class ScryfallClient : GameCards {
         }
     }
 
+    /** Looks for [query], or for the card with the name nearest to [text] if that finds nothing. */
+    suspend fun search(text: String, query: String): FoundCards {
+        val url = BASE.newBuilder().addPathSegments("cards/search").addQueryParameter("q", query).addQueryParameter("order", "edhrec").build()
+        val result = get(url)
+        val data = result?.optJSONArray("data")
+        if (data == null || data.length() == 0) {
+            val near = if (text.trim().length < 3) null else named(text.trim())
+            return listOfNotNull(near).let { FoundCards(it, it.size) }
+        }
+        val cards = (0 until data.length()).map { parseCard(data.getJSONObject(it)) }
+        return FoundCards(cards.nearestFirst(text), result.optInt("total_cards", cards.size))
+    }
+
     /** The first page of cards matching a search, most played on EDHREC first. */
     suspend fun mostPlayed(query: String): List<Card> {
         val url = BASE.newBuilder()

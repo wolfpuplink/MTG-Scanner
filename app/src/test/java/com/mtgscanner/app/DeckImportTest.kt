@@ -87,7 +87,7 @@ class DeckImportTest {
 
         // A copy that turns up spare is used rather than counted twice.
         repo.changeDeck(busy, "bear", false, -1)
-        assertEquals(true, "Bear" in repo.spareNames.first())
+        assertEquals(true, "Bear" in repo.spareCounts.first())
         repo.gotCard(deck, "bear", false)
         assertEquals(1 to 0, deck(deck)["bear"])
         assertEquals(1, owned()["bear"])

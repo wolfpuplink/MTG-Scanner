@@ -82,10 +82,10 @@ class PickingTest {
         compose.setContent {
             AppTheme {
                 when (page) {
-                    "unsorted" -> PileScreen(Pile.UNSORTED, library, {}, {})
-                    "all" -> PileScreen(Pile.ALL, library, {}, {})
-                    "box" -> FolderScreen(box, library, {}, {}, {}, {})
-                    else -> CollectionScreen(library, {}, {}, {}, {}, {})
+                    "unsorted" -> PileScreen(Pile.UNSORTED, library, {}, {}, {})
+                    "all" -> PileScreen(Pile.ALL, library, {}, {}, {})
+                    "box" -> FolderScreen(box, library, {}, {}, {}, {}, {})
+                    else -> CollectionScreen(library, {}, {}, {}, {}, {}, {})
                 }
             }
         }
