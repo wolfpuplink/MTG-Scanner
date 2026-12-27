@@ -1,6 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Used by Android's themed icons, which only look at the shape. -->
+<!-- Used by Android's themed icons, which only look at the shape: the front card with the wolf cut out of it. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#FFFFFF" android:fillType="evenOdd" android:pathData="M54,43 L47,39.5 L35,24.5 L31.5,45 L26.5,60.5 L33.5,60.5 L32,68 L40,68.5 L45,77 L54,83 L63,77 L68,68.5 L76,68 L74.5,60.5 L81.5,60.5 L76.5,45 L73,24.5 L61,39.5 Z M38.6,52.2 L46.6,56.6 L45.4,59.6 L41,57.8 Z M69.4,52.2 L61.4,56.6 L62.6,59.6 L67,57.8 Z M36.8,30.5 L42.3,39 L35,42.2 Z M71.2,30.5 L65.7,39 L73,42.2 Z M54,70 L49.6,70 L51.2,74 L54,76.4 L56.8,74 L58.4,70 Z M54,27 C54.7,31.6 56,33 60.4,33.8 C56,34.6 54.7,36 54,40.6 C53.3,36 52,34.6 47.6,33.8 C52,33 53.3,31.6 54,27 Z" />
+    <group android:pivotX="54" android:pivotY="54" android:scaleX="0.92" android:scaleY="0.92">
+        <group android:pivotX="54" android:pivotY="54" android:rotation="-11">
+            <path android:fillColor="#00000000" android:strokeColor="#FFFFFF" android:strokeWidth="1.6" android:pathData="M37,24 H71 A4,4 0 0 1 75,28 V79 A4,4 0 0 1 71,83 H37 A4,4 0 0 1 33,79 V28 A4,4 0 0 1 37,24 Z" />
+        </group>
+        <group android:pivotX="54" android:pivotY="54" android:rotation="7">
+            <path android:fillColor="#FFFFFF" android:fillType="evenOdd" android:pathData="M37,24.5 H71 A4,4 0 0 1 75,28.5 V79.5 A4,4 0 0 1 71,83.5 H37 A4,4 0 0 1 33,79.5 V28.5 A4,4 0 0 1 37,24.5 Z M54.00,47.40 L49.80,45.30 L42.60,36.30 L40.50,48.60 L37.50,57.90 L41.70,57.90 L40.80,62.40 L45.60,62.70 L48.60,67.80 L54.00,71.40 L59.40,67.80 L62.40,62.70 L67.20,62.40 L66.30,57.90 L70.50,57.90 L67.50,48.60 L65.40,36.30 L58.20,45.30 Z M44.76,52.92 L49.56,55.56 L48.84,57.36 L46.20,56.28 Z M63.24,52.92 L58.44,55.56 L59.16,57.36 L61.80,56.28 Z M43.68,39.90 L46.98,45.00 L42.60,46.92 Z M64.32,39.90 L61.02,45.00 L65.40,46.92 Z M54.00,63.60 L51.36,63.60 L52.32,66.00 L54.00,67.44 L55.68,66.00 L56.64,63.60 Z" />
+        </group>
+    </group>
 </vector>
