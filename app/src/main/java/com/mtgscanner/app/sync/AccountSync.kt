@@ -24,11 +24,58 @@ class AccountSync(private val store: SyncStore, private val firebase: FirebaseCl
 
     /** Forgets the account, so that the next one starts afresh. The phone's own data stays. */
     suspend fun forget() {
+        store.read().synced?.let { saves(it.uid).deleteRecursively() }
         store.setBase(emptyMap(), Synced("", List(FirebaseClient.PARTS) { 0 }))
-        folder.deleteRecursively()
+    }
+
+    /**
+     * Makes sure that what's on the phone is [login]'s. What belongs to another account is put aside with the changes
+     * that account doesn't have yet, and comes back when it logs in here again. What belongs to no account stays.
+     */
+    suspend fun switchTo(login: Login) {
+        val state = store.read()
+        val owner = state.synced?.uid.orEmpty()
+        if (owner.isEmpty() || owner == login.uid) return
+        // Written first, so that nothing is lost if the app is closed halfway.
+        aside(owner).write(state)
+        val file = aside(login.uid)
+        store.swap(login.uid, file.takeIf { it.exists() }?.readState(login.uid))
+        file.delete()
+    }
+
+    /** Empties the account, here and online. */
+    suspend fun clear(login: Login) {
+        sync(login)
+        store.clear()
+        sync(login)
+    }
+
+    private fun saves(uid: String) = File(folder, "saves-$uid")
+    private fun aside(uid: String) = File(folder, "aside-$uid")
+
+    private fun File.write(state: SyncStore.State) {
+        val json = JSONObject()
+            .put("revisions", JSONArray(state.synced!!.revisions))
+            .put("records", state.records.toJson())
+            .put("base", state.base.mapValues { Record(it.value, 0) }.toJson())
+        parentFile!!.mkdirs()
+        val new = File("$path.new")
+        new.writeBytes(zip(json))
+        if (!new.renameTo(this)) throw IOException("Couldn't write to the phone's storage")
+    }
+
+    private fun File.readState(uid: String): SyncStore.State {
+        val json = unzip(readBytes())
+        val revisions = json.getJSONArray("revisions")
+        return SyncStore.State(
+            json.getJSONObject("records").toRecords(), json.getJSONObject("base").toRecords().mapValues { it.value.value },
+            Synced(uid, List(revisions.length(), revisions::getLong)),
+        )
     }
 
     suspend fun sync(login: Login, first: FirstSync? = null) {
+        moveOldSaves()
+        switchTo(login)
         // Another device may save in the middle, in which case it starts over with that device's changes.
         repeat(ATTEMPTS) {
             try {
@@ -49,7 +96,7 @@ class AccountSync(private val store: SyncStore, private val firebase: FirebaseCl
         var local = store.read()
         val known = local.synced?.takeIf { it.uid == login.uid }
         val revisions = head?.revisions ?: List(FirebaseClient.PARTS) { 0L }
-        if (known?.revisions == revisions && !local.changed) return true
+        if (head != null && known?.revisions == revisions && !local.changed) return true
 
         // Parts that haven't changed online are as they were.
         val base = if (known == null) emptyMap() else local.base
@@ -83,11 +130,11 @@ class AccountSync(private val store: SyncStore, private val firebase: FirebaseCl
             val byPart = merged.entries.groupBy { part(it.key) }
             val parts = dirty.associateWith { p -> pack(byPart[p].orEmpty().associate { it.key to it.value }) }
             if (parts.values.any { it.size > MAX_PART }) throw AccountException("There's more here than an account can hold.")
-            keepSave(id, synced, merged)
+            keepSave(login, id, synced, merged)
             firebase.save(login, head, synced.revisions, (listOf(id) + head?.saves.orEmpty()).take(KEPT_SAVES), parts)
         }
         store.apply(seen, merged, synced)
-        folder.deleteRecursively()
+        saves(login.uid).deleteRecursively()
         return true
     }
 
@@ -95,7 +142,8 @@ class AccountSync(private val store: SyncStore, private val firebase: FirebaseCl
      * When the connection drops during a save, there's no telling whether it arrived. If it did, the same changes must
      * not count again, so what was sent is kept until then.
      */
-    private fun keepSave(id: String, synced: Synced, records: Records) {
+    private fun keepSave(login: Login, id: String, synced: Synced, records: Records) {
+        val folder = saves(login.uid)
         folder.mkdirs()
         val file = File(folder, "$id.new")
         file.writeBytes(pack(records))
@@ -104,10 +152,20 @@ class AccountSync(private val store: SyncStore, private val firebase: FirebaseCl
     }
 
     private suspend fun recoverSave(login: Login, head: Head?) {
+        val folder = saves(login.uid)
         val id = head?.saves?.firstOrNull { File(folder, it).exists() } ?: return
         val (uid, revisions) = File(folder, "$id.account").readLines()
         if (uid == login.uid) store.setBase(unpack(File(folder, id).readBytes()), Synced(uid, revisions.split(",").map { it.toLong() }))
         folder.deleteRecursively()
+    }
+
+    /** Before v2.1.205 all accounts' saves were kept together. */
+    private fun moveOldSaves() {
+        folder.listFiles().orEmpty().filter { it.name.endsWith(".account") }.forEach { note ->
+            val to = saves(note.readLines().first()).apply { mkdirs() }
+            File(folder, note.name.removeSuffix(".account")).takeIf { it.exists() }?.let { it.renameTo(File(to, it.name)) }
+            note.renameTo(File(to, note.name))
+        }
     }
 
     companion object {
@@ -118,20 +176,20 @@ class AccountSync(private val store: SyncStore, private val firebase: FirebaseCl
 
         private fun part(key: String) = (CRC32().apply { update(key.toByteArray()) }.value % FirebaseClient.PARTS).toInt()
 
-        fun pack(records: Records): ByteArray {
-            val json = JSONObject()
-            records.forEach { (key, record) -> json.put(key, JSONArray().put(record.at).put(record.value)) }
-            return ByteArrayOutputStream().also { out -> GZIPOutputStream(out).use { it.write(json.toString().toByteArray()) } }.toByteArray()
-        }
+        fun pack(records: Records) = zip(records.toJson())
+        fun unpack(data: ByteArray): Records = if (data.isEmpty()) emptyMap() else unzip(data).toRecords()
 
-        fun unpack(data: ByteArray): Records {
-            if (data.isEmpty()) return emptyMap()
-            val json = JSONObject(GZIPInputStream(ByteArrayInputStream(data)).use { it.readBytes() }.decodeToString())
-            return json.keys().asSequence().associateWith { key ->
-                val record = json.getJSONArray(key)
-                // Written again, as another version of Android may write the same thing differently.
-                Record(JSONArray(record.getString(1)).toString(), record.getLong(0))
-            }
+        private fun zip(json: JSONObject) =
+            ByteArrayOutputStream().also { out -> GZIPOutputStream(out).use { it.write(json.toString().toByteArray()) } }.toByteArray()
+        private fun unzip(data: ByteArray) = JSONObject(GZIPInputStream(ByteArrayInputStream(data)).use { it.readBytes() }.decodeToString())
+
+        private fun Records.toJson() = JSONObject().also { json ->
+            forEach { (key, record) -> json.put(key, JSONArray().put(record.at).put(record.value)) }
+        }
+        private fun JSONObject.toRecords(): Records = keys().asSequence().associateWith { key ->
+            val record = getJSONArray(key)
+            // Written again, as another version of Android may write the same thing differently.
+            Record(JSONArray(record.getString(1)).toString(), record.getLong(0))
         }
     }
 }

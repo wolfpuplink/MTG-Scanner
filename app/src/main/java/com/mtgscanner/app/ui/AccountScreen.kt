@@ -63,7 +63,7 @@ fun AccountScreen(account: AccountManager, onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             if (state.email == null) LogInContent(state, account::logIn, account::signUp, account::resetPassword)
-            else LoggedInContent(state, account::choose, account::syncNow, account::logOut, account::deleteAccount)
+            else LoggedInContent(state, account::choose, account::syncNow, account::logOut, account::empty, account::deleteAccount)
         }
     }
 }
@@ -132,9 +132,10 @@ private fun PasswordField(password: String, onChange: (String) -> Unit, hint: St
 
 @Composable
 internal fun LoggedInContent(
-    state: AccountState, onChoose: (FirstSync) -> Unit, onSync: () -> Unit, onLogOut: () -> Unit, onDelete: (String) -> Unit,
+    state: AccountState, onChoose: (FirstSync) -> Unit, onSync: () -> Unit, onLogOut: () -> Unit, onEmpty: () -> Unit, onDelete: (String) -> Unit,
 ) {
     var deleting by remember { mutableStateOf(false) }
+    var emptying by remember { mutableStateOf(false) }
     var replacing by remember { mutableStateOf(false) }
     Column {
         Text("Logged in as", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -169,11 +170,20 @@ internal fun LoggedInContent(
     }
     OutlinedButton(onClick = onLogOut, enabled = !state.working, modifier = Modifier.fillMaxWidth()) { Text("Log out") }
     Text(
-        "Logging out leaves everything on this phone, but stops saving it to your account.",
+        "Logging out leaves everything on this phone, but stops saving it to your account. If someone else logs in here, they see only their own cards, and yours are back when you log in again.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+    if (!state.choosing) TextButton(onClick = { emptying = true }, enabled = !state.working) { Text("Empty this account", color = MaterialTheme.colorScheme.error) }
     TextButton(onClick = { deleting = true }, enabled = !state.working) { Text("Delete account", color = MaterialTheme.colorScheme.error) }
 
+    if (emptying) ConfirmDialog(
+        title = "Empty this account?",
+        body = "The collection, decks, boxes, scan sessions, players and results of ${state.email.orEmpty()} are deleted, online and on every phone that's logged in to it. " +
+            "The account, its friends and all other accounts stay as they are. This can't be undone.",
+        confirmLabel = "Empty",
+        onConfirm = { emptying = false; onEmpty() },
+        onDismiss = { emptying = false },
+    )
     if (replacing) ConfirmDialog(
         title = "Replace what's on this phone?",
         body = "The collection, decks, players and everything else on this phone make way for what's in your account. This can't be undone.",

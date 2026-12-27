@@ -52,6 +52,26 @@ class SyncStore(private val db: MtgDatabase) {
         sql.setSynced(synced)
     }
 
+    /**
+     * Puts another account's data on the phone in place of what's there: [there] if it was here before, or else nothing.
+     * Returns what was there.
+     */
+    suspend fun swap(uid: String, there: State?): State = db.withTransaction {
+        val sql = db.openHelper.writableDatabase
+        val now = refresh(sql)
+        val before = State(now.records, now.base, sql.synced())
+        val rows = write(sql, now.rows, there?.records.orEmpty())
+        save(sql, rows, there?.base.orEmpty(), before = now.rows)
+        sql.setSynced(there?.synced ?: Synced(uid, List(FirebaseClient.PARTS) { 0 }))
+        before
+    }
+
+    /** Deletes everything, which the account hears about at the next sync. */
+    suspend fun clear(): Unit = db.withTransaction {
+        val sql = db.openHelper.writableDatabase
+        write(sql, refresh(sql).rows, emptyMap())
+    }
+
     /** Gives rows the ids they have in the account. */
     suspend fun rename(keys: Map<String, String>) = db.withTransaction {
         val sql = db.openHelper.writableDatabase

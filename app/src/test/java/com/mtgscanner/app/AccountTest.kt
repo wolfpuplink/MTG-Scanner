@@ -191,7 +191,7 @@ class AccountTest {
         assertEquals(3, b.owned("a"))
         a.sync(); b.sync()
         assertEquals(listOf(4, 4), listOf(a.owned("a"), b.owned("a")))
-        assertFalse(a.folder.exists())
+        assertEquals("nothing is kept once it has arrived", emptyList<String>(), a.folder.list().orEmpty().toList())
     }
 
     @Test fun `a phone that has cards already gets a choice`() = runBlocking {
@@ -213,6 +213,83 @@ class AccountTest {
         assertEquals(a.contents(), combined.contents())
         assertEquals(3 to mapOf("Mine" to 0), a.owned("a") to a.decks())
         assertEquals("the same player isn't there twice", 1, a.repo.players.first().size)
+    }
+
+    /** Two people who take turns on one phone. */
+    @Test fun `each account keeps its own cards on a shared phone`() = runBlocking {
+        val (a, elsewhere) = pair { p ->
+            p.repo.changeCollection("a", false, 3)
+            val deck = p.repo.createDeck("Elves")
+            p.repo.addToDeck(deck, card("b"), false, owned = true, commander = false)
+            p.repo.createPlayer("Me", 1)
+        }
+        val first = a.login
+        val mine = a.contents()
+        val second = a.firebase.signUp("second$email", "password1")
+        suspend fun use(login: Login) { a.login = login; a.sync() }
+
+        // Not sent yet when the other one logs in, so it waits on the phone.
+        a.repo.changeCollection("c", false, 1)
+        val latest = a.contents()
+        use(second)
+        assertEquals("a new account starts empty", emptyMap<String, String>(), a.contents())
+        a.repo.changeCollection("b", false, 5)
+        a.sync()
+        val theirs = a.contents()
+
+        elsewhere.sync()
+        assertEquals("the first account is as it was", mine, elsewhere.contents())
+        elsewhere.repo.changeCollection("a", false, 1)
+        elsewhere.sync()
+
+        use(first)
+        assertEquals("both the waiting change and the other phone's", 4 to 1, a.owned("a") to a.owned("c"))
+        assertEquals(latest.keys, a.contents().keys)
+        assertEquals(mapOf("Elves" to 1), a.decks())
+        elsewhere.sync()
+        assertEquals(a.contents(), elsewhere.contents())
+
+        use(second)
+        assertEquals(theirs, a.contents())
+        val fresh = Phone()
+        fresh.login = fresh.firebase.logIn("second$email", "password1")
+        fresh.sync()
+        assertEquals(theirs, fresh.contents())
+    }
+
+    @Test fun `a save whose answer was lost counts once after someone else's turn`() = runBlocking {
+        assumeTrue(fake != null)
+        val (a, _) = pair { it.repo.changeCollection("a", false, 1) }
+        val first = a.login
+        val second = a.firebase.signUp("second$email", "password1")
+        a.repo.changeCollection("a", false, 1)
+        fake!!.loseNextAnswer = true
+        try { a.sync(); error("should have failed") } catch (e: IOException) { }
+        a.login = second
+        a.sync()
+        a.login = first
+        a.sync()
+        assertEquals(2, a.owned("a"))
+    }
+
+    @Test fun `emptying an account leaves others alone`() = runBlocking {
+        val (a, b) = pair { it.repo.changeCollection("a", false, 3); it.repo.createDeck("Elves") }
+        val first = a.login
+        a.login = a.firebase.signUp("second$email", "password1")
+        a.sync()
+        a.repo.changeCollection("b", false, 2)
+        a.repo.createDeck("Copy")
+        a.account.clear(a.login)
+        assertEquals(emptyMap<String, String>(), a.contents())
+        val fresh = Phone()
+        fresh.login = fresh.firebase.logIn("second$email", "password1")
+        fresh.sync()
+        assertEquals(emptyMap<String, String>(), fresh.contents())
+        a.login = first
+        a.sync()
+        assertEquals(3 to mapOf("Elves" to 0), a.owned("a") to a.decks())
+        b.sync()
+        assertEquals(a.contents(), b.contents())
     }
 
     @Test fun `logging in, out and deleting`() = runBlocking {
