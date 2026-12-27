@@ -9,6 +9,7 @@ import com.mtgscanner.app.ui.AppTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.room.Room
@@ -318,12 +319,15 @@ class DeckTest {
         assertEquals("only mana in other formats", listOf(ScoreKind.MANA), deckScores(DeckFormat.MODERN, solid(), scoreTags, null, null).map { it.kind })
     }
 
-    @Test fun `check screen`() {
+    @Test fun `check screen`() = checkScreen(LookStyle.CLASSIC, "4-deck-check")
+    @Test fun `check screen among the stars`() = checkScreen(LookStyle.STARS, "4-deck-check-stars")
+
+    private fun checkScreen(style: LookStyle, name: String) {
         val cards = legalDeck() + changers("Rhystic Study", "Chrome Mox") +
             (1..7).flatMap { mv -> List(8 - mv) { item(card("Spell $mv-$it", identity = "U", manaValue = mv.toDouble())) } }
         val report = none.copy(combos = listOf(combo(two = true)))
         compose.setContent {
-            AppTheme {
+            AppTheme(Look(style = style)) {
                 Surface {
                     DeckCheckContent(
                         DeckCheck(
@@ -338,13 +342,19 @@ class DeckTest {
         }
         compose.onNodeWithText("Bracket 4: High-Power").assertExists()
         compose.onNode(hasText("Two-card combo: A + B", substring = true)).assertExists()
-        compose.onNodeWithText("Mana").performClick()
+        fun shot(file: String) {
+            compose.waitForIdle()
+            val view = compose.activity.window.decorView
+            val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            compose.runOnUiThread { view.draw(Canvas(bitmap)) }
+            File("build/screens/$file.png").apply { parentFile!!.mkdirs() }.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        compose.onNodeWithText("Mana: Add about 4 lands.").assertExists()
+        shot("$name-closed")
+        compose.onNodeWithContentDescription("Mana: 85 out of 100, Good").performClick()
         compose.onNodeWithText("Early plays").assertExists()
-        compose.waitForIdle()
-        val view = compose.activity.window.decorView
-        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
-        compose.runOnUiThread { view.draw(Canvas(bitmap)) }
-        File("build/screens/4-deck-check.png").apply { parentFile!!.mkdirs() }.outputStream()
-            .use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        shot(name)
+        compose.onNodeWithContentDescription("Mana: 85 out of 100, Good").performClick()
+        compose.onNodeWithText("Early plays").assertDoesNotExist()
     }
 }

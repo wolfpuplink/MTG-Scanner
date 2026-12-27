@@ -1,15 +1,7 @@
 package com.mtgscanner.app.ui
 
 import com.mtgscanner.app.data.cardsToScore
-import com.mtgscanner.app.data.DeckScore
 import com.mtgscanner.app.data.DeckFormat
-import androidx.compose.ui.unit.Dp
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.material3.Icon
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.Icons
-import androidx.compose.foundation.shape.CircleShape
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
@@ -133,53 +125,13 @@ private fun ScoresSection(check: DeckCheck) = Section("Scores") {
         Text("Add ${cardCount(missing)} more to see the deck's scores.")
         return@Section
     }
-    check.scores.forEach { ScoreRow(it) }
+    ScoreRings(check.scores)
     val commander = check.format == DeckFormat.COMMANDER
     if (commander && !check.tagsKnown) Muted("Power and Balance need the card tags. Download them in Settings, then check the deck again.")
     Muted(
-        "Tap a score to see what it's made of. Scores are rules of thumb worked out by this app" +
+        "Tap a circle to see what it's made of. Scores are rules of thumb worked out by this app" +
             (if (commander) ", not official ratings." else ". Power and Balance are for Commander decks."),
     )
-}
-
-@Composable
-private fun ScoreRow(score: DeckScore) {
-    var open by rememberSaveable(score.kind) { mutableStateOf(false) }
-    Column(
-        Modifier.fillMaxWidth().clickable(onClickLabel = if (open) "Hide details" else "Show details") { open = !open }.padding(vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(score.kind.label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            Text(score.word, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("${score.total}", Modifier.padding(start = 12.dp), style = MaterialTheme.typography.titleLarge)
-            Icon(if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, contentDescription = null)
-        }
-        Bar(score.total / 100f, 10.dp)
-        if (!open) score.tip?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-        else {
-            Muted(score.kind.about)
-            score.parts.forEach { part ->
-                Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Row {
-                        Text(part.label, Modifier.weight(1f), fontWeight = FontWeight.Medium)
-                        Text("${part.points} of ${part.max}")
-                    }
-                    Bar(part.points / part.max.toFloat(), 4.dp)
-                    Muted(part.detail)
-                    part.tip?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-                }
-            }
-        }
-    }
-}
-
-/** The number is always beside it, so it says nothing to screen readers. */
-@Composable
-private fun Bar(share: Float, height: Dp) = Box(
-    Modifier.fillMaxWidth().height(height).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f), CircleShape),
-) {
-    Box(Modifier.fillMaxWidth(share).height(height).background(MaterialTheme.colorScheme.primary, CircleShape))
 }
 
 @Composable
