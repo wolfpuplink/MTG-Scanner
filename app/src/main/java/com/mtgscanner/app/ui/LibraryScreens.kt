@@ -1,5 +1,6 @@
 package com.mtgscanner.app.ui
 
+import com.mtgscanner.app.LookStyle
 import com.mtgscanner.app.data.db.DeckCardItem
 import com.mtgscanner.app.data.canJoin
 import com.mtgscanner.app.data.BoxOrder
@@ -577,7 +578,7 @@ private fun DeckTile(deck: DeckSummary, onClick: () -> Unit) {
         deck.coverUrl, deck.coverArtist, onClick,
         badge = deck.bracket?.takeIf { deck.format == DeckFormat.COMMANDER.key }?.let { "Bracket $it" },
         note = deck.tags.joinToString(" · ").ifEmpty { null },
-        tall = true,
+        tall = true, colours = deck.colours,
     )
 }
 
@@ -596,6 +597,8 @@ internal fun ArtTile(
     tall: Boolean = false,
     /** For tiles side by side on a phone. */
     small: Boolean = false,
+    /** Letters from WUBRG for the bands down the side. Empty for colourless, and null for no bands. */
+    colours: String? = null,
 ) {
     val fantasy = LocalFantasy.current != null
     val height = if (fantasy && tall) 160.dp else 132.dp
@@ -616,13 +619,19 @@ internal fun ArtTile(
             if (fantasy && artUrl == null) Brush.horizontalGradient(0f to Ink.copy(alpha = 0.6f), 0.7f to Color.Transparent)
             else Brush.verticalGradient(listOf(Color.Transparent, Ink.copy(alpha = 0.9f))),
         ))
+        val inset = if (LocalFantasy.current?.style == LookStyle.IRON) 9.dp else 0.dp
+        val bands = colours?.let { bandsWidth(it) + inset }
+        if (colours != null) Box(Modifier.matchParentSize().padding(vertical = inset).padding(end = inset), Alignment.CenterEnd) { ColourBands(colours) }
         TileFrame(Modifier.matchParentSize())
         // One column, so the tile grows with longer or larger text and the badge never covers the name.
         Column(
-            Modifier.fillMaxWidth().heightIn(min = height).padding(if (fantasy) 16.dp else 10.dp),
+            Modifier.fillMaxWidth().heightIn(min = height).then(
+                if (fantasy) Modifier.padding(start = 16.dp, top = 16.dp, end = bands?.plus(2.dp) ?: 16.dp, bottom = 16.dp)
+                else Modifier.padding(start = 10.dp, top = 10.dp, end = bands?.plus(2.dp) ?: 10.dp, bottom = 10.dp),
+            ),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+            Row(Modifier.fillMaxWidth().padding(end = if (bands == null) 0.dp else 6.dp), Arrangement.SpaceBetween) {
                 if (badge != null) FoilTag(badge, Modifier.padding(end = 8.dp), large = true) else Spacer(Modifier)
                 // Scryfall asks for the artist to be named wherever cropped art is shown.
                 artist?.let {

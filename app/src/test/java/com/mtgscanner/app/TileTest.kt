@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.mtgscanner.app.ui.AppTheme
@@ -46,7 +47,7 @@ class TileTest {
                         CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
                             ArtTile(
                                 "Hope Estheim", "Commander · 100 cards · created 22 Dec 2026", null, "Somebody With A Long Name", {},
-                                badge = "Bracket 4", note = "Lifegain · Mill", tall = true,
+                                badge = "Bracket 4", note = "Lifegain · Mill", tall = true, colours = if (scale == 1f) "WUBRG" else if (scale == 2f) "" else "UB",
                             )
                         }
                     }
@@ -59,6 +60,12 @@ class TileTest {
             val badge = badges[it].getUnclippedBoundsInRoot().bottom
             val name = names[it].getUnclippedBoundsInRoot().top
             assertTrue("$style at ${scales[it]}: badge ends at $badge, name starts at $name", badge <= name)
+        }
+        // The bands stand clear of the text.
+        listOf("White, Blue, Black, Red, Green", "Blue, Black", "Colourless").forEachIndexed { i, colours ->
+            val bands = compose.onNodeWithContentDescription(colours, useUnmergedTree = true).getUnclippedBoundsInRoot()
+            val line = compose.onAllNodesWithText("Commander · 100", substring = true, useUnmergedTree = true)[i].getUnclippedBoundsInRoot()
+            assertTrue("$style: the text ends at ${line.right}, the bands start at ${bands.left}", line.right <= bands.left)
         }
         val view = compose.activity.window.decorView
         val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
