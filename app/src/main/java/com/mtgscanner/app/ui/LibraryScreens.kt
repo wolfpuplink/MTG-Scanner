@@ -366,6 +366,7 @@ fun DeckDetailScreen(
     onCheck: () -> Unit,
     onIdeas: () -> Unit,
     onPlay: () -> Unit,
+    onPlaytest: () -> Unit,
     onAddCards: () -> Unit,
     /** What friends think of it. */
     reviews: @Composable () -> Unit = {},
@@ -412,6 +413,7 @@ fun DeckDetailScreen(
                     }
                     MoreMenu(
                         *listOfNotNull(
+                            if (list.isNullOrEmpty()) null else "Playtest" to onPlaytest,
                             if (list.isNullOrEmpty()) null else "Export decklist" to { shareText(context, deck?.name ?: "Decklist", deckListText(list)) },
                             if (deck == null || test) null else "Turn into a test deck" to { switching = true },
                             "Rename deck" to { renaming = true },
@@ -463,6 +465,7 @@ fun DeckDetailScreen(
                     onTags = { tagging = true },
                     onRecord = { showRecord = true },
                     onPlay = onPlay,
+                    onPlaytest = onPlaytest,
                     onBuild = if (test) ({ switching = true }) else null,
                     reviews = reviews,
                 )

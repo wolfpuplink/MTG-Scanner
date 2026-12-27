@@ -180,7 +180,7 @@ class AddCardsTest {
                 Surface {
                     when (page) {
                         "new" -> NewDeckContent { name, format, test -> library.createDeck(name, format, test) { id = it; page = "deck" } }
-                        "deck" -> DeckDetailScreen(id!!, library, {}, {}, {}, {}, {}, onAddCards = { page = "add" })
+                        "deck" -> DeckDetailScreen(id!!, library, {}, {}, {}, {}, {}, {}, onAddCards = { page = "add" })
                         else -> AddCardsScreen(id, null, library, onBack = { page = "deck" }, search = { text, query ->
                             queries += query
                             if (offline) null

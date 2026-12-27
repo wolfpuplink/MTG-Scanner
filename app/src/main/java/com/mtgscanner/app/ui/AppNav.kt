@@ -99,6 +99,7 @@ private object Routes {
     const val PLAYER = "player/{id}"
     const val GAME = "game/{deck}"
     const val DECK_IDEAS = "deck/{id}/ideas"
+    const val PLAYTEST = "deck/{id}/playtest"
     const val DECK_CHECK = "deck/{id}/check"
     const val SET = "set/{id}"
     const val PILE = "pile/{pile}"
@@ -123,6 +124,7 @@ private object Routes {
     fun folder(id: Long) = "folder/$id"
     fun folderAdd(id: Long) = "folder/$id/add"
     fun session(id: Long) = "session/$id"
+    fun playtest(id: Long) = "deck/$id/playtest"
     fun deckIdeas(id: Long) = "deck/$id/ideas"
     fun deckCheck(id: Long) = "deck/$id/check"
 }
@@ -453,8 +455,12 @@ fun AppNav(
                             onIdeas = { nav.navigate(Routes.deckIdeas(deckId)) },
                             onAddCards = { nav.navigate(Routes.addToDeck(deckId)) },
                             onPlay = { nav.navigate(Routes.game(deckId)) },
+                            onPlaytest = { nav.navigate(Routes.playtest(deckId)) },
                             reviews = { OwnDeckReviews(deckId, library, account, openReviews) },
                         )
+                    }
+                    composable(Routes.PLAYTEST, arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
+                        PlaytestScreen(entry.arguments?.getLong("id") ?: 0L, library, onBack = { nav.popBackStack() })
                     }
                     composable(Routes.DECK_IDEAS, arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
                         DeckIdeasScreen(entry.arguments?.getLong("id") ?: 0L, library, onBack = { nav.popBackStack() }, openCard)
