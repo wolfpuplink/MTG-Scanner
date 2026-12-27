@@ -564,6 +564,18 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
 
     suspend fun createTestDeck(name: String): Long = db.withTransaction { createDeck(name).also { dao.setDeckTags(it, listOf(TEST_DECK)) } }
 
+    /** Copies a deck to a test deck, to try changes on. The deck it's from stays as it is. */
+    suspend fun copyToTestDeck(deckId: Long): Long? = db.withTransaction {
+        val deck = dao.observeDeck(deckId).first() ?: return@withTransaction null
+        val copy = createTestDeck("${deck.name} (test)")
+        dao.setDeckFormat(copy, deck.format)
+        dao.setDeckTags(copy, listOf(TEST_DECK) + (deck.tags - TEST_DECK))
+        dao.observeDeckCards(deckId).first().forEach {
+            dao.upsertDeckCard(DeckCard(copy, it.card.id, it.foil, it.quantity, it.commander, wanted = it.quantity))
+        }
+        copy
+    }
+
     /** Turns a test deck into a real one, or back. A real one takes the spare copies there are, of any version, and misses the rest. */
     suspend fun setTestDeck(deckId: Long, test: Boolean) = db.withTransaction {
         val tags = dao.observeDeck(deckId).first()?.tags ?: return@withTransaction

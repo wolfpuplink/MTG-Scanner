@@ -135,7 +135,7 @@ class ShoppingTest {
         var shopping by mutableStateOf(false)
         compose.setContent {
             AppTheme(Look(style = LookStyle.STARS)) {
-                Surface { if (shopping) ShoppingScreen(library, {}, {}) else DecksScreen(library, {}, {}, { shopping = true }) }
+                Surface { if (shopping) ShoppingScreen(library, {}, {}) else DecksScreen(library, {}, {}, { shopping = true }, {}) }
             }
         }
         fun await(text: String) = compose.waitUntilAtLeastOneExists(hasText(text), 10_000)
