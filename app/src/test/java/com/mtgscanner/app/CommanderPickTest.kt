@@ -53,7 +53,7 @@ class CommanderPickTest {
             compose.onNodeWithContentDescription("Make $name your commander").performClick()
         }
         val library = viewModels(compose.activity)[LibraryViewModel::class.java]
-        compose.setContent { AppTheme { DeckDetailScreen(deck, library, {}, {}, {}, {}, {}) } }
+        compose.setContent { AppTheme { DeckDetailScreen(deck, library, {}, {}, {}, {}, {}, {}) } }
 
         star("Ann")
         compose.waitUntilAtLeastOneExists(hasText("Tap a star to add a second commander."), 10_000)

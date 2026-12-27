@@ -61,9 +61,9 @@ fun DeckImportScreen(library: LibraryViewModel, onBack: () -> Unit, onImported: 
         val list = read
         Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
             if (list != null) {
-                DeckImportPreview(list, busy) { name, format, ownAll, ownBasics ->
+                DeckImportPreview(list, busy) { name, format, ownAll, ownBasics, test ->
                     busy = true
-                    scope.launch { onImported(library.importDeck(name, format, list.cards, ownAll, ownBasics)) }
+                    scope.launch { onImported(library.importDeck(name, format, list.cards, ownAll, ownBasics, test)) }
                 }
                 return@Column
             }
@@ -114,7 +114,7 @@ fun DeckImportScreen(library: LibraryViewModel, onBack: () -> Unit, onImported: 
 internal fun DeckImportPreview(
     list: DeckImport,
     busy: Boolean,
-    onImport: (name: String, format: DeckFormat?, ownAll: Boolean, ownBasics: Boolean) -> Unit,
+    onImport: (name: String, format: DeckFormat?, ownAll: Boolean, ownBasics: Boolean, test: Boolean) -> Unit,
 ) {
     val count = list.cards.sumOf { it.quantity }
     val leader = list.cards.filter { it.commander }
@@ -122,10 +122,11 @@ internal fun DeckImportPreview(
     var format by remember { mutableStateOf(if (leader.isNotEmpty() || count == 100) DeckFormat.COMMANDER else null) }
     var ownAll by rememberSaveable { mutableStateOf(false) }
     var ownBasics by rememberSaveable { mutableStateOf(true) }
+    var test by rememberSaveable { mutableStateOf(false) }
 
     val wanted = list.plan.filter { it.wanted > 0 }
     val basics = wanted.filter { it.isBasic }.sumOf { it.wanted }
-    val missing = wanted.filter { !ownAll && !(ownBasics && it.isBasic) }
+    val missing = if (test) emptyList() else wanted.filter { !ownAll && !(ownBasics && it.isBasic) }
     val missingCount = missing.sumOf { it.wanted }
 
     Column(Modifier.fillMaxSize()) {
@@ -143,12 +144,14 @@ internal fun DeckImportPreview(
                     )
                     list.corrected.forEach { (typed, card) -> Text("Read “$typed” as $card") }
                     if (list.leftOut > 0) Text("Left out ${cardCount(list.leftOut)} from the sideboard or maybeboard.")
-                    if (basics > 0) Choice("I have the basic lands", "Adds $basics to your collection", ownBasics || ownAll, !ownAll) { ownBasics = it }
-                    if (wanted.size > wanted.count { it.isBasic }) {
+                    Choice("Only try it out", "Makes a test deck, which leaves your collection as it is", test) { test = it }
+                    if (basics > 0 && !test) Choice("I have the basic lands", "Adds $basics to your collection", ownBasics || ownAll, !ownAll) { ownBasics = it }
+                    if (!test && wanted.size > wanted.count { it.isBasic }) {
                         Choice("I have every card in this list", "Adds the ones you're missing to your collection", ownAll) { ownAll = it }
                     }
                     Text(
-                        if (missing.isEmpty()) "You have every card."
+                        if (test) "The deck will show which cards you'd still have to get."
+                        else if (missing.isEmpty()) "You have every card."
                         else "You have ${count - missingCount} of $count. The other $missingCount " +
                             "(${formatEur(missing.sumOf { (it.card.eurValue(it.foil) ?: 0.0) * it.wanted })}) " +
                             "will be marked as missing in the deck, and won't count as part of your collection.",
@@ -162,7 +165,7 @@ internal fun DeckImportPreview(
             }
         }
         Button(
-            onClick = { onImport(name, format, ownAll, ownBasics) },
+            onClick = { onImport(name, format, ownAll, ownBasics, test) },
             enabled = !busy && name.isNotBlank(),
             modifier = Modifier.fillMaxWidth().padding(16.dp),
         ) { Text("Import ${cardCount(count)}") }
@@ -186,6 +189,8 @@ internal fun MissingContent(
     cards: List<DeckCardItem>,
     /** Names of cards with a copy that no deck uses. */
     spare: Set<String>,
+    /** Whether the deck is only being tried out. Its cards can't be got one at a time. */
+    test: Boolean = false,
     onGot: (List<DeckCardItem>) -> Unit,
     onOpenCard: (String) -> Unit,
     onShare: () -> Unit,
@@ -201,27 +206,28 @@ internal fun MissingContent(
     LazyColumn(Modifier.navigationBarsPadding()) {
         item {
             Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Missing cards", style = MaterialTheme.typography.headlineSmall)
+                Text(if (test) "Cards to get" else "Missing cards", style = MaterialTheme.typography.headlineSmall)
                 Text(
-                    "Tap “Got it” once you have a card, or scan it into this deck. Either adds it to your collection.",
+                    if (test) "You don't have a spare copy of these. Once you do, build the deck for real from its overview."
+                    else "Tap “Got it” once you have a card, or scan it into this deck. Either adds it to your collection.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedButton(onClick = onShare, modifier = Modifier.weight(1f)) { Text("Share list") }
-                    OutlinedButton(onClick = { confirming = true }, modifier = Modifier.weight(1f)) { Text("Got them all") }
+                    if (!test) OutlinedButton(onClick = { confirming = true }, modifier = Modifier.weight(1f)) { Text("Got them all") }
                 }
             }
         }
         items(cards.sortedByDescending { it.card.eurValue(it.foil) ?: 0.0 }, key = { "${it.card.id} ${it.foil}" }) { item ->
             CardRow(
                 item.card,
-                if (item.wanted > 1) "${item.wanted} missing · ${item.card.setLine()}" else item.card.setLine(),
+                if (item.wanted > 1) "${item.wanted} ${if (test) "to get" else "missing"} · ${item.card.setLine()}" else item.card.setLine(),
                 onClick = { onOpenCard(item.card.id) },
                 price = item.card.eurValue(item.foil),
                 foil = item.foil,
             ) {
-                TextButton(onClick = { onGot(listOf(item)) }) { Text(if (item.card.name in spare) "Use my copy" else "Got it") }
+                if (!test) TextButton(onClick = { onGot(listOf(item)) }) { Text(if (item.card.name in spare) "Use my copy" else "Got it") }
             }
         }
     }

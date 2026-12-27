@@ -1,5 +1,6 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.PathEffect
@@ -58,7 +59,7 @@ enum class Pile(val title: String) { ALL("All cards"), UNSORTED("Unsorted"), DEC
 
 /** Every card of the collection by where it is: unsorted, in a deck, or in one of the user's own boxes. */
 @Composable
-internal fun BoxList(library: LibraryViewModel, all: List<CardWithQuantity>, onOpenFolder: (Long) -> Unit, onOpenPile: (Pile) -> Unit, onNew: () -> Unit) {
+internal fun BoxList(library: LibraryViewModel, all: List<CardWithQuantity>, onOpenFolder: (Long) -> Unit, onOpenPile: (Pile) -> Unit, onNew: () -> Unit, onAddCards: () -> Unit) {
     val folders by library.folders.collectAsStateWithLifecycle()
     val unsorted by library.unsorted.collectAsStateWithLifecycle()
     val inDecks by library.inDecks.collectAsStateWithLifecycle()
@@ -85,8 +86,9 @@ internal fun BoxList(library: LibraryViewModel, all: List<CardWithQuantity>, onO
             )
         }
         item(key = "new") { NewTile("New box", onNew) }
+        item(key = "add") { NewTile("Add cards", onAddCards) }
         if (all.isEmpty()) line("hint") {
-            Text("Scan some cards, then move the session here. New cards start in Unsorted.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Scan some cards, then move the session here. Or tap “Add cards” to look them up. New cards start in Unsorted.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -125,7 +127,7 @@ internal fun CardsTile(title: String, cards: List<CardWithQuantity>, onClick: ()
 /** The cards of a box that fills itself. Unsorted ones can be picked and put in a box together. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PileScreen(pile: Pile, library: LibraryViewModel, onBack: () -> Unit, onOpenCard: (String) -> Unit) {
+fun PileScreen(pile: Pile, library: LibraryViewModel, onBack: () -> Unit, onOpenCard: (String) -> Unit, onAddCards: () -> Unit) {
     val cards by when (pile) {
         Pile.ALL -> library.collection
         Pile.UNSORTED -> library.unsorted
@@ -156,7 +158,7 @@ fun PileScreen(pile: Pile, library: LibraryViewModel, onBack: () -> Unit, onOpen
                     else if (!all.isNullOrEmpty()) {
                         ListActions(tools, filter.count)
                         // Taking one out of a deck here would leave the deck with a card that isn't owned.
-                        if (pile != Pile.DECKS) MoreMenu("Select cards" to { picking.start() }, "Change amounts" to { editing = true })
+                        if (pile != Pile.DECKS) MoreMenu("Add cards" to onAddCards, "Select cards" to { picking.start() }, "Change amounts" to { editing = true })
                     }
                 },
             )
@@ -207,6 +209,7 @@ fun FolderScreen(
     onBack: () -> Unit,
     onOpenCard: (String) -> Unit,
     onAddCards: () -> Unit,
+    onAddNew: () -> Unit,
     onImport: () -> Unit,
 ) {
     val folderFlow = remember(folderId) { library.folder(folderId) }
@@ -243,7 +246,7 @@ fun FolderScreen(
                     else if (!cards.isNullOrEmpty()) ListActions(tools, filter.count)
                     if (!picking.on) MoreMenu(
                         *(if (cards.isNullOrEmpty() || editing) emptyArray() else arrayOf<Pair<String, () -> Unit>>("Select cards" to { picking.start() }, "Change amounts" to { editing = true })),
-                        "Import cards" to onImport, "Rename box" to { renaming = true }, "Delete box" to { confirmDelete = true },
+                        "Add new cards" to onAddNew, "Import cards" to onImport, "Rename box" to { renaming = true }, "Delete box" to { confirmDelete = true },
                     )
                 },
             )
@@ -319,7 +322,7 @@ fun FolderScreen(
 /** Picks unsorted cards for a box. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AddToFolderScreen(folderId: Long, library: LibraryViewModel, onDone: () -> Unit) {
+fun AddToFolderScreen(folderId: Long, library: LibraryViewModel, onDone: () -> Unit, onAddNew: () -> Unit) {
     val folderFlow = remember(folderId) { library.folder(folderId) }
     val folder by folderFlow.collectAsStateWithLifecycle(initialValue = null)
     val cards by library.unsorted.collectAsStateWithLifecycle()
@@ -363,6 +366,8 @@ fun AddToFolderScreen(folderId: Long, library: LibraryViewModel, onDone: () -> U
         },
     ) { padding ->
         Column(Modifier.padding(padding)) {
+            // These are unsorted ones. Any others have to be looked up.
+            OutlinedButton(onClick = onAddNew, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) { Text("Search for new cards") }
             when {
                 list == null -> Loading()
                 list.isEmpty() -> EmptyState(

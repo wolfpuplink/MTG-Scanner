@@ -1,5 +1,8 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.material3.rememberModalBottomSheetState
+import com.mtgscanner.app.data.stillToGet
+import com.mtgscanner.app.data.TEST_DECK
 import com.mtgscanner.app.LookStyle
 import com.mtgscanner.app.data.db.DeckCardItem
 import com.mtgscanner.app.data.canJoin
@@ -171,6 +174,7 @@ fun CollectionScreen(
     onOpenFolder: (Long) -> Unit,
     onOpenPile: (Pile) -> Unit,
     onImport: () -> Unit,
+    onAddCards: () -> Unit,
 ) {
     val context = LocalContext.current
     val collection by library.collection.collectAsStateWithLifecycle()
@@ -207,6 +211,7 @@ fun CollectionScreen(
                     else if (tab == 0 && !cards.isNullOrEmpty()) ListActions(tools, chosen.count)
                     if (tab == 0 && !picking.on) MoreMenu(
                         *listOfNotNull(
+                            "Add cards" to onAddCards,
                             "New box" to { creating = true },
                             if (narrowed && !editing) "Select cards" to { picking.start() } else null,
                             if (narrowed && !editing) "Change amounts" to { editing = true } else null,
@@ -225,7 +230,7 @@ fun CollectionScreen(
             when {
                 tab == 1 -> SetList(library, onOpenSet)
                 all == null -> Loading()
-                !narrowed -> BoxList(library, all, onOpenFolder, onOpenPile, onNew = { creating = true })
+                !narrowed -> BoxList(library, all, onOpenFolder, onOpenPile, onNew = { creating = true }, onAddCards = onAddCards)
                 else -> {
                     val what = "${totalCount(shown)} cards · ${shown.distinctBy { it.card.id }.size} different"
                     ValuePanel(totalEur(shown), what)
@@ -318,13 +323,13 @@ fun DecksScreen(library: LibraryViewModel, onOpenDeck: (Long) -> Unit, onImport:
                 list == null -> Loading()
                 list.isEmpty() -> EmptyState(
                     "No decks yet",
-                    "Create one here, import a decklist, or use “Add to deck…” on any card page.",
+                    "Create one here or import a decklist. A test deck lets you try out cards before you get them.",
                 )
                 else -> WideList(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
                     gap = 12.dp,
                 ) {
-                    val used = list.flatMap { it.tags }.distinct().sorted()
+                    val used = list.flatMap { it.tags }.distinct().sortedBy { if (it == TEST_DECK) "" else it }
                     val picked = tag?.takeIf { it in used }
                     if (used.isNotEmpty()) line("tags") {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -342,16 +347,12 @@ fun DecksScreen(library: LibraryViewModel, onOpenDeck: (Long) -> Unit, onImport:
     }
 
     if (creating) {
-        NameDialog(
-            title = "New deck",
-            initial = "",
-            confirmLabel = "Create",
-            onConfirm = { name ->
+        ModalBottomSheet(onDismissRequest = { creating = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+            NewDeckContent { name, format, test ->
                 creating = false
-                library.createDeck(name, onOpenDeck)
-            },
-            onDismiss = { creating = false },
-        )
+                library.createDeck(name, format, test, onOpenDeck)
+            }
+        }
     }
 }
 
@@ -365,6 +366,7 @@ fun DeckDetailScreen(
     onCheck: () -> Unit,
     onIdeas: () -> Unit,
     onPlay: () -> Unit,
+    onAddCards: () -> Unit,
     /** What friends think of it. */
     reviews: @Composable () -> Unit = {},
 ) {
@@ -376,7 +378,9 @@ fun DeckDetailScreen(
     var renaming by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var showMissing by remember { mutableStateOf(false) }
-    val spareNames by library.spareNames.collectAsStateWithLifecycle()
+    val spare by library.spareCounts.collectAsStateWithLifecycle()
+    val test = TEST_DECK in deck?.tags.orEmpty()
+    var switching by remember { mutableStateOf(false) }
     val resultsFlow = remember(deckId) { library.results(deckId) }
     val results by resultsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     var showRecord by remember { mutableStateOf(false) }
@@ -409,11 +413,17 @@ fun DeckDetailScreen(
                     MoreMenu(
                         *listOfNotNull(
                             if (list.isNullOrEmpty()) null else "Export decklist" to { shareText(context, deck?.name ?: "Decklist", deckListText(list)) },
+                            if (deck == null || test) null else "Turn into a test deck" to { switching = true },
                             "Rename deck" to { renaming = true },
                             "Delete deck" to { confirmDelete = true },
                         ).toTypedArray(),
                     )
                 },
+            )
+        },
+        floatingActionButton = {
+            if (tab == 0 && !editing && cards != null) ExtendedFloatingActionButton(
+                onClick = onAddCards, icon = { Icon(Icons.Filled.Add, contentDescription = "Add cards") }, text = { Text("Add cards") },
             )
         },
     ) { padding ->
@@ -428,7 +438,13 @@ fun DeckDetailScreen(
                     onColumns = library::setDeckColumns,
                     onGrouping = library::setDeckGrouping,
                     onMissing = { showMissing = true },
+                    test = test, spare = spare,
                 )
+            }
+            // In a test deck, only those there's no spare copy of are marked.
+            val marked = remember(list, spare, test) {
+                val get = if (test) stillToGet(list.orEmpty(), spare).associate { (it.card.id to it.foil) to it.wanted } else null
+                list.orEmpty().map { if (get == null) it else it.copy(wanted = get[it.card.id to it.foil] ?: 0) }
             }
             // Works out the bracket once the deck has stopped changing.
             LaunchedEffect(list, format, deck?.bracket) {
@@ -440,28 +456,30 @@ fun DeckDetailScreen(
             when {
                 list == null -> Loading()
                 tab == 1 -> DeckOverview(
-                    list, format, deck?.bracket, deck?.tags.orEmpty(), results.record(),
+                    list, format, deck?.bracket, deck?.tags.orEmpty() - TEST_DECK, results.record(),
                     onFormat = { library.setDeckFormat(deckId, it) },
                     onCheck = onCheck,
                     onIdeas = onIdeas,
                     onTags = { tagging = true },
                     onRecord = { showRecord = true },
                     onPlay = onPlay,
+                    onBuild = if (test) ({ switching = true }) else null,
                     reviews = reviews,
                 )
                 list.isEmpty() -> {
                     EmptyState(
                         "This deck is empty",
-                        "On the Scan tab, choose this deck under “To” and scan your cards. Or use “Add to deck…” on any card’s page.",
+                        if (test) "Tap “Add cards” to search for any card. Nothing here touches your collection."
+                        else "Tap “Add cards” to search for any card, or choose this deck under “To” on the Scan tab.",
                     )
                 }
                 columns -> {
                     header()
-                    DeckColumns(remember(list, grouping) { deckGroups(list, grouping) }, collapsed, ::toggle, onOpenCard)
+                    DeckColumns(remember(marked, grouping) { deckGroups(marked, grouping) }, collapsed, ::toggle, onOpenCard)
                 }
-                else -> WideList {
+                else -> WideList(contentPadding = PaddingValues(bottom = 96.dp)) {
                     line { header() }
-                    deckGroups(list, grouping).forEach { (title, group) ->
+                    deckGroups(marked, grouping).forEach { (title, group) ->
                         line(title) {
                             GroupTitle(
                                 title, group, title in collapsed, { toggle(title) },
@@ -473,8 +491,8 @@ fun DeckDetailScreen(
                                 item.card,
                                 when (item.wanted) {
                                     0 -> ""
-                                    item.quantity -> "Missing · "
-                                    else -> "${item.wanted} missing · "
+                                    item.quantity -> if (test) "To get · " else "Missing · "
+                                    else -> "${item.wanted} ${if (test) "to get" else "missing"} · "
                                 } + item.card.setLine(),
                                 onClick = { onOpenCard(item.card.id) },
                                 price = item.card.eurValue(item.foil),
@@ -508,10 +526,10 @@ fun DeckDetailScreen(
         }
     }
 
-    val missing = cards.orEmpty().filter { it.wanted > 0 }
+    val missing = if (test) stillToGet(cards.orEmpty(), spare) else cards.orEmpty().filter { it.wanted > 0 }
     if (showMissing && missing.isNotEmpty()) ModalBottomSheet(onDismissRequest = { showMissing = false }) {
         MissingContent(
-            missing, spareNames,
+            missing, spare.keys, test,
             onGot = { library.gotCards(deckId, it) },
             onOpenCard = { showMissing = false; onOpenCard(it) },
             onShare = { shareText(context, "Missing from ${deck?.name}", wantedText(missing.map { it.card.name to it.wanted })) },
@@ -522,11 +540,11 @@ fun DeckDetailScreen(
     }
     if (tagging) ModalBottomSheet(onDismissRequest = { tagging = false }) {
         DeckTagsContent(
-            deck?.tags.orEmpty(),
+            deck?.tags.orEmpty() - TEST_DECK,
             suggested = remember(cards, cardTags) {
                 suggestedDeckTags(cards.orEmpty().flatMap { item -> List(item.quantity) { cardTags[item.card.id].orEmpty() } })
             },
-            onChange = { library.setDeckTags(deckId, it) },
+            onChange = { library.setDeckTags(deckId, if (test) listOf(TEST_DECK) + (it - TEST_DECK) else it - TEST_DECK) },
         )
     }
     replacing?.let { item ->
@@ -538,6 +556,22 @@ fun DeckDetailScreen(
             confirmLabel = "Replace",
             onConfirm = { library.toggleCommander(deckId, item.card.id, item.foil); replacing = null },
             onDismiss = { replacing = null },
+        )
+    }
+    if (switching) {
+        val total = cards.orEmpty().sumOf { it.quantity }
+        val get = missing.sumOf { it.wanted }
+        ConfirmDialog(
+            title = if (test) "Build this deck for real?" else "Turn into a test deck?",
+            body = if (test) when (get) {
+                0 -> "You have every card. They move here from their boxes."
+                total -> "You don't have any of these cards spare, so they'll all be listed as missing."
+                else -> "You have ${total - get} of the $total cards. What you have moves here from its box, and the other $get will be listed as missing."
+            }
+            else "The deck stays the same, but its cards go back to your collection, under Unsorted.",
+            confirmLabel = if (test) "Build it" else "Turn into a test deck",
+            onConfirm = { library.setTestDeck(deckId, !test); switching = false },
+            onDismiss = { switching = false },
         )
     }
     if (renaming) {
@@ -573,7 +607,7 @@ private fun DeckTile(deck: DeckSummary, onClick: () -> Unit) {
             DeckFormat.of(deck.format)?.label,
             cardCount(deck.cardCount),
             if (deck.record.games > 0) "${deck.record.short} record" else null,
-            if (deck.wanted > 0) "${deck.wanted} missing" else if (deck.record.games > 0) null else "created ${dateFormat.format(Date(deck.createdAt))}",
+            if (deck.wanted > 0 && TEST_DECK !in deck.tags) "${deck.wanted} missing" else if (deck.record.games > 0) null else "created ${dateFormat.format(Date(deck.createdAt))}",
         ).joinToString(" · "),
         deck.coverUrl, deck.coverArtist, onClick,
         badge = deck.bracket?.takeIf { deck.format == DeckFormat.COMMANDER.key }?.let { "Bracket $it" },

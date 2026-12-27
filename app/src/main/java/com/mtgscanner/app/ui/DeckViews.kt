@@ -1,5 +1,6 @@
 package com.mtgscanner.app.ui
 
+import com.mtgscanner.app.data.stillToGet
 import com.mtgscanner.app.data.canBeCommander
 import com.mtgscanner.app.data.canJoin
 import androidx.compose.foundation.layout.height
@@ -75,6 +76,10 @@ internal fun DeckHeader(
     onColumns: (Boolean) -> Unit,
     onGrouping: (DeckGrouping) -> Unit,
     onMissing: () -> Unit,
+    /** Only being tried out, so what matters is how many are still to be got. */
+    test: Boolean = false,
+    /** Copies no deck uses, by name. */
+    spare: Map<String, Int> = emptyMap(),
 ) {
     Column(Modifier.fillMaxWidth()) {
         ValuePanel(
@@ -82,9 +87,12 @@ internal fun DeckHeader(
             cardCount(cards.sumOf { it.quantity }),
             colours = deckColours(cards),
         )
-        val missing = cards.sumOf { it.wanted }
-        if (missing > 0) TextButton(onClick = onMissing, modifier = Modifier.padding(horizontal = 8.dp)) {
-            Text("${cardCount(missing)} missing · ${formatEur(cards.sumOf { (it.card.eurValue(it.foil) ?: 0.0) * it.wanted })} · View")
+        val toGet = if (test) stillToGet(cards, spare) else cards.filter { it.wanted > 0 }
+        val missing = toGet.sumOf { it.wanted }
+        val price = formatEur(toGet.sumOf { (it.card.eurValue(it.foil) ?: 0.0) * it.wanted })
+        if (test && missing == 0 && cards.isNotEmpty()) SummaryLine("Test deck · you have every card")
+        else if (missing > 0) TextButton(onClick = onMissing, modifier = Modifier.padding(horizontal = 8.dp)) {
+            Text(if (test) "Test deck · ${cardCount(missing)} to get · $price · View" else "${cardCount(missing)} missing · $price · View")
         }
         if (format?.hasCommander == true && cards.none { it.commander }) {
             SummaryLine(
@@ -132,6 +140,8 @@ internal fun DeckOverview(
     onTags: () -> Unit,
     onRecord: () -> Unit,
     onPlay: () -> Unit,
+    /** Turns a test deck into a real one. Null for real ones. */
+    onBuild: (() -> Unit)?,
     reviews: @Composable () -> Unit,
 ) {
     Column(
@@ -141,6 +151,10 @@ internal fun DeckOverview(
         Button(onClick = onPlay, modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Filled.PlayArrow, contentDescription = null)
             Text("Play this deck", Modifier.padding(start = 8.dp))
+        }
+        if (onBuild != null) Section("Test deck") {
+            Quiet("Your collection stays as it is while you try things out. Build the deck for real once you have the cards.")
+            OutlinedButton(onClick = onBuild, enabled = cards.isNotEmpty(), modifier = Modifier.fillMaxWidth()) { Text("Build it for real") }
         }
         Section("Format") {
             FormatPicker(format, onPick = onFormat)
@@ -276,7 +290,7 @@ internal fun DeckColumns(
                 )
                 if (!folded) LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(VISIBLE_STRIP - CARD_HEIGHT),
-                    contentPadding = PaddingValues(bottom = 24.dp),
+                    contentPadding = PaddingValues(bottom = 96.dp),
                 ) {
                     items(cards, key = { "${it.card.id} ${it.foil}" }) { StackedCard(it, onClick = { onOpenCard(it.card.id) }) }
                 }

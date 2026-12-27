@@ -1,5 +1,6 @@
 package com.mtgscanner.app.ui
 
+import com.mtgscanner.app.data.TEST_DECK
 import androidx.compose.foundation.lazy.grid.items
 import android.content.Intent
 import android.net.Uri
@@ -57,6 +58,8 @@ fun DeckIdeasScreen(deckId: Long, library: LibraryViewModel, onBack: () -> Unit,
         if (commanders.isNotEmpty()) library.loadIdeas(deckId, commanders.map { it.id })
     }
 
+    val deck by remember(deckId) { library.deck(deckId) }.collectAsStateWithLifecycle(initialValue = null)
+    val test = TEST_DECK in deck?.tags.orEmpty()
     Scaffold(
         topBar = { TopAppBar(title = { Text("Suggestions") }, navigationIcon = { BackButton(onBack) }) },
     ) { padding ->
@@ -70,7 +73,11 @@ fun DeckIdeasScreen(deckId: Long, library: LibraryViewModel, onBack: () -> Unit,
                 else -> DeckIdeasContent(
                     ideas,
                     inDeck = cards.orEmpty().map { it.card.name }.toSet(),
-                    onAdd = { s -> s.spare?.let { library.changeDeck(deckId, it.card.id, it.foil, 1) } },
+                    onAdd = { s ->
+                        if (test) library.addToDeck(deckId, s.card, s.card.foilOnly, owned = false, commander = false)
+                        else s.spare?.let { library.changeDeck(deckId, it.card.id, it.foil, 1) }
+                    },
+                    anyCard = test,
                     onOpen = { card -> scope.launch { library.saveCard(card); onOpenCard(card.id) } },
                     onRetry = { library.loadIdeas(deckId, commanders.map { it.id }, again = true) },
                     onEdhrec = edhrecUrl(commanders)?.let { url ->
@@ -87,6 +94,8 @@ internal fun DeckIdeasContent(
     ideas: DeckIdeas,
     inDeck: Set<String>,
     onAdd: (Suggestion) -> Unit,
+    /** Whether cards that aren't owned can be added too, as they can to a test deck. */
+    anyCard: Boolean = false,
     onOpen: (MtgCard) -> Unit,
     onRetry: () -> Unit,
     onEdhrec: (() -> Unit)?,
@@ -128,8 +137,8 @@ internal fun DeckIdeasContent(
                     onClick = { onOpen(s.card) },
                     price = s.card.eurValue,
                 ) {
-                    // Decks only hold cards that are owned, so the rest can be looked at but not added.
-                    if (s.spare != null) TextButton(onClick = { onAdd(s) }) { Text("Add") }
+                    // Real decks take cards that are owned, so the rest can be looked at but not added.
+                    if (s.spare != null || anyCard) TextButton(onClick = { onAdd(s) }) { Text("Add") }
                 }
             }
             if (matching.size > limit) item(key = "${group.title} more") {

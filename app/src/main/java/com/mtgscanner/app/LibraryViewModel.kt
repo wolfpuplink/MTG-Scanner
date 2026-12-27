@@ -1,5 +1,6 @@
 package com.mtgscanner.app
 
+import com.mtgscanner.app.data.FoundCards
 import com.mtgscanner.app.data.CardOrder
 import com.mtgscanner.app.data.BoxOrder
 import com.mtgscanner.app.data.Sorting
@@ -91,6 +92,12 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     fun changeDeck(deckId: Long, cardId: String, foil: Boolean, delta: Int) =
         launch { repo.changeDeck(deckId, cardId, foil, delta) }
 
+    suspend fun searchCards(text: String, query: String): FoundCards? = try { repo.search(text, query) } catch (e: IOException) { null }
+    fun addToDeck(deckId: Long, card: Card, foil: Boolean, owned: Boolean, commander: Boolean) = launch { repo.addToDeck(deckId, card, foil, owned, commander) }
+    fun addNew(card: Card, foil: Boolean, folderId: Long?) = launch { repo.addNew(card, foil, folderId) }
+    fun takeBackNew(cardId: String, foil: Boolean, folderId: Long?) = launch { repo.takeBackNew(cardId, foil, folderId) }
+    fun setTestDeck(deckId: Long, test: Boolean) = launch { repo.setTestDeck(deckId, test) }
+
     /** Turns one normal copy into a foil one, or back. */
     fun setFoil(place: Place, cardId: String, foil: Boolean) =
         launch { repo.replaceCopy(place, cardId, !foil, cardId, foil) }
@@ -173,8 +180,12 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun newDeck(name: String): Long = repo.createDeck(name)
     suspend fun newFolder(name: String): Long = repo.createFolder(name)
 
-    fun createDeck(name: String, onCreated: (Long) -> Unit) {
-        viewModelScope.launch { onCreated(repo.createDeck(name)) }
+    fun createDeck(name: String, format: DeckFormat?, test: Boolean, onCreated: (Long) -> Unit) {
+        viewModelScope.launch {
+            val id = if (test) repo.createTestDeck(name) else repo.createDeck(name)
+            if (format != null) repo.setDeckFormat(id, format)
+            onCreated(id)
+        }
     }
 
     fun renameDeck(id: Long, name: String) = launch { if (name.isNotBlank()) repo.renameDeck(id, name) }
@@ -267,8 +278,9 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // Importing, and cards still to get
-    val spareNames: StateFlow<Set<String>> =
-        repo.spareNames.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+    /** How many copies no deck uses, by card name. */
+    val spareCounts: StateFlow<Map<String, Int>> =
+        repo.spareCounts.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
     fun gotCards(deckId: Long, cards: List<DeckCardItem>) = launch { cards.forEach { repo.gotCard(deckId, it.card.id, it.foil) } }
 
     /** Null if Scryfall couldn't be reached. */
@@ -284,8 +296,8 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     /** What the deck is known by online, or null if it hasn't been saved there. */
     suspend fun onlineId(deckId: Long): String? = repo.syncStore.idOf(Kind.DECK, deckId)
 
-    suspend fun importDeck(name: String, format: DeckFormat?, cards: List<ImportCard>, ownAll: Boolean, ownBasics: Boolean): Long =
-        repo.importDeck(name, format, cards) { ownAll || (ownBasics && it.isBasic) }
+    suspend fun importDeck(name: String, format: DeckFormat?, cards: List<ImportCard>, ownAll: Boolean, ownBasics: Boolean, test: Boolean = false): Long =
+        repo.importDeck(name, format, cards, test) { ownAll || (ownBasics && it.isBasic) }
 
     // Results
     fun results(deckId: Long) = repo.observeResults(deckId)
