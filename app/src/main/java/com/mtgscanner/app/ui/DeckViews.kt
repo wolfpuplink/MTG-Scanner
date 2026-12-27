@@ -140,6 +140,7 @@ internal fun DeckOverview(
     onTags: () -> Unit,
     onRecord: () -> Unit,
     onPlay: () -> Unit,
+    onPlaytest: () -> Unit,
     /** Turns a test deck into a real one. Null for real ones. */
     onBuild: (() -> Unit)?,
     reviews: @Composable () -> Unit,
@@ -152,6 +153,7 @@ internal fun DeckOverview(
             Icon(Icons.Filled.PlayArrow, contentDescription = null)
             Text("Play this deck", Modifier.padding(start = 8.dp))
         }
+        OutlinedButton(onClick = onPlaytest, enabled = cards.isNotEmpty(), modifier = Modifier.fillMaxWidth()) { Text("Playtest on your own") }
         if (onBuild != null) Section("Test deck") {
             Quiet("Your collection stays as it is while you try things out. Build the deck for real once you have the cards.")
             OutlinedButton(onClick = onBuild, enabled = cards.isNotEmpty(), modifier = Modifier.fillMaxWidth()) { Text("Build it for real") }
