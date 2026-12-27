@@ -23,6 +23,7 @@ Android app that photographs a Magic: The Gathering card, reads it on-device wit
 - **Decks** — create, rename and delete decks; add cards from any card page; export the decklist in the `4 Lightning Bolt (M10) 146` format that Moxfield, Archidekt and MTG Arena import.
 - **Add cards by name** — *Add cards* on a deck, a box or the Collection tab searches Scryfall by name, type, colour, mana value, rarity or what a card does. In a deck with a format, only cards that fit it are shown.
 - **Test decks** — build a deck from any cards, owned or not, without touching your collection. It shows what you'd still have to get and what that costs, and can be built for real later.
+- **Shopping list** — every card your decks still need in one list, with Cardmarket prices and a total. Tick cards off as you get them, choose which decks count, and share the list.
 - **Playtest** — shuffle any deck, owned or not, and play it alone: opening hand, mulligans, draws, tapping, graveyard, exile and command zone, with Undo. It also gives the odds of a good opening hand.
 - **Import a decklist** — paste a list from Moxfield, Archidekt, MTG Arena and the like. The app uses copies you own that no other deck needs, and marks the rest as missing, with what they cost.
 - **Missing cards** — see, share and tick off what a deck still needs. Scanning a missing card into the deck ticks it off too.

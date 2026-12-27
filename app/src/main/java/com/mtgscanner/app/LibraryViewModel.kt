@@ -1,5 +1,6 @@
 package com.mtgscanner.app
 
+import com.mtgscanner.app.data.DeckNeed
 import com.mtgscanner.app.data.FoundCards
 import com.mtgscanner.app.data.CardOrder
 import com.mtgscanner.app.data.BoxOrder
@@ -281,6 +282,10 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     /** How many copies no deck uses, by card name. */
     val spareCounts: StateFlow<Map<String, Int>> =
         repo.spareCounts.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+    val deckNeeds: StateFlow<List<DeckNeed>?> = repo.deckNeeds.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    suspend fun buy(cards: List<DeckNeed>) = repo.buy(cards)
+    suspend fun undoBuy(cards: List<DeckNeed>) = repo.undoBuy(cards)
+    suspend fun useSpares(need: DeckNeed) = repo.useSpares(need.deckId, need.card.id, need.foil)
     fun gotCards(deckId: Long, cards: List<DeckCardItem>) = launch { cards.forEach { repo.gotCard(deckId, it.card.id, it.foil) } }
 
     /** Null if Scryfall couldn't be reached. */

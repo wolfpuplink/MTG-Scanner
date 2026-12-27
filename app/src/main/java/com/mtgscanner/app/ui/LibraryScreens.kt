@@ -1,5 +1,6 @@
 package com.mtgscanner.app.ui
 
+import com.mtgscanner.app.data.shoppingList
 import androidx.compose.material3.rememberModalBottomSheetState
 import com.mtgscanner.app.data.stillToGet
 import com.mtgscanner.app.data.TEST_DECK
@@ -298,7 +299,10 @@ fun CollectionScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DecksScreen(library: LibraryViewModel, onOpenDeck: (Long) -> Unit, onImport: () -> Unit) {
+fun DecksScreen(library: LibraryViewModel, onOpenDeck: (Long) -> Unit, onImport: () -> Unit, onShopping: () -> Unit) {
+    val needs by library.deckNeeds.collectAsStateWithLifecycle()
+    val spare by library.spareCounts.collectAsStateWithLifecycle()
+    val shopping = remember(needs, spare) { shoppingList(needs.orEmpty().filter { !it.isBasic }, spare) }
     val decks by library.decks.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { library.updateBrackets() }
     var tag by rememberSaveable { mutableStateOf<String?>(null) }
@@ -331,6 +335,7 @@ fun DecksScreen(library: LibraryViewModel, onOpenDeck: (Long) -> Unit, onImport:
                 ) {
                     val used = list.flatMap { it.tags }.distinct().sortedBy { if (it == TEST_DECK) "" else it }
                     val picked = tag?.takeIf { it in used }
+                    if (shopping.buy.isNotEmpty() || shopping.have.isNotEmpty()) line("shopping") { ShoppingBanner(shopping, onShopping) }
                     if (used.isNotEmpty()) line("tags") {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(used) {
