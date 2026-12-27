@@ -99,6 +99,7 @@ private object Routes {
     const val PLAYER = "player/{id}"
     const val GAME = "game/{deck}"
     const val DECK_IDEAS = "deck/{id}/ideas"
+    const val SHOPPING = "shopping"
     const val PLAYTEST = "deck/{id}/playtest"
     const val DECK_CHECK = "deck/{id}/check"
     const val SET = "set/{id}"
@@ -245,6 +246,7 @@ fun AppNav(
                 onHistory = fromMenu { nav.navigate(Routes.HISTORY) },
                 onPlayers = fromMenu { nav.navigate(Routes.PLAYERS) },
                 onBoxes = fromMenu { nav.navigate(Routes.BOXES) },
+                onShopping = fromMenu { nav.navigate(Routes.SHOPPING) },
                 onSettings = fromMenu(openSettings),
                 onUpdates = fromMenu(onCheckUpdates),
             )
@@ -402,6 +404,7 @@ fun AppNav(
                     composable(Routes.DECKS) { 
                         DecksScreen(
                             library, onOpenDeck = openDeck, onImport = { nav.navigate(Routes.DECK_IMPORT) },
+                            onShopping = { nav.navigate(Routes.SHOPPING) },
                         )
                     }
                     composable(Routes.LIFE) {
@@ -459,6 +462,7 @@ fun AppNav(
                             reviews = { OwnDeckReviews(deckId, library, account, openReviews) },
                         )
                     }
+                    composable(Routes.SHOPPING) { ShoppingScreen(library, onBack = { nav.popBackStack() }, openCard) }
                     composable(Routes.PLAYTEST, arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
                         PlaytestScreen(entry.arguments?.getLong("id") ?: 0L, library, onBack = { nav.popBackStack() })
                     }

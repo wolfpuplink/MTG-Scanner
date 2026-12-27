@@ -646,6 +646,38 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
         }
     }
 
+    /** Uses the spare copies there are for a card a deck is missing. */
+    suspend fun useSpares(deckId: Long, cardId: String, foil: Boolean) = db.withTransaction { fillWanted(deckId, cardId, foil, buy = false) }
+
+    /**
+     * Adds bought cards to the collection, and to the real decks that need them. A test deck's stay unsorted.
+     * Returns what was added, as a deck may have changed by then.
+     */
+    suspend fun buy(cards: List<DeckNeed>): List<DeckNeed> = db.withTransaction {
+        cards.mapNotNull { need ->
+            val test = isTest(need.deckId)
+            val slot = dao.observeDeckCards(need.deckId).first().find { it.card.id == need.card.id && it.foil == need.foil }
+            val count = minOf(need.count, slot?.wanted ?: 0)
+            repeat(count) {
+                adjustOwned(need.card.id, need.foil, 1)
+                if (!test && slot != null) fillSlot(need.deckId, slot, need.card.id, need.foil)
+            }
+            need.copy(count = count, test = test).takeIf { count > 0 }
+        }
+    }
+
+    suspend fun undoBuy(cards: List<DeckNeed>) = db.withTransaction {
+        cards.forEach { need ->
+            repeat(need.count) {
+                if (!need.test) takeFromDeck(need.deckId, need.card.id, need.foil, FilledSlot(need.card.id, need.foil))
+                adjustOwned(need.card.id, need.foil, -1)
+            }
+        }
+    }
+
+    /** What every deck still lacks, real decks first. */
+    val deckNeeds = combine(dao.observeDecks(), dao.observeAllDeckCards(), dao.observeKeptCards()) { decks, cards, known -> deckNeeds(decks, cards, known) }
+
     /** How many copies no deck uses, by card name. */
     val spareCounts = combine(collection, dao.observeAllDeckCards()) { owned, decks ->
         spareCopies(owned, decks).groupBy { it.card.name }.mapValues { (_, copies) -> totalCount(copies) }
