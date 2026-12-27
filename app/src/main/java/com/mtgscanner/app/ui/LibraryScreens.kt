@@ -299,7 +299,7 @@ fun CollectionScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DecksScreen(library: LibraryViewModel, onOpenDeck: (Long) -> Unit, onImport: () -> Unit, onShopping: () -> Unit) {
+fun DecksScreen(library: LibraryViewModel, onOpenDeck: (Long) -> Unit, onImport: () -> Unit, onShopping: () -> Unit, onCompare: () -> Unit) {
     val needs by library.deckNeeds.collectAsStateWithLifecycle()
     val spare by library.spareCounts.collectAsStateWithLifecycle()
     val shopping = remember(needs, spare) { shoppingList(needs.orEmpty().filter { !it.isBasic }, spare) }
@@ -311,7 +311,7 @@ fun DecksScreen(library: LibraryViewModel, onOpenDeck: (Long) -> Unit, onImport:
     Scaffold(
         contentWindowInsets = WindowInsets(0),
         topBar = { TopAppBar(title = { Text("Decks") }, navigationIcon = { MenuButton() }, actions = {
-            MoreMenu("Import a decklist" to onImport)
+            MoreMenu("Import a decklist" to onImport, "Compare decks" to onCompare)
         }) },
         floatingActionButton = {
             ExtendedFloatingActionButton(
@@ -372,6 +372,9 @@ fun DeckDetailScreen(
     onIdeas: () -> Unit,
     onPlay: () -> Unit,
     onPlaytest: () -> Unit,
+    onCompare: () -> Unit,
+    /** Opens the copy that was made of this deck. */
+    onCopied: (Long) -> Unit,
     onAddCards: () -> Unit,
     /** What friends think of it. */
     reviews: @Composable () -> Unit = {},
@@ -419,6 +422,8 @@ fun DeckDetailScreen(
                     MoreMenu(
                         *listOfNotNull(
                             if (list.isNullOrEmpty()) null else "Playtest" to onPlaytest,
+                            if (list.isNullOrEmpty()) null else "Compare with another deck" to onCompare,
+                            if (list.isNullOrEmpty()) null else "Copy to a test deck" to { library.copyToTestDeck(deckId, onCopied) },
                             if (list.isNullOrEmpty()) null else "Export decklist" to { shareText(context, deck?.name ?: "Decklist", deckListText(list)) },
                             if (deck == null || test) null else "Turn into a test deck" to { switching = true },
                             "Rename deck" to { renaming = true },

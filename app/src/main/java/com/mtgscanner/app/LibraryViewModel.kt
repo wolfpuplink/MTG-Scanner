@@ -97,6 +97,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     fun addToDeck(deckId: Long, card: Card, foil: Boolean, owned: Boolean, commander: Boolean) = launch { repo.addToDeck(deckId, card, foil, owned, commander) }
     fun addNew(card: Card, foil: Boolean, folderId: Long?) = launch { repo.addNew(card, foil, folderId) }
     fun takeBackNew(cardId: String, foil: Boolean, folderId: Long?) = launch { repo.takeBackNew(cardId, foil, folderId) }
+    fun copyToTestDeck(deckId: Long, onCopied: (Long) -> Unit) = launch { repo.copyToTestDeck(deckId)?.let(onCopied) }
     fun setTestDeck(deckId: Long, test: Boolean) = launch { repo.setTestDeck(deckId, test) }
 
     /** Turns one normal copy into a foil one, or back. */

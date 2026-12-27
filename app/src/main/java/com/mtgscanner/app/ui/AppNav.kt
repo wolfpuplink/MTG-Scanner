@@ -99,6 +99,8 @@ private object Routes {
     const val PLAYER = "player/{id}"
     const val GAME = "game/{deck}"
     const val DECK_IDEAS = "deck/{id}/ideas"
+    const val COMPARE = "compare?deck={deck}"
+    fun compare(id: Long) = "compare?deck=$id"
     const val SHOPPING = "shopping"
     const val PLAYTEST = "deck/{id}/playtest"
     const val DECK_CHECK = "deck/{id}/check"
@@ -405,6 +407,7 @@ fun AppNav(
                         DecksScreen(
                             library, onOpenDeck = openDeck, onImport = { nav.navigate(Routes.DECK_IMPORT) },
                             onShopping = { nav.navigate(Routes.SHOPPING) },
+                            onCompare = { nav.navigate("compare") },
                         )
                     }
                     composable(Routes.LIFE) {
@@ -459,8 +462,13 @@ fun AppNav(
                             onAddCards = { nav.navigate(Routes.addToDeck(deckId)) },
                             onPlay = { nav.navigate(Routes.game(deckId)) },
                             onPlaytest = { nav.navigate(Routes.playtest(deckId)) },
+                            onCompare = { nav.navigate(Routes.compare(deckId)) },
+                            onCopied = openDeck,
                             reviews = { OwnDeckReviews(deckId, library, account, openReviews) },
                         )
+                    }
+                    composable(Routes.COMPARE, arguments = listOf(navArgument("deck") { type = NavType.LongType; defaultValue = 0L })) { entry ->
+                        CompareScreen(entry.arguments?.getLong("deck")?.takeIf { it > 0 }, library, onBack = { nav.popBackStack() }, openCard)
                     }
                     composable(Routes.SHOPPING) { ShoppingScreen(library, onBack = { nav.popBackStack() }, openCard) }
                     composable(Routes.PLAYTEST, arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
