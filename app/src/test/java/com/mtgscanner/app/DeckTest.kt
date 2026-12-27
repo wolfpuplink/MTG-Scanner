@@ -93,6 +93,30 @@ class DeckTest {
         assertTrue(canPair(legend("C", "Doctor's companion (You can…)"), legend("D", "", "Legendary Creature — Time Lord Doctor")))
     }
 
+    @Test fun `the deck list knows each deck's colours`() = runBlocking {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val db = Room.inMemoryDatabaseBuilder(context, MtgDatabase::class.java).build()
+        val repo = Repository(db, ScryfallClient())
+        val a = card("A", "Legendary Creature — Elf", "Partner", identity = "GU")
+        val b = card("B", "Legendary Creature — Orc", "Partner", identity = "W")
+        val rock = card("Rock", "Artifact", identity = "")
+        listOf(a, b, rock).forEach { repo.saveVersion(it) }
+        suspend fun colours() = repo.decks.first().single().colours
+        val deck = repo.createDeck("Deck")
+        assertEquals("an empty deck has none to show", null, colours())
+        repo.changeDeck(deck, "Rock", false, 1)
+        assertEquals("colourless", "", colours())
+        repo.changeDeck(deck, "A", false, 1)
+        repo.changeDeck(deck, "B", false, 1)
+        assertEquals("all its cards", "WUG", colours())
+        repo.setDeckFormat(deck, DeckFormat.COMMANDER)
+        repo.toggleCommander(deck, "A", false)
+        assertEquals("only the commander", "UG", colours())
+        repo.toggleCommander(deck, "B", false)
+        assertEquals("both commanders", "WUG", colours())
+        db.close()
+    }
+
     @Test fun `starring cards pairs or replaces, and survives quantity changes`() = runBlocking {
         val context: Context = ApplicationProvider.getApplicationContext()
         val db = Room.inMemoryDatabaseBuilder(context, MtgDatabase::class.java).build()

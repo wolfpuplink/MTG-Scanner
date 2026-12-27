@@ -323,8 +323,13 @@ data class DeckSummary(
     /** Pictures of the commander, or of the dearest card when there's none. One per line, as cards store them. */
     val coverImages: String?,
     val coverArtist: String?,
+    /** The colour letters of its commanders, or of every card when there's none, over and over. Null if no card's are known. */
+    val identities: String?,
     @Embedded val record: GameRecord,
 ) {
+    /** In WUBRG order. Empty for colourless, and null when unknown. */
+    val colours: String? get() = identities?.let { "WUBRG".filter { c -> c in it } }
+
     val coverUrl: String? get() = artUrl(coverImages)
 }
 
@@ -647,6 +652,8 @@ interface MtgDao {
     @Query(
         """SELECT d.id, d.name, d.createdAt, d.format, d.bracket, d.bracketAt, d.tags, COALESCE(SUM(dc.quantity), 0) AS cardCount,
            COALESCE(SUM(dc.wanted), 0) AS wanted, cover.imageUrls AS coverImages, cover.artist AS coverArtist,
+           (SELECT GROUP_CONCAT(c.colorIdentity, '') FROM deck_cards x JOIN cards c ON c.id = x.cardId WHERE x.deckId = d.id
+               AND x.commander = (SELECT MAX(y.commander) FROM deck_cards y WHERE y.deckId = d.id)) AS identities,
            (SELECT COUNT(*) FROM played_games r WHERE r.deckId = d.id AND r.result = 'WIN') AS wins,
            (SELECT COUNT(*) FROM played_games r WHERE r.deckId = d.id AND r.result = 'LOSS') AS losses,
            (SELECT COUNT(*) FROM played_games r WHERE r.deckId = d.id AND r.result = 'DRAW') AS draws
