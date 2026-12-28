@@ -1,5 +1,19 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.Icons
 import com.mtgscanner.app.data.cardsToScore
 import com.mtgscanner.app.data.DeckFormat
 import android.content.Intent
@@ -90,116 +104,169 @@ fun DeckCheckContent(check: DeckCheck, onRetry: () -> Unit) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).readable().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        Legality(check)
         ScoresSection(check)
-
         check.bracket?.let { BracketSection(it, check.spellbook, onRetry) }
-
-        Section(if (check.problems.isEmpty()) "Legal in ${check.format.label}" else "Not legal in ${check.format.label} yet") {
-            if (check.problems.isEmpty()) Text("Deck size, copies, colours and banned cards all check out.")
-            else Bullets(check.problems)
+        check.spellbook?.combos?.takeIf { it.isNotEmpty() }?.let { combos ->
+            Section("Combos") { Shortened(combos, first = 5) { ComboRow(it, onClick = { open(it.url) }) } }
         }
-
-        check.spellbook?.let { report ->
-            Section(if (report.combos.isEmpty()) "No known combos" else "Combos (${report.combos.size})") {
-                if (report.combos.isEmpty()) Text("Commander Spellbook has no combo that this deck completes.")
-                report.combos.take(MAX_COMBOS).forEach { ComboRow(it, onClick = { open(it.url) }) }
-                if (report.combos.size > MAX_COMBOS) Muted("And ${report.combos.size - MAX_COMBOS} more.")
-            }
-        }
-
         StatsSection(check)
 
         edhrecUrl(check.cards.filter { it.commander }.map { it.card })?.let { url ->
             OutlinedButton(onClick = { open(url) }, modifier = Modifier.fillMaxWidth()) { Text("Commander on EDHREC") }
         }
-        if (check.spellbook != null) Muted("Combo data from Commander Spellbook.")
+        FinePrint(check)
     }
 }
 
-private const val MAX_COMBOS = 20
+/** Whether the deck may be played. One line when it may. */
+@Composable
+private fun Legality(check: DeckCheck) = Card(Modifier.fillMaxWidth()) {
+    val legal = check.problems.isEmpty()
+    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                if (legal) Icons.Filled.CheckCircle else Icons.Filled.ErrorOutline, contentDescription = null,
+                tint = if (legal) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+            )
+            Text(if (legal) "Legal in ${check.format.label}" else "Not legal in ${check.format.label} yet", style = MaterialTheme.typography.titleMedium)
+        }
+        Shortened(check.problems, first = 4) { Text(it, Modifier.padding(start = 36.dp), style = MaterialTheme.typography.bodyMedium) }
+    }
+}
+
+/** The [first] few, and the rest at the tap of a button. */
+@Composable
+private fun <T> Shortened(items: List<T>, first: Int, row: @Composable (T) -> Unit) {
+    var all by rememberSaveable { mutableStateOf(false) }
+    (if (all) items else items.take(first)).forEach { row(it) }
+    if (!all && items.size > first) TextButton(onClick = { all = true }) { Text("Show all ${items.size}") }
+}
 
 @Composable
 private fun ScoresSection(check: DeckCheck) = Section("Scores") {
     val missing = cardsToScore(check.format, check.cards)
     if (missing > 0) {
-        Text("Add ${cardCount(missing)} more to see the deck's scores.")
+        Text("Add ${cardCount(missing)} more to see the scores.")
         return@Section
     }
     ScoreRings(check.scores)
-    val commander = check.format == DeckFormat.COMMANDER
-    if (commander && !check.tagsKnown) Muted("Power and Balance need the card tags. Download them under Sort and filter in your collection, then check the deck again.")
-    Muted(
-        "Tap a circle to see what it's made of. Scores are rules of thumb worked out by this app" +
-            (if (commander) ", not official ratings." else ". Power and Balance are for Commander decks."),
-    )
+    if (check.format == DeckFormat.COMMANDER && !check.tagsKnown) {
+        Muted("For Power and Balance, download the card tags under Sort and filter in your collection.")
+    }
 }
 
 @Composable
 private fun BracketSection(estimate: BracketEstimate, spellbook: SpellbookReport?, onRetry: () -> Unit) {
     val bracket = estimate.bracket
-    Section("Bracket ${bracket.number}: ${bracket.label}") {
-        if (spellbook == null) {
-            Text(
-                "Combos, extra turns and land denial weren't checked because Commander Spellbook couldn't be " +
-                    "reached, so the real bracket may be higher.",
-                color = MaterialTheme.colorScheme.error,
-            )
-            OutlinedButton(onClick = onRetry) { Text("Try again") }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(52.dp).background(MaterialTheme.colorScheme.primary, CircleShape).clearAndSetSemantics { contentDescription = "Bracket ${bracket.number}" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("${bracket.number}", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary)
+                }
+                Column(Modifier.weight(1f)) {
+                    Text("Commander bracket", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(bracket.label, style = MaterialTheme.typography.titleLarge)
+                }
+            }
+            if (spellbook == null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Couldn't check combos, so it may be higher.", Modifier.weight(1f), color = MaterialTheme.colorScheme.error)
+                TextButton(onClick = onRetry) { Text("Try again") }
+            }
+            if (estimate.reasons.isNotEmpty()) Listed("Why", estimate.reasons)
+            if (estimate.gameChangers.isNotEmpty()) Listed("Game Changers (${estimate.gameChangers.size})", estimate.gameChangers)
+            val maybe = spellbook?.combos.orEmpty().filter { it.maybeTwoCard }
+            if (maybe.isNotEmpty() && bracket.number < 4) Listed("Bracket 4 if your table counts these", maybe.take(5).map { it.cards.joinToString(" + ") })
         }
-        if (estimate.reasons.isEmpty()) Text("No Game Changers or other restricted cards found.")
-        else Bullets(estimate.reasons)
+    }
+}
 
-        Text("Game Changers: ${estimate.gameChangers.size}", fontWeight = FontWeight.Medium)
-        if (estimate.gameChangers.isNotEmpty()) {
-            Text(estimate.gameChangers.joinToString("\n") { it + if (it in estimate.fastMana) " (fast mana)" else "" })
+/** Short things side by side, as many to a line as fit. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Listed(title: String, items: List<String>) = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items.forEach {
+            Text(
+                it, Modifier.background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 6.dp),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
-        val maybe = spellbook?.combos.orEmpty().filter { it.maybeTwoCard }
-        if (maybe.isNotEmpty() && bracket.number < 4) {
-            Text("Judge for yourself", fontWeight = FontWeight.Medium)
-            Text("These could count as two-card combos, which would make it Bracket 4:")
-            Bullets(maybe.take(5).map { it.cards.joinToString(" + ") })
-        }
-        Muted(
-            "This is the lowest bracket your cards fit under the official December 2026 limits" +
-                (if (bracket.number == 2) ". A deck built for theme over power could be Bracket 1" else "") +
-                ". How the deck plays matters too, so talk it over with your table."
-        )
     }
 }
 
 @Composable
 private fun ComboRow(combo: Combo, onClick: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp)) {
+    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 4.dp)) {
         Text(combo.cards.joinToString(" + "), fontWeight = FontWeight.Medium)
-        Muted((if (combo.twoCard) "Two-card · " else "") + combo.results.joinToString())
+        Text(
+            combo.results.joinToString(), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
 @Composable
 private fun StatsSection(check: DeckCheck) {
     val stats = check.stats
+    val value = check.cards.sumOf { (it.card.eurValue(it.foil) ?: 0.0) * it.quantity }
     Section("Stats") {
-        val value = check.cards.sumOf { (it.card.eurValue(it.foil) ?: 0.0) * it.quantity }
-        Text(
-            "${check.cards.sumOf { it.quantity }} cards · ${stats.lands} lands · " +
-                "average mana value ${String.format(Locale.UK, "%.2f", stats.averageManaValue)} · ${formatEur(value)}"
-        )
-        Text(stats.types.joinToString(" · ") { (type, count) -> "$type $count" })
-        val size = check.cards.sumOf { it.quantity }
-        if (size >= 40) {
-            Text("About ${String.format(Locale.UK, "%.1f", 7.0 * stats.lands / size)} lands in an opening hand of seven")
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+            Figure("${check.cards.sumOf { it.quantity }}", "Cards", Modifier.weight(1f))
+            Figure("${stats.lands}", "Lands", Modifier.weight(1f))
+            Figure(String.format(Locale.UK, "%.1f", stats.averageManaValue), "Avg. mana", Modifier.weight(1f))
+            Figure(String.format(Locale.UK, "€%,.0f", value), "Value", Modifier.weight(1f))
         }
-        val symbols = manaSymbols(check.cards)
-        if (symbols.isNotEmpty()) {
-            Text("Colours in mana costs", style = MaterialTheme.typography.labelLarge)
-            ManaText(symbols.joinToString("     ") { (colour, n) -> "{$colour} $n" }, MaterialTheme.typography.bodyLarge)
-        }
-        val dearest = check.cards.sortedByDescending { it.card.eurValue(it.foil) ?: 0.0 }.take(3)
-        Text("Most valuable", style = MaterialTheme.typography.labelLarge)
-        dearest.forEach { Text("${it.card.name} · ${it.card.eurValue(it.foil)?.let(::formatEur) ?: "no price"}") }
-        Text("Mana curve, lands left out", style = MaterialTheme.typography.labelLarge)
-        ManaCurve(stats)
     }
+    Section("Mana curve") {
+        ManaCurve(stats)
+        val symbols = manaSymbols(check.cards)
+        if (symbols.isNotEmpty()) ManaText(symbols.joinToString("     ") { (colour, n) -> "{$colour} $n" }, MaterialTheme.typography.bodyLarge)
+    }
+    Section("Card types") {
+        val most = stats.types.maxOfOrNull { it.second } ?: 1
+        stats.types.forEach { (type, count) ->
+            Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { }, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                Text(type, Modifier.width(112.dp), maxLines = 1)
+                Box(Modifier.weight(1f)) { Bar(count / most.toFloat(), MaterialTheme.colorScheme.primary) }
+                Text("$count", Modifier.width(28.dp), textAlign = TextAlign.End)
+            }
+        }
+    }
+    val dearest = check.cards.filter { it.card.eurValue(it.foil) != null }.sortedByDescending { it.card.eurValue(it.foil) }.take(3)
+    if (dearest.isNotEmpty()) Section("Most valuable") {
+        dearest.forEach { Fact(it.card.name, formatEur(it.card.eurValue(it.foil)!!)) }
+    }
+}
+
+/** A number with what it is underneath. */
+@Composable
+private fun Figure(value: String, label: String, modifier: Modifier) = Column(modifier.semantics(mergeDescendants = true) { }, horizontalAlignment = Alignment.CenterHorizontally) {
+    Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1)
+    Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+}
+
+/** Where it all comes from, for those who want to know. */
+@Composable
+private fun FinePrint(check: DeckCheck) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    TextButton(onClick = { open = !open }) { Text(if (open) "Hide" else "How this works") }
+    if (!open) return
+    Muted("Scores are this app's own rules of thumb, not official ratings." + if (check.format == DeckFormat.COMMANDER) "" else " Power and Balance are for Commander decks.")
+    check.bracket?.let {
+        Muted(
+            "The bracket is the lowest your cards fit under the official December 2026 limits." +
+                (if (it.bracket.number == 2) " A deck built for theme over power could be Bracket 1." else "") +
+                " How the deck plays matters too, so talk it over with your table.",
+        )
+    }
+    Muted("The mana curve leaves out lands. The numbers below it are how often each colour appears in mana costs.")
+    if (check.spellbook != null) Muted("Combos come from Commander Spellbook. Tap one to read how it works.")
 }
 
 /** One bar per mana value, each with its own number, so it needs no axis or legend. */
@@ -243,9 +310,6 @@ private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) 
         }
     }
 }
-
-@Composable
-private fun Bullets(lines: List<String>) = lines.forEach { Text("•  $it") }
 
 @Composable
 private fun Muted(text: String) = Text(

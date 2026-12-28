@@ -70,23 +70,22 @@ fun estimateBracket(cards: List<DeckCardItem>, spellbook: SpellbookReport?): Bra
     val combos = spellbook?.combos.orEmpty()
 
     val unlimited = buildList {
-        if (gameChangers.size > 6) add("${gameChangers.size} Game Changers; Bracket 4 allows six")
-        if (fastMana.size > 3) add("${fastMana.size} fast-mana Game Changers; Bracket 4 allows three")
+        if (gameChangers.size > 6) add("More than 6 Game Changers")
+        if (fastMana.size > 3) add("More than 3 with fast mana")
         val denial = spellbook?.massLandDenial.orEmpty()
         if (denial.isNotEmpty()) add("Mass land denial: ${denial.joinToString()}")
-        combos.filter { it.massLandDenial }.forEach { add("Combo that denies lands: ${it.cards.joinToString(" + ")}") }
+        some(combos.count { it.massLandDenial }, "land denial combo")?.let(::add)
     }
     val highPower = buildList {
-        if (gameChangers.size in 4..6) add("${gameChangers.size} Game Changers; Bracket 3 allows three")
-        if (fastMana.size in 1..3) add("Fast-mana Game Changers: ${fastMana.joinToString()}")
-        combos.filter { it.twoCard }.forEach { add("Two-card combo: ${it.cards.joinToString(" + ")}") }
+        if (gameChangers.size in 4..6) add("More than 3 Game Changers")
+        if (fastMana.size in 1..3) add("Fast mana: ${fastMana.joinToString()}")
+        some(combos.count { it.twoCard }, "two-card combo")?.let(::add)
         val turns = spellbook?.extraTurns.orEmpty()
-        if (turns.size > 1) add("More than one extra-turn card: ${turns.distinct().joinToString()}")
-        combos.filter { it.extraTurns && !it.twoCard }
-            .forEach { add("Combo that repeats extra turns: ${it.cards.joinToString(" + ")}") }
+        if (turns.size > 1) add("Extra turns: ${turns.distinct().joinToString()}")
+        some(combos.count { it.extraTurns && !it.twoCard }, "extra-turns combo")?.let(::add)
     }
     val clash = buildList {
-        if (gameChangers.size in 1..3) add("Has Game Changers; Bracket 2 allows none")
+        if (gameChangers.size in 1..3) add("Has Game Changers")
     }
     val bracket = when {
         unlimited.isNotEmpty() -> Bracket.UNLIMITED
@@ -96,6 +95,8 @@ fun estimateBracket(cards: List<DeckCardItem>, spellbook: SpellbookReport?): Bra
     }
     return BracketEstimate(bracket, (unlimited + highPower).ifEmpty { clash }, gameChangers, fastMana)
 }
+
+private fun some(count: Int, what: String) = if (count == 0) null else "$count $what${if (count == 1) "" else "s"}"
 
 /** Commander Spellbook's public API: https://backend.commanderspellbook.com/schema/ */
 class SpellbookClient {

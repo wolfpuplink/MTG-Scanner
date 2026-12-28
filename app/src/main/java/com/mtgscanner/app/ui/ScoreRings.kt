@@ -1,5 +1,11 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.Icons
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -74,30 +80,43 @@ fun ScoreRings(scores: List<DeckScore>) {
     }
     if (open == null) {
         val tips = scores.mapNotNull { score -> score.tip?.let { score.kind.label to it } }
-        if (tips.isNotEmpty()) {
-            Text("What would help most", style = MaterialTheme.typography.titleSmall)
-            tips.forEach { (label, tip) -> Text("$label: $tip") }
+        if (tips.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            tips.forEach { (label, tip) -> Tip("$label: $tip") }
         }
     } else {
         Text(open.kind.about, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         open.parts.forEach { part ->
             val share = part.points / part.max.toFloat()
-            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-                Ring(share, ringColour(open.kind, share), 4.dp, Modifier.size(48.dp).semantics(mergeDescendants = true) { contentDescription = "${part.points} of ${part.max} points" }) {
-                    Text("${part.points}", style = MaterialTheme.typography.labelLarge)
-                }
-                Column(Modifier.weight(1f)) {
-                    Row {
-                        Text(part.label, Modifier.weight(1f), fontWeight = FontWeight.Medium)
-                        Text("of ${part.max}", Modifier.clearAndSetSemantics { }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Text(part.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    part.tip?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-                }
+            Column(Modifier.fillMaxWidth().padding(vertical = 2.dp), Arrangement.spacedBy(6.dp)) {
+                Fact(part.label, part.detail)
+                Bar(share, ringColour(open.kind, share), Modifier.semantics { contentDescription = "${part.points} of ${part.max} points" })
+                part.tip?.let { Tip(it) }
             }
         }
     }
 }
+
+/** Something to do about the deck. */
+@Composable
+private fun Tip(text: String) = Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Icon(Icons.Filled.Lightbulb, contentDescription = null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+    Text(text, style = MaterialTheme.typography.bodyMedium)
+}
+
+/** A name on the left and its figure on the right. */
+@Composable
+internal fun Fact(label: String, value: String, modifier: Modifier = Modifier) =
+    Row(modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(value, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+    }
+
+/** Filled from the left, up to [share] of the way. */
+@Composable
+internal fun Bar(share: Float, colour: Color, modifier: Modifier = Modifier) =
+    Box(modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(colour.copy(alpha = 0.2f))) {
+        Box(Modifier.fillMaxWidth(share.coerceIn(0f, 1f)).height(6.dp).clip(CircleShape).background(colour))
+    }
 
 /** Power is neither good nor bad, so it has the app's own colour. The words say the same as the colours. */
 @Composable

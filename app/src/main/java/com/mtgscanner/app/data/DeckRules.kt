@@ -81,7 +81,7 @@ fun deckProblems(format: DeckFormat, cards: List<DeckCardItem>): List<String> = 
     val commanders = cards.filter { it.commander }.map { it.card }
 
     if (format.hasCommander) {
-        if (count != format.size) add("Has $count cards; ${format.label} needs exactly ${format.size}, commander included.")
+        if (count != format.size) add("$count cards instead of ${format.size}.")
         when {
             commanders.isEmpty() -> add("No commander chosen. Tap the star next to a card.")
             commanders.size > MAX_COMMANDERS -> add("Has ${commanders.size} commanders; the most allowed is two.")
@@ -98,7 +98,7 @@ fun deckProblems(format: DeckFormat, cards: List<DeckCardItem>): List<String> = 
                 .forEach { add("${it.card.name} is outside your commander's colours.") }
         }
     } else if (count < format.size) {
-        add("Has $count cards; ${format.label} needs at least ${format.size}.")
+        add("$count of at least ${format.size} cards.")
     }
 
     // Different printings of a card count as the same card.

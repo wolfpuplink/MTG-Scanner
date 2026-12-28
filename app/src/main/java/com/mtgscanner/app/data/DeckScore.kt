@@ -6,13 +6,13 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
-/** Something a score is made of. [tip] says how to get the missing points, if that's worth doing. */
+/** Something a score is made of. [detail] is the figure behind it, in a word or two. [tip] says how to get the missing points, if that's worth doing. */
 data class ScorePart(val label: String, val points: Int, val max: Int, val detail: String, val tip: String? = null)
 
 enum class ScoreKind(val label: String, val about: String) {
-    POWER("Power", "How fast and strong the deck is. Higher isn't better, just stronger: aim for what your table plays."),
-    MANA("Mana", "Whether you can cast your cards on time."),
-    BALANCE("Balance", "Whether the deck has enough of what every deck needs."),
+    POWER("Power", "How fast and strong it is. Higher isn't better, just stronger."),
+    MANA("Mana", "Can you cast your cards on time?"),
+    BALANCE("Balance", "Is there enough of what every deck needs?"),
 }
 
 data class DeckScore(val kind: ScoreKind, val parts: List<ScorePart>) {
@@ -77,7 +77,7 @@ fun manaScore(format: DeckFormat, cards: List<DeckCardItem>, tags: Map<String, L
     val off = lands - needed
     val landPart = ScorePart(
         "Lands", points(35, 1 - (abs(off) - 1).coerceAtLeast(0.0) / if (off < 0) 7 else 12), 35,
-        "${if (lands % 1 == 0.0) lands.toInt().toString() else lands.short()} lands; about $needed suits these cards",
+        "${if (lands % 1 == 0.0) lands.toInt().toString() else lands.short()} of about $needed",
         when {
             off < -1 -> "Add about ${number(ceil(-off).toInt(), "land")}."
             off > 1 -> "You could swap about ${number(off.toInt(), "land")} for other cards."
@@ -95,12 +95,12 @@ fun manaScore(format: DeckFormat, cards: List<DeckCardItem>, tags: Map<String, L
             landPart,
             colourPart(cards),
             ScorePart(
-                "Early plays", points(15, early / (count * EARLY)), 15, "${number(early, "card")} for two mana or less; $wanted or more is good",
-                if (early < wanted) "Add ${number(wanted - early, "card")} for two mana or less." else null,
+                "Cards for 2 mana or less", points(15, early / (count * EARLY)), 15, if (early < wanted) "$early of $wanted" else "$early",
+                if (early < wanted) "Add ${number(wanted - early, "cheap card")}." else null,
             ),
             ScorePart(
-                "Expensive cards", points(10, 1 - (late.toDouble() / count - LATE) / 0.18), 10, "$late for six mana or more; up to $most is fine",
-                if (late > most) "Swap ${number(late - most, "card")} for six mana or more for something cheaper." else null,
+                "Cards for 6 mana or more", points(10, 1 - (late.toDouble() / count - LATE) / 0.18), 10, if (late > most) "$late, at most $most" else "$late",
+                if (late > most) "Swap ${number(late - most, "expensive card")} for something cheaper." else null,
             ),
         ),
     )
@@ -144,7 +144,7 @@ internal fun colourNeeds(card: Card): Map<Set<Char>, Int> =
 /** For each spell, the chance that the lands you'd usually have by the turn it can be cast give its colours. */
 private fun colourPart(cards: List<DeckCardItem>): ScorePart {
     val needs = cards.filter { !it.isLand }.map { it to colourNeeds(it.card) }.filter { it.second.isNotEmpty() }
-    if (needs.isEmpty()) return ScorePart("Colours", 40, 40, "Nothing here needs coloured mana")
+    if (needs.isEmpty()) return ScorePart("Right colours in play", 40, 40, "None needed")
     val colours = needs.flatMap { it.second.keys.flatten() }.toSet()
     val library = cards.filter { !it.commander }
     val size = library.sumOf { it.quantity }
@@ -166,9 +166,9 @@ private fun colourPart(cards: List<DeckCardItem>): ScorePart {
     val average = chances.average()
     val weakest = byColour.minBy { it.value.average() }.key
     return ScorePart(
-        "Colours", points(40, (average - 0.6) / 0.35), 40,
-        "The right colours are there about ${(average * 100).roundToInt()}% of the time",
-        if (average < 0.93) "Add lands that give ${COLOUR_NAMES[weakest]}, such as ones with two colours." else null,
+        "Right colours in play", points(40, (average - 0.6) / 0.35), 40,
+        "${(average * 100).roundToInt()}% of the time",
+        if (average < 0.93) "Add lands that give ${COLOUR_NAMES[weakest]}." else null,
     )
 }
 
@@ -179,7 +179,7 @@ private fun balanceScore(cards: List<DeckCardItem>, tags: Map<String, List<CardT
         val have = cards.count { !it.isLand && tags[it.card.id].orEmpty().any { t -> t in fits } }
         val missing = role.guide - have
         return ScorePart(
-            label, points(max, have.toDouble() / role.guide), max, "$have; around ${role.guide} is usual",
+            label, points(max, have.toDouble() / role.guide), max, if (missing > 0) "$have of about ${role.guide}" else "$have",
             if (missing > 0) "Add about $missing more ${what}." else null,
         )
     }
@@ -212,15 +212,15 @@ private fun powerScore(cards: List<DeckCardItem>, tags: Map<String, List<CardTag
             ScorePart(
                 "Combos", if (twoCard > 0) 25 else if (combos > 0) (12 + 4 * (combos - 1)).coerceAtMost(20) else 0, 25,
                 when {
-                    spellbook == null -> "Couldn't be checked, so the real score may be higher"
+                    spellbook == null -> "Not checked"
                     combos == 0 -> "None"
-                    twoCard > 0 -> "${number(combos, "combo")}, $twoCard with just two cards"
-                    else -> number(combos, "combo")
+                    twoCard > 0 -> "$combos, $twoCard with two cards"
+                    else -> "$combos"
                 },
             ),
-            ScorePart("Tutors", points(20, tutors / 8.0), 20, if (tutors == 0) "None" else "${number(tutors, "card")} that ${if (tutors == 1) "finds" else "find"} others"),
-            ScorePart("Speed", points(20, (4 - average) / 2), 20, "Average mana value ${String.format(Locale.UK, "%.2f", average)}"),
-            ScorePart("Cheap answers", points(10, quickAnswers / 10.0), 10, "${number(quickAnswers, "removal spell")} or counterspell${if (quickAnswers == 1) "" else "s"} for two mana or less"),
+            ScorePart("Tutors", points(20, tutors / 8.0), 20, if (tutors == 0) "None" else "$tutors"),
+            ScorePart("Average mana value", points(20, (4 - average) / 2), 20, String.format(Locale.UK, "%.2f", average)),
+            ScorePart("Cheap removal and counterspells", points(10, quickAnswers / 10.0), 10, "$quickAnswers"),
         ),
     )
 }

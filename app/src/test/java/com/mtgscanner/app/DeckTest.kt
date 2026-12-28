@@ -12,6 +12,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.mtgscanner.app.data.nameQueries
@@ -157,7 +158,7 @@ class DeckTest {
             item(card("Bolt", identity = "R")), item(card("Twice"), 2), item(card("Lotus", legality = "banned")),
             item(card("Rats", text = "A deck can have any number of cards named Rats."), 20),
         ).joinToString("\n")
-        assertTrue(found, "Has 124 cards" in found)
+        assertTrue(found, "124 cards instead of 100" in found)
         assertTrue(found, "Bolt is outside" in found)
         assertTrue(found, "2 copies of Twice" in found)
         assertTrue(found, "Lotus is banned" in found)
@@ -308,7 +309,7 @@ class DeckTest {
         val top = scores(strong, none.copy(combos = listOf(combo(two = true)))).getValue(ScoreKind.POWER)
         assertEquals(listOf(25, 25, 20), top.parts.take(3).map { it.points })
         assertEquals("Very strong", top.word)
-        assertTrue("may be higher" in scores(strong, null).getValue(ScoreKind.POWER).parts[1].detail)
+        assertEquals("Not checked", scores(strong, null).getValue(ScoreKind.POWER).parts[1].detail)
     }
 
     @Test fun `when there's nothing to score`() {
@@ -340,8 +341,9 @@ class DeckTest {
                 }
             }
         }
-        compose.onNodeWithText("Bracket 4: High-Power").assertExists()
-        compose.onNode(hasText("Two-card combo: A + B", substring = true)).assertExists()
+        compose.onNodeWithText("High-Power").assertExists()
+        compose.onNodeWithText("1 two-card combo").assertExists()
+        compose.onNodeWithText("A + B").assertExists()
         fun shot(file: String) {
             compose.waitForIdle()
             val view = compose.activity.window.decorView
@@ -352,9 +354,11 @@ class DeckTest {
         compose.onNodeWithText("Mana: Add about 4 lands.").assertExists()
         shot("$name-closed")
         compose.onNodeWithContentDescription("Mana: 85 out of 100, Good").performClick()
-        compose.onNodeWithText("Early plays").assertExists()
+        compose.onNodeWithText("Cards for 2 mana or less").assertExists()
         shot(name)
         compose.onNodeWithContentDescription("Mana: 85 out of 100, Good").performClick()
-        compose.onNodeWithText("Early plays").assertDoesNotExist()
+        compose.onNodeWithText("Cards for 2 mana or less").assertDoesNotExist()
+        compose.onNodeWithText("How this works").performScrollTo().performClick()
+        compose.onNode(hasText("not official ratings", substring = true)).assertExists()
     }
 }
