@@ -106,10 +106,12 @@ fun FriendScreen(
                 return@Column
             }
             if (opened == null) Tabs(listOf("Collection", "Decks", "Sharing"), tab, onPick = { tab = it })
-            if (tab == 0) Shown(collection, "collection", name) { shared ->
+            // Swiping from a box would lose it.
+            SwipePages(tab, 3, onPick = { tab = it }, enabled = opened == null) { page ->
+            if (page == 0) Shown(collection, "collection", name) { shared ->
                 if (shared.cards.isEmpty()) EmptyState("No cards yet", "$name's collection is empty.")
                 else FriendCollection(shared, opened?.first, friends, library, tools, { filters = it }, onOpenPlace = { place = it }, onOpenCard)
-            } else if (tab == 2) state.friends.find { it.uid == uid && it.accepted }?.let { friend ->
+            } else if (page == 2) state.friends.find { it.uid == uid && it.accepted }?.let { friend ->
                 Column(Modifier.padding(16.dp)) {
                     Text("What $name can see of yours", style = MaterialTheme.typography.titleMedium)
                     SharingSwitch("My collection", Share.COLLECTION in friend.shares) { if (!state.working) friends.setSharing(uid, Share.COLLECTION, it) }
@@ -119,6 +121,7 @@ fun FriendScreen(
             } else Shown(decks, "decks", name) { list ->
                 if (list.isEmpty()) EmptyState("No decks yet", "$name hasn't made any decks.")
                 else WideList { items(list, key = { it.id }) { DeckLine(it, reviews?.of(it.id)?.summary) { deckId = it.id } } }
+            }
             }
         }
     }

@@ -89,6 +89,7 @@ internal fun LogInContent(
             "and brings them along to any phone you log in on.",
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+    Column(Modifier.onSwipe { tab = (tab + it).coerceIn(0, 1) }, verticalArrangement = Arrangement.spacedBy(16.dp)) {
     Tabs(listOf("Log in", "Create account"), tab, onPick = { tab = it })
     if (creating) OutlinedTextField(
         name, { name = it.take(MAX_FRIEND_NAME) }, singleLine = true, label = { Text("Name") }, modifier = Modifier.fillMaxWidth(),
@@ -109,6 +110,7 @@ internal fun LogInContent(
         else Text(if (creating) "Create account" else "Log in")
     }
     if (!creating) TextButton(onClick = { onReset(email) }, enabled = !state.working && email.isNotBlank()) { Text("I forgot my password") }
+    }
 }
 
 @Composable
