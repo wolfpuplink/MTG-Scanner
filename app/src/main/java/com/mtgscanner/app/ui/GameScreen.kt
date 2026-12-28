@@ -1,5 +1,6 @@
 package com.mtgscanner.app.ui
 
+import com.mtgscanner.app.CountFor
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material3.FilterChip
 import androidx.compose.material.icons.filled.SkipNext
@@ -226,10 +227,14 @@ fun GameScreen(
         log = log.entries, onUndo = { vm.undone(it); vm.change { it.takeBack(this) } }, cards = vm.cards,
     )
     if (ending) ModalBottomSheet(onDismissRequest = { ending = false }) {
+        val groups = account.friends.groups
+        val known by groups.state.collectAsStateWithLifecycle()
+        LaunchedEffect(Unit) { groups.refresh() }
         EndGameContent(
             current,
-            onSave = { vm.finish(it); ending = false },
+            onSave = { winner, countFor -> vm.finish(winner, countFor); ending = false },
             onReset = { vm.reset(); ending = false },
+            groups = known.groups.orEmpty(), likely = CountFor(groups.likelyGroup(current), groups.mySeat(current)),
         )
     }
 }

@@ -244,7 +244,7 @@ class LifeGameTest {
         var g by mutableStateOf(decks)
         val saved = mutableListOf<Int?>()
         var resets = 0
-        compose.setContent { androidx.compose.runtime.key(g) { EndGameContent(g, { saved += it }, { resets++ }) } }
+        compose.setContent { androidx.compose.runtime.key(g) { EndGameContent(g, { w, _ -> saved += w }, { resets++ }) } }
         compose.onNodeWithText("Save result and reset").performClick()
         compose.onNodeWithText("It was a draw").performClick()
         compose.onNodeWithText("Save result and reset").performClick()

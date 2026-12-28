@@ -113,7 +113,7 @@ private fun ringColour(kind: ScoreKind, share: Float): Color {
 
 /** Fills clockwise from the top, up to [share] of the way round. */
 @Composable
-private fun Ring(share: Float, colour: Color, width: Dp, modifier: Modifier, content: @Composable () -> Unit) {
+internal fun Ring(share: Float, colour: Color, width: Dp, modifier: Modifier, content: @Composable () -> Unit) {
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
     val filled by animateFloatAsState(if (shown) share else 0f, tween(700), label = "ring")

@@ -27,6 +27,12 @@ class FakeFirebase : Dispatcher() {
 
     @Volatile var offline = false
     fun paths() = synchronized(this) { documents.keys.map { it.substringAfter("/documents/") } }
+    /** As if someone else had saved it. */
+    fun put(path: String, texts: Map<String, String>) = synchronized(this) {
+        val name = documents.keys.first().substringBefore("/documents/") + "/documents/" + path
+        val fields = JSONObject(texts.mapValues { JSONObject().put("stringValue", it.value) })
+        documents[name] = JSONObject().put("name", name).put("fields", fields).put("updateTime", "t${++clock}")
+    }
     fun documentCount() = synchronized(this) { documents.size }
     fun setFormat(format: Int) = synchronized(this) {
         documents.values.first { it.getJSONObject("fields").has("format") }.getJSONObject("fields").getJSONObject("format").put("stringValue", "$format")
@@ -75,7 +81,7 @@ class FakeFirebase : Dispatcher() {
         fun friendship(other: String) = data("friends/" + listOf(uid, other).sorted().joinToString("_"))
         fun friend(other: String) = friendship(other)?.getJSONObject("accepted")?.getBoolean("booleanValue") == true
         // About what firestore.rules says. The emulator goes by the real ones.
-        fun allowed(name: String, reading: Boolean = false): Boolean {
+        fun allowed(name: String, reading: Boolean = false, write: JSONObject? = null): Boolean {
             val p = name.substringAfter("/documents/").split("/")
             return when (p[0]) {
                 "users" -> p[1] == uid
@@ -88,6 +94,13 @@ class FakeFirebase : Dispatcher() {
                     "\"$uid\"" in documents[name]?.getJSONObject("fields")?.getJSONObject("users").toString()
                 "games" -> p[1] == uid || data("games/${p[1]}").let { g -> if (g == null) reading else "\"$uid\"" in g.getJSONObject("players").toString() }
                 "tables" -> p[1] == uid || (if (p.size > 2) p[3] == uid && (reading || friend(p[1])) else reading && friend(p[1]))
+                "invites" -> true
+                "groups" -> {
+                    val group = data("groups/${p[1]}")
+                    val inside = group != null && "\"$uid\"" in group.getJSONObject("users").toString()
+                    val proof = write?.optJSONObject("update")?.getJSONObject("fields")?.optJSONObject("proof")?.getString("stringValue")
+                    inside || !reading && if (p.size > 2) p[2] == "members" && p[3] == uid else group == null || proof == group.getJSONObject("code").getString("stringValue")
+                }
                 "inbox" -> p[1] == uid || !reading && friend(p[1])
                 else -> false
             }
@@ -110,7 +123,7 @@ class FakeFirebase : Dispatcher() {
         val writes = body.getJSONArray("writes").let { a -> List(a.length(), a::getJSONObject) }
         writes.forEach { write ->
             val name = write.optJSONObject("update")?.getString("name") ?: write.getString("delete")
-            if (!allowed(name)) return error(403, "no", "PERMISSION_DENIED")
+            if (!allowed(name, write = write)) return error(403, "no", "PERMISSION_DENIED")
             val condition = write.optJSONObject("currentDocument") ?: return@forEach
             val time = documents[name]?.getString("updateTime")
             if (condition.has("exists") && condition.getBoolean("exists") && time == null) return error(404, "missing", "NOT_FOUND")
@@ -124,6 +137,13 @@ class FakeFirebase : Dispatcher() {
                 if (write.has("updateMask")) documents[name]?.getJSONObject("fields")?.let { old ->
                     val fields = it.getJSONObject("fields")
                     old.keys().forEach { key -> if (!fields.has(key)) fields.put(key, old.get(key)) }
+                }
+                write.optJSONArray("updateTransforms")?.let { a -> List(a.length(), a::getJSONObject) }?.forEach { change ->
+                    val list = it.getJSONObject("fields").getJSONObject(change.getString("fieldPath")).getJSONObject("arrayValue")
+                    val old = list.getJSONArray("values").let { a -> List(a.length()) { i -> a.getJSONObject(i).getString("stringValue") } }
+                    fun text(kind: String) = change.optJSONObject(kind)?.getJSONArray("values")?.getJSONObject(0)?.getString("stringValue")
+                    val new = (old - listOfNotNull(text("removeAllFromArray")).toSet()) + listOfNotNull(text("appendMissingElements")?.takeIf { t -> t !in old })
+                    it.getJSONObject("fields").put(change.getString("fieldPath"), JSONObject().put("arrayValue", JSONObject().put("values", JSONArray(new.map { t -> JSONObject().put("stringValue", t) }))))
                 }
                 documents[name] = it.put("updateTime", "t$clock")
             }

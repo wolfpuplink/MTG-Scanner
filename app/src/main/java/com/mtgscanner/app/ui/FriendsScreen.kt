@@ -70,6 +70,7 @@ import com.mtgscanner.app.sync.Share
 import kotlinx.coroutines.delay
 
 private const val REFRESH_MS = 15_000L
+private const val GROUPS_MS = 30_000L
 /** Fewer friends than this are found at a glance. */
 private const val SEARCH_FROM = 6
 
@@ -90,11 +91,13 @@ fun FriendsScreen(
     account: AccountManager, decks: List<DeckSummary>, onAccount: () -> Unit, onOpenFriend: (String) -> Unit,
     /** Opens the life counter. */
     onGame: () -> Unit,
+    onOpenGroup: (String) -> Unit = {}, onJoinGroup: () -> Unit = {},
 ) {
     val login by account.state.collectAsStateWithLifecycle()
     val friends = account.friends
     val state by friends.state.collectAsStateWithLifecycle()
     WhileShown(login.email, REFRESH_MS, friends::refresh)
+    WhileShown(login.email to "groups", GROUPS_MS) { friends.groups.refresh() }
     Scaffold(topBar = { TopAppBar(title = { Text("Friends") }, navigationIcon = { MenuButton() }) }) { padding ->
         Box(Modifier.padding(padding).consumeWindowInsets(padding).imePadding().fillMaxSize()) {
             when {
@@ -106,7 +109,7 @@ fun FriendsScreen(
                     state.error ?: "Looking up your friends…", Modifier.padding(16.dp),
                     color = if (state.error != null) MaterialTheme.colorScheme.error else Color.Unspecified,
                 )
-                else -> FriendsContent(state, decks, friends, onOpenFriend, onGame)
+                else -> FriendsContent(state, decks, friends, onOpenFriend, onGame, onOpenGroup, onJoinGroup)
             }
         }
     }
@@ -126,7 +129,12 @@ private fun sharedWith(friend: Friend) = when {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun FriendsContent(state: FriendsState, decks: List<DeckSummary>, friends: FriendsManager, onOpenFriend: (String) -> Unit, onGame: () -> Unit) {
+private fun FriendsContent(
+    state: FriendsState, decks: List<DeckSummary>, friends: FriendsManager, onOpenFriend: (String) -> Unit, onGame: () -> Unit,
+    onOpenGroup: (String) -> Unit, onJoinGroup: () -> Unit,
+) {
+    val joined = afterwards(onOpenGroup)
+    val groups by friends.groups.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val profile = state.profile!!
     var joining by remember { mutableStateOf<OpenTable?>(null) }
@@ -151,6 +159,16 @@ private fun FriendsContent(state: FriendsState, decks: List<DeckSummary>, friend
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("You're in ${table.hostName}'s game" + table.myDeck?.let { ", with $it" }.orEmpty(), style = MaterialTheme.typography.titleMedium)
                             Button(onClick = onGame) { Text("Go to the game") }
+                        }
+                    }
+                }
+                groups.invites.forEach { invite ->
+                    val from = state.friends.find { it.uid == invite.from }?.name ?: "A friend"
+                    Section("$from asks you to join ${invite.name}") {
+                        Text("A playgroup, where games you play together are counted for everyone.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { friends.groups.accept(invite, joined) }, enabled = !groups.working) { Text("Join group") }
+                            TextButton(onClick = { friends.groups.decline(invite) }, enabled = !groups.working) { Text("No thanks") }
                         }
                     }
                 }
@@ -191,6 +209,8 @@ private fun FriendsContent(state: FriendsState, decks: List<DeckSummary>, friend
                 }
             }
         }
+        // Nothing to see until they've been looked up, or when the database doesn't have them yet.
+        if (groups.groups != null) item(key = "groups") { GroupsSection(groups, friends.groups, onOpenGroup, onJoinGroup) }
         items(waiting.filter { !it.askedMe }, key = { it.uid }) { friend ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("${friend.name} hasn't answered yet", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)

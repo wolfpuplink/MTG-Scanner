@@ -96,6 +96,9 @@ dependencies {
     // On-device text recognition (bundled model, works offline)
     implementation("com.google.mlkit:text-recognition:16.0.1")
 
+    // QR codes, to show and to read
+    implementation("com.google.zxing:core:3.5.3")
+
     // Networking + images
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.squareup.moshi:moshi:1.15.1") // streaming JSON for the price guide

@@ -109,6 +109,7 @@ class FriendsManager(
 
     val game = SharedGame(firebase, prefs, scope, login)
     val reviews = DeckReviews(firebase, login)
+    val groups = Playgroups(repo, firebase, prefs, scope, login) { _state.value.profile?.name }
 
     // ---------- Friends ----------
 
@@ -135,7 +136,7 @@ class FriendsManager(
     private suspend fun createProfile(login: Login): Document? {
         if (login.uid == deleted) return null
         repeat(CODE_TRIES) {
-            val code = String(CharArray(CODE_LENGTH) { CODE_LETTERS[random.nextInt(CODE_LETTERS.length)] })
+            val code = newCode()
             val name = prefs.getString("name ${login.uid}", null)?.ifEmpty { null } ?: "Player ${code.takeLast(4)}"
             try {
                 firebase.write(
@@ -478,7 +479,7 @@ class FriendsManager(
 
     private suspend fun collectResults(login: Login) {
         val name = _state.value.profile?.name.orEmpty()
-        firebase.find(login, "inbox/${login.uid}/results").forEach { r ->
+        firebase.find(login, "inbox/${login.uid}/results").filter { it.text("kind").isEmpty() }.forEach { r ->
             val result = GameResult.entries.find { it.name == r.text("result") }
             if (result != null) repo.addFriendResult(
                 r.name, r.text("deck").ifEmpty { null }, name, result, r.text("opponents").take(MAX_OPPONENTS),
@@ -494,15 +495,18 @@ class FriendsManager(
     fun afterSync() = act(quiet = true) {
         load(it)
         if (_state.value.profile == null) return@act
+        // These need the profile, and go their own way from here.
+        groups.afterSync()
         collectResults(it)
         flush(it)
         publish(it)
     }
 
-    fun forget() { _state.value = FriendsState(); totals.clear(); game.forget() }
+    fun forget() { _state.value = FriendsState(); groups.forget(); totals.clear(); game.forget() }
 
     suspend fun deleteData(login: Login) = lock.withLock {
         deleted = login.uid
+        groups.leaveAll(login)
         try {
             val me = login.uid
             val code = firebase.read(login, listOf("profiles/$me")).single()?.text("code")
@@ -551,20 +555,22 @@ class FriendsManager(
     private companion object {
         /** Marks a profile whose owner chooses what to share with each friend. */
         const val PER_FRIEND = "perFriend"
-        /** Leaves out letters and digits that look alike. */
-        const val CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
-        const val CODE_LENGTH = 8
         const val CODE_TRIES = 3
         const val AT_ONCE = 10
         /** Firestore's documents hold a mebibyte. */
         const val MAX_SHARE = 1_000_000
         const val MAX_DECK_NAME = 60
         const val MAX_OPPONENTS = 400
-        val random = SecureRandom()
     }
 }
 
 const val MAX_FRIEND_NAME = 20
+
+/** Leaves out letters and digits that look alike. */
+private const val CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+internal const val CODE_LENGTH = 8
+private val random = SecureRandom()
+internal fun newCode() = String(CharArray(CODE_LENGTH) { CODE_LETTERS[random.nextInt(CODE_LETTERS.length)] })
 
 /** A game nobody started is no longer shown after this. */
 private const val TOTALS_MS = 5 * 60 * 1000L

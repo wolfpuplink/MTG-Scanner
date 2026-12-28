@@ -62,6 +62,9 @@ class Write(
     val partly: Boolean = false,
     /** Only if nobody changed the document after this [Document.updateTime]. */
     val unchangedSince: String? = null,
+    /** Texts to add to lists in the document, whatever else they hold, or to take out of them. */
+    val append: Map<String, String> = emptyMap(),
+    val drop: Map<String, String> = emptyMap(),
 )
 
 /** Talks to Firebase's login service and its Firestore database. */
@@ -203,6 +206,10 @@ class FirebaseClient(private val project: FirebaseProject) {
             if (w.fields == null) json.put("delete", name)
             else json.put("update", JSONObject().put("name", name).put("fields", JSONObject(w.fields.mapValues { value(it.value) })))
             if (w.partly) json.put("updateMask", JSONObject().put("fieldPaths", JSONArray(w.fields.orEmpty().keys)))
+            val lists = w.append.map { (field, text) -> field to ("appendMissingElements" to text) } + w.drop.map { (field, text) -> field to ("removeAllFromArray" to text) }
+            if (lists.isNotEmpty()) json.put("updateTransforms", JSONArray(lists.map { (field, what) ->
+                JSONObject().put("fieldPath", field).put(what.first, JSONObject().put("values", JSONArray().put(value(what.second))))
+            }))
             if (w.exists != null) json.put("currentDocument", JSONObject().put("exists", w.exists))
             if (w.unchangedSince != null) json.put("currentDocument", JSONObject().put("updateTime", w.unchangedSince))
             json
