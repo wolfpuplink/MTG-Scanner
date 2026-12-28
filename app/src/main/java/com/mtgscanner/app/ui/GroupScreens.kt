@@ -227,14 +227,14 @@ fun GroupScreen(id: String, account: AccountManager, onBack: () -> Unit) {
                     Tabs(listOf("Stats", "Games", "Members"), tab) { tab = it }
                     state.error?.let { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.error) }
                     state.waiting[id]?.let { Faint("${gameCount(it)} from this phone will be added once there's a connection.", Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
-                    when (tab) {
+                    SwipePages(tab, 3, onPick = { tab = it }) { page -> when (page) {
                         0 -> GroupStatsContent(content, me)
                         1 -> GroupGames(content, me, owner = group.owner == me, enabled = !state.working) { groups.removeGame(id, it.id) }
                         else -> GroupMembers(
                             group, content, me, social.friends.filter { it.accepted && it.uid !in group.users }, state.asked, enabled = !state.working,
                             onAsk = { groups.ask(group, it) }, onRemove = { groups.remove(id, it) },
                         )
-                    }
+                    } }
                 }
             }
         }

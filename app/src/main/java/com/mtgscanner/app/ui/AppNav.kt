@@ -1,5 +1,10 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.navigation.NavBackStackEntry
 import androidx.compose.ui.platform.LocalContext
 import com.mtgscanner.app.MtgApp
 import com.mtgscanner.app.data.db.Board
@@ -141,6 +146,10 @@ private object Routes {
     fun deckCheck(id: Long) = "deck/$id/check"
 }
 
+private const val SLIDE_MS = 300
+/** What it is when nothing's chosen. */
+private const val FADE_MS = 700
+
 private data class Tab(val route: String, val label: String, val icon: ImageVector)
 
 private val tabs = listOf(
@@ -250,7 +259,8 @@ fun AppNav(
     fun fromMenu(action: () -> Unit): () -> Unit = { scope.launch { drawer.close() }; action() }
     ModalNavigationDrawer(
         drawerState = drawer,
-        gesturesEnabled = showTabs || drawer.isOpen,
+        // Swiping goes from tab to tab. Before the first one comes the menu.
+        gesturesEnabled = drawer.isOpen,
         drawerContent = {
             SideMenu(
                 account = account,
@@ -316,7 +326,32 @@ fun AppNav(
                     }
                 },
             ) { padding ->
-                NavHost(nav, startDestination = Routes.SCAN, modifier = Modifier.padding(padding).consumeWindowInsets(padding)) {
+                // Tabs come in from the side they're on.
+                fun side(from: NavBackStackEntry, to: NavBackStackEntry): Int {
+                    val (a, b) = listOf(from, to).map { entry -> tabs.indexOfFirst { it.route == entry.destination.route } }
+                    return if (a < 0 || b < 0) 0 else b.compareTo(a)
+                }
+                NavHost(
+                    nav, startDestination = Routes.SCAN,
+                    modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).onSwipe(showTabs) { by ->
+                        val next = tabs.indexOfFirst { it.route == route } + by
+                        if (next < 0) scope.launch { drawer.open() } else tabs.getOrNull(next)?.let { openTab(it.route) }
+                    },
+                    enterTransition = {
+                        when (side(initialState, targetState)) {
+                            0 -> fadeIn(tween(FADE_MS))
+                            1 -> slideIntoContainer(SlideDirection.Left, tween(SLIDE_MS))
+                            else -> slideIntoContainer(SlideDirection.Right, tween(SLIDE_MS))
+                        }
+                    },
+                    exitTransition = {
+                        when (side(initialState, targetState)) {
+                            0 -> fadeOut(tween(FADE_MS))
+                            1 -> slideOutOfContainer(SlideDirection.Left, tween(SLIDE_MS))
+                            else -> slideOutOfContainer(SlideDirection.Right, tween(SLIDE_MS))
+                        }
+                    },
+                ) {
                     composable(Routes.SCAN) {
                         if (hasCamera) ScannerScreen(scanner, openCard, openSettings, openSession)
                         else cameraPermissionScreen()

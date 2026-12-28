@@ -146,12 +146,12 @@ private fun FriendsContent(
     var tab by rememberSaveable { mutableIntStateOf(0) }
     Column(Modifier.fillMaxSize()) {
     // Without them until they've been looked up, or when the database doesn't have them yet.
-    if (groups.groups != null) {
+    if (groups.groups != null)
         Tabs(listOf("My friends", if (groups.invites.isEmpty()) "Playgroups" else "Playgroups (${groups.invites.size})"), tab) { tab = it }
-        if (tab == 1) {
-            GroupsContent(groups, friends.groups, state.friends.associate { it.uid to it.name }, onOpenGroup, onJoinGroup)
-            return@Column
-        }
+    SwipePages(tab, if (groups.groups == null) 1 else 2, onPick = { tab = it }) { page ->
+    if (page == 1) {
+        GroupsContent(groups, friends.groups, state.friends.associate { it.uid to it.name }, onOpenGroup, onJoinGroup)
+        return@SwipePages
     }
     val (accepted, waiting) = state.friends.partition { it.accepted }
     val together by remember(friends) { friends.together }.collectAsStateWithLifecycle(emptyMap())
@@ -239,6 +239,7 @@ private fun FriendsContent(
                 onInvite = if (playing?.mine == false) null else ({ friends.invite(friend.uid); onGame() }), onRemove = { removing = friend },
             )
         }
+    }
     }
     }
 

@@ -127,8 +127,8 @@ fun HistoryScreen(library: LibraryViewModel, onBack: () -> Unit, onOpenCard: (St
         Column(Modifier.padding(padding)) {
             Tabs(listOf("Sessions", "All scans"), tab, onPick = { tab = it })
             val items = history
-            when {
-                tab == 0 -> SessionList(library, onOpenSession)
+            SwipePages(tab, 2, onPick = { tab = it }) { page -> when {
+                page == 0 -> SessionList(library, onOpenSession)
                 items == null -> Loading()
                 items.isEmpty() -> EmptyState("No scans yet", "Cards you scan or search for will appear here.")
                 else -> WideList {
@@ -148,7 +148,7 @@ fun HistoryScreen(library: LibraryViewModel, onBack: () -> Unit, onOpenCard: (St
                         }
                     }
                 }
-            }
+            } }
         }
     }
 
@@ -241,10 +241,12 @@ fun CollectionScreen(
         Column(Modifier.padding(padding)) {
             Tabs(listOf("Cards", "Sets", "Boosters"), tab, onPick = { tab = it })
             val all = collection
-            if (tab == 0 && !all.isNullOrEmpty()) SearchField(tools)
+            // Leaving the page would undo what's been picked.
+            SwipePages(tab, 3, onPick = { tab = it }, enabled = !picking.on) { page ->
+            if (page == 0 && !all.isNullOrEmpty()) SearchField(tools)
             when {
-                tab == 1 -> SetList(library, onOpenSet)
-                tab == 2 -> boosters()
+                page == 1 -> SetList(library, onOpenSet)
+                page == 2 -> boosters()
                 all == null -> Loading()
                 !narrowed -> BoxList(library, all, onOpenFolder, onOpenPile, onNew = { creating = true })
                 else -> {
@@ -281,6 +283,7 @@ fun CollectionScreen(
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -349,8 +352,8 @@ fun DecksScreen(library: LibraryViewModel, onOpenDeck: (Long) -> Unit, onImport:
         Column(Modifier.padding(padding)) {
             Tabs(listOf("My decks", if (toBuy > 0) "Shopping list ($toBuy)" else "Shopping list"), page, onPick = { page = it })
             val list = decks
-            when {
-                page == 1 -> ShoppingContent(library, onOpenCard)
+            SwipePages(page, 2, onPick = { page = it }) { shown -> when {
+                shown == 1 -> ShoppingContent(library, onOpenCard)
                 list == null -> Loading()
                 list.isEmpty() -> EmptyState(
                     "No decks yet",
@@ -373,7 +376,7 @@ fun DecksScreen(library: LibraryViewModel, onOpenDeck: (Long) -> Unit, onImport:
                         DeckTile(it, onClick = { onOpenDeck(it.id) })
                     }
                 }
-            }
+            } }
         }
     }
 
@@ -510,16 +513,16 @@ fun DeckDetailScreen(
                     library.updateBracket(deckId)
                 }
             }
-            when {
+            SwipePages(tab, 3, onPick = { tab = it }) { page -> when {
                 list == null -> Loading()
-                tab == 1 -> BesideDeck(
+                page == 1 -> BesideDeck(
                     beside, hasSide, spare,
                     onBringIn = { library.bringIn(deckId, it.card.id, it.board) },
                     onMove = { item, to -> library.moveBeside(deckId, item.card.id, item.board, to) },
                     onChange = { item, by -> library.changeSide(deckId, item.card.id, item.board, by) },
                     onOpenCard = onOpenCard,
                 )
-                tab == 2 -> DeckOverview(
+                page == 2 -> DeckOverview(
                     list, format, deck?.bracket, deck?.tags.orEmpty() - TEST_DECK, results.record(),
                     onFormat = { library.setDeckFormat(deckId, it) },
                     onCheck = onCheck,
@@ -593,7 +596,7 @@ fun DeckDetailScreen(
                         }
                     }
                 }
-            }
+            } }
         }
     }
 
