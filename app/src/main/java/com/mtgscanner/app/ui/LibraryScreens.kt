@@ -1,5 +1,9 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.Style
+import androidx.compose.material.icons.filled.FileOpen
 import com.mtgscanner.app.data.shoppingList
 import androidx.compose.material3.rememberModalBottomSheetState
 import com.mtgscanner.app.data.stillToGet
@@ -176,8 +180,11 @@ fun CollectionScreen(
     onOpenPile: (Pile) -> Unit,
     onImport: () -> Unit,
     onAddCards: () -> Unit,
+    /** Opened booster boxes. */
+    boosters: @Composable () -> Unit = {},
 ) {
     val context = LocalContext.current
+    var adding by remember { mutableStateOf(false) }
     val collection by library.collection.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var creating by remember { mutableStateOf(false) }
@@ -201,6 +208,12 @@ fun CollectionScreen(
     Scaffold(
         contentWindowInsets = WindowInsets(0),
         bottomBar = { if (picking.on) PickedBar(picking, collection.orEmpty(), library) },
+        floatingActionButton = {
+            // It would be in the way of what was searched for.
+            if (tab == 0 && !narrowed) ExtendedFloatingActionButton(
+                onClick = { adding = true }, icon = { Icon(Icons.Filled.Add, contentDescription = "Add to your collection") }, text = { Text("Add") },
+            )
+        },
         topBar = {
             TopAppBar(
                 title = { Text(picking.title ?: "Collection") },
@@ -212,11 +225,8 @@ fun CollectionScreen(
                     else if (tab == 0 && !cards.isNullOrEmpty()) ListActions(tools, chosen.count)
                     if (tab == 0 && !picking.on) MoreMenu(
                         *listOfNotNull(
-                            "Add cards" to onAddCards,
-                            "New box" to { creating = true },
                             if (narrowed && !editing) "Select cards" to { picking.start() } else null,
                             if (narrowed && !editing) "Change amounts" to { editing = true } else null,
-                            "Import cards" to onImport,
                             if (cards.isNullOrEmpty()) null else "Export as CSV" to { shareText(context, "MTG collection", collectionCsv(cards)) },
                         ).toTypedArray(),
                     )
@@ -225,13 +235,14 @@ fun CollectionScreen(
         },
     ) { padding ->
         Column(Modifier.padding(padding)) {
-            Tabs(listOf("Cards", "Sets"), tab, onPick = { tab = it })
+            Tabs(listOf("Cards", "Sets", "Boosters"), tab, onPick = { tab = it })
             val all = collection
             if (tab == 0 && !all.isNullOrEmpty()) SearchField(tools)
             when {
                 tab == 1 -> SetList(library, onOpenSet)
+                tab == 2 -> boosters()
                 all == null -> Loading()
-                !narrowed -> BoxList(library, all, onOpenFolder, onOpenPile, onNew = { creating = true }, onAddCards = onAddCards)
+                !narrowed -> BoxList(library, all, onOpenFolder, onOpenPile, onNew = { creating = true })
                 else -> {
                     val what = "${totalCount(shown)} cards · ${shown.distinctBy { it.card.id }.size} different"
                     ValuePanel(totalEur(shown), what)
@@ -270,6 +281,14 @@ fun CollectionScreen(
         }
     }
 
+    if (adding) AddSheet(
+        "Add to your collection",
+        listOf(
+            AddWay(Icons.Filled.Search, "Look up cards", "Search by name, type or what a card does") { onAddCards() },
+            AddWay(Icons.Filled.FileOpen, "Import a list", "From a file or pasted text, such as from Moxfield") { onImport() },
+            AddWay(Icons.Filled.Inventory2, "New box", "To keep some of your cards together") { creating = true },
+        ),
+    ) { adding = false }
     if (creating) {
         NameDialog(
             title = "New box",
@@ -299,10 +318,12 @@ fun CollectionScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DecksScreen(library: LibraryViewModel, onOpenDeck: (Long) -> Unit, onImport: () -> Unit, onShopping: () -> Unit, onCompare: () -> Unit) {
+fun DecksScreen(library: LibraryViewModel, onOpenDeck: (Long) -> Unit, onImport: () -> Unit, onOpenCard: (String) -> Unit, onCompare: () -> Unit) {
     val needs by library.deckNeeds.collectAsStateWithLifecycle()
     val spare by library.spareCounts.collectAsStateWithLifecycle()
-    val shopping = remember(needs, spare) { shoppingList(needs.orEmpty().filter { !it.isBasic }, spare) }
+    val toBuy = remember(needs, spare) { shoppingList(needs.orEmpty().filter { !it.isBasic }, spare).count }
+    var page by rememberSaveable { mutableIntStateOf(0) }
+    var adding by remember { mutableStateOf(false) }
     val decks by library.decks.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { library.updateBrackets() }
     var tag by rememberSaveable { mutableStateOf<String?>(null) }
@@ -311,31 +332,32 @@ fun DecksScreen(library: LibraryViewModel, onOpenDeck: (Long) -> Unit, onImport:
     Scaffold(
         contentWindowInsets = WindowInsets(0),
         topBar = { TopAppBar(title = { Text("Decks") }, navigationIcon = { MenuButton() }, actions = {
-            MoreMenu("Import a decklist" to onImport, "Compare decks" to onCompare)
+            if (page == 0 && decks.orEmpty().size > 1) TextButton(onClick = onCompare) { Text("Compare") }
         }) },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = { creating = true },
+            if (page == 0) ExtendedFloatingActionButton(
+                onClick = { adding = true },
                 icon = { Icon(Icons.Filled.Add, contentDescription = "New deck") },
                 text = { Text("New deck") },
             )
         },
     ) { padding ->
-        Box(Modifier.padding(padding)) {
+        Column(Modifier.padding(padding)) {
+            Tabs(listOf("My decks", if (toBuy > 0) "Shopping list ($toBuy)" else "Shopping list"), page, onPick = { page = it })
             val list = decks
             when {
+                page == 1 -> ShoppingContent(library, onOpenCard)
                 list == null -> Loading()
                 list.isEmpty() -> EmptyState(
                     "No decks yet",
                     "Create one here or import a decklist. A test deck lets you try out cards before you get them.",
                 )
                 else -> WideList(
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
                     gap = 12.dp,
                 ) {
                     val used = list.flatMap { it.tags }.distinct().sortedBy { if (it == TEST_DECK) "" else it }
                     val picked = tag?.takeIf { it in used }
-                    if (shopping.buy.isNotEmpty() || shopping.have.isNotEmpty()) line("shopping") { ShoppingBanner(shopping, onShopping) }
                     if (used.isNotEmpty()) line("tags") {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(used) {
@@ -351,6 +373,13 @@ fun DecksScreen(library: LibraryViewModel, onOpenDeck: (Long) -> Unit, onImport:
         }
     }
 
+    if (adding) AddSheet(
+        "New deck",
+        listOf(
+            AddWay(Icons.Filled.Style, "Start an empty deck", "From cards you have, or as a test deck") { creating = true },
+            AddWay(Icons.Filled.FileOpen, "Import a decklist", "Paste a list from Moxfield, Archidekt or MTG Arena") { onImport() },
+        ),
+    ) { adding = false }
     if (creating) {
         ModalBottomSheet(onDismissRequest = { creating = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
             NewDeckContent { name, format, test ->
@@ -421,8 +450,6 @@ fun DeckDetailScreen(
                     }
                     MoreMenu(
                         *listOfNotNull(
-                            if (list.isNullOrEmpty()) null else "Playtest" to onPlaytest,
-                            if (list.isNullOrEmpty()) null else "Compare with another deck" to onCompare,
                             if (list.isNullOrEmpty()) null else "Copy to a test deck" to { library.copyToTestDeck(deckId, onCopied) },
                             if (list.isNullOrEmpty()) null else "Export decklist" to { shareText(context, deck?.name ?: "Decklist", deckListText(list)) },
                             if (deck == null || test) null else "Turn into a test deck" to { switching = true },
@@ -476,6 +503,7 @@ fun DeckDetailScreen(
                     onRecord = { showRecord = true },
                     onPlay = onPlay,
                     onPlaytest = onPlaytest,
+                    onCompare = onCompare,
                     onBuild = if (test) ({ switching = true }) else null,
                     reviews = reviews,
                 )

@@ -1,5 +1,12 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.material3.Card
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material.icons.automirrored.filled.CompareArrows
+import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.automirrored.filled.FactCheck
+import androidx.compose.material.icons.filled.Style
 import com.mtgscanner.app.data.stillToGet
 import com.mtgscanner.app.data.canBeCommander
 import com.mtgscanner.app.data.canJoin
@@ -141,6 +148,7 @@ internal fun DeckOverview(
     onRecord: () -> Unit,
     onPlay: () -> Unit,
     onPlaytest: () -> Unit,
+    onCompare: () -> Unit,
     /** Turns a test deck into a real one. Null for real ones. */
     onBuild: (() -> Unit)?,
     reviews: @Composable () -> Unit,
@@ -153,17 +161,27 @@ internal fun DeckOverview(
             Icon(Icons.Filled.PlayArrow, contentDescription = null)
             Text("Play this deck", Modifier.padding(start = 8.dp))
         }
-        OutlinedButton(onClick = onPlaytest, enabled = cards.isNotEmpty(), modifier = Modifier.fillMaxWidth()) { Text("Playtest on your own") }
+        if (cards.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            val tools = listOfNotNull(
+                Tool(Icons.Filled.Style, "Playtest", "Try it on your own", onPlaytest),
+                Tool(Icons.AutoMirrored.Filled.FactCheck, "Check deck", "Scores and legality", onCheck).takeIf { format != null },
+                Tool(Icons.Filled.Lightbulb, "Suggestions", "Cards that would fit", onIdeas).takeIf { format == DeckFormat.COMMANDER },
+                Tool(Icons.AutoMirrored.Filled.CompareArrows, "Compare", "With another deck", onCompare),
+            )
+            tools.chunked(2).forEach { row ->
+                Row(Modifier.height(IntrinsicSize.Min), Arrangement.spacedBy(12.dp)) {
+                    row.forEach { ToolTile(it, Modifier.weight(1f).fillMaxHeight()) }
+                    if (row.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        }
         if (onBuild != null) Section("Test deck") {
             Quiet("Your collection stays as it is while you try things out. Build the deck for real once you have the cards.")
             OutlinedButton(onClick = onBuild, enabled = cards.isNotEmpty(), modifier = Modifier.fillMaxWidth()) { Text("Build it for real") }
         }
         Section("Format") {
             FormatPicker(format, onPick = onFormat)
-            if (format != null && cards.isNotEmpty()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedButton(onClick = onCheck, modifier = Modifier.weight(1f)) { Text("Check deck") }
-                if (format == DeckFormat.COMMANDER) OutlinedButton(onClick = onIdeas, modifier = Modifier.weight(1f)) { Text("Suggestions") }
-            }
+            if (format == null) Quiet("Choose one to check the deck and see its scores.")
         }
         LinedSection("Tags", if (tags.isEmpty()) "Add" else "Edit", "Change tags", onTags) {
             if (tags.isEmpty()) Quiet("Say what the deck does, such as Lifegain or Mill.")
@@ -173,6 +191,17 @@ internal fun DeckOverview(
             Quiet(if (record.games == 0) "No games recorded yet" else "Record ${record.short} · ${record.winRate}% wins")
         }
         reviews()
+    }
+}
+
+private class Tool(val icon: ImageVector, val title: String, val detail: String, val onClick: () -> Unit)
+
+@Composable
+private fun ToolTile(tool: Tool, modifier: Modifier) = Card(onClick = tool.onClick, modifier = modifier) {
+    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Icon(tool.icon, contentDescription = null, Modifier.padding(bottom = 6.dp), tint = MaterialTheme.colorScheme.primary)
+        Text(tool.title, style = MaterialTheme.typography.titleMedium)
+        Text(tool.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

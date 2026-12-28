@@ -1,5 +1,6 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -59,7 +60,7 @@ internal fun MenuButton(tint: Color = LocalContentColor.current) {
 
 @Composable
 internal fun SideMenu(
-    account: AccountManager, onAccount: () -> Unit, onHistory: () -> Unit, onPlayers: () -> Unit, onBoxes: () -> Unit, onShopping: () -> Unit, onSettings: () -> Unit, onUpdates: () -> Unit,
+    account: AccountManager, onAccount: () -> Unit, onHistory: () -> Unit, onPlayers: () -> Unit, onSettings: () -> Unit, onUpdates: () -> Unit,
 ) {
     val login by account.state.collectAsStateWithLifecycle()
     ModalDrawerSheet(Modifier.width(300.dp)) {
@@ -79,13 +80,9 @@ internal fun SideMenu(
                 Icons.Filled.AccountCircle, "Account", onAccount,
                 detail = if (login.choosing || login.error != null) "Needs a look" else login.email ?: "Log in to save online",
             )
-            Group("Cards")
-            Item(Icons.Filled.ShoppingCart, "Shopping list", onShopping)
-            Item(Icons.Filled.AllInbox, "Booster boxes", onBoxes)
             Item(Icons.Filled.History, "Scan history", onHistory)
-            Group("Playing")
             Item(Icons.Filled.Group, "Players", onPlayers)
-            Group("App")
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             Item(Icons.Filled.Settings, "Settings", onSettings)
             Item(Icons.Filled.SystemUpdate, "Check for updates", onUpdates)
             Spacer(Modifier.height(12.dp))
@@ -96,11 +93,6 @@ internal fun SideMenu(
         }
     }
 }
-
-@Composable
-private fun Group(title: String) = Text(
-    title, Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
-)
 
 @Composable
 private fun Item(icon: ImageVector, label: String, onClick: () -> Unit, detail: String? = null) = NavigationDrawerItem(

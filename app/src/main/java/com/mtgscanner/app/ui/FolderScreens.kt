@@ -1,5 +1,8 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -59,7 +62,7 @@ enum class Pile(val title: String) { ALL("All cards"), UNSORTED("Unsorted"), DEC
 
 /** Every card of the collection by where it is: unsorted, in a deck, or in one of the user's own boxes. */
 @Composable
-internal fun BoxList(library: LibraryViewModel, all: List<CardWithQuantity>, onOpenFolder: (Long) -> Unit, onOpenPile: (Pile) -> Unit, onNew: () -> Unit, onAddCards: () -> Unit) {
+internal fun BoxList(library: LibraryViewModel, all: List<CardWithQuantity>, onOpenFolder: (Long) -> Unit, onOpenPile: (Pile) -> Unit, onNew: () -> Unit) {
     val folders by library.folders.collectAsStateWithLifecycle()
     val unsorted by library.unsorted.collectAsStateWithLifecycle()
     val inDecks by library.inDecks.collectAsStateWithLifecycle()
@@ -71,7 +74,7 @@ internal fun BoxList(library: LibraryViewModel, all: List<CardWithQuantity>, onO
     val cardArt = LocalFantasy.current == null
     ValuePanel(totalEur(all), "${cardCount(totalCount(all))} · ${all.distinctBy { it.card.id }.size} different")
     WideList(
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
         gap = 12.dp, columns = boxColumns(),
     ) {
         line("all") { BoxesHeading(
@@ -86,9 +89,8 @@ internal fun BoxList(library: LibraryViewModel, all: List<CardWithQuantity>, onO
             )
         }
         item(key = "new") { NewTile("New box", onNew) }
-        item(key = "add") { NewTile("Add cards", onAddCards) }
         if (all.isEmpty()) line("hint") {
-            Text("Scan some cards, then move the session here. Or tap “Add cards” to look them up. New cards start in Unsorted.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Scan some cards, then move the session here. Or tap “Add” to look them up or import a list. New cards start in Unsorted.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -158,13 +160,18 @@ fun PileScreen(pile: Pile, library: LibraryViewModel, onBack: () -> Unit, onOpen
                     else if (!all.isNullOrEmpty()) {
                         ListActions(tools, filter.count)
                         // Taking one out of a deck here would leave the deck with a card that isn't owned.
-                        if (pile != Pile.DECKS) MoreMenu("Add cards" to onAddCards, "Select cards" to { picking.start() }, "Change amounts" to { editing = true })
+                        if (pile != Pile.DECKS) MoreMenu("Select cards" to { picking.start() }, "Change amounts" to { editing = true })
                     }
                 },
             )
         },
         bottomBar = {
             if (picking.on) PickedBar(picking, all.orEmpty(), library, unsorted = pile == Pile.UNSORTED)
+        },
+        floatingActionButton = {
+            if (pile != Pile.DECKS && !picking.on && !editing) ExtendedFloatingActionButton(
+                onClick = onAddCards, icon = { Icon(Icons.Filled.Add, contentDescription = "Add cards") }, text = { Text("Add cards") },
+            )
         },
     ) { padding ->
         Column(Modifier.padding(padding)) {
@@ -178,7 +185,7 @@ fun PileScreen(pile: Pile, library: LibraryViewModel, onBack: () -> Unit, onOpen
                 else -> {
                     SearchField(tools)
                     ValuePanel(totalEur(shown), "${cardCount(totalCount(shown))} · ${shown.distinctBy { it.card.id }.size} different")
-                    WideList(state = listState(sorting)) {
+                    WideList(state = listState(sorting), contentPadding = PaddingValues(bottom = 96.dp)) {
                         items(shown, key = { it.key() }) { item ->
                             CardRow(
                                 item.card, item.card.setLine() + if (picking.on && item.quantity > 1) " · ×${item.quantity}" else "",
@@ -212,6 +219,15 @@ fun FolderScreen(
     onAddNew: () -> Unit,
     onImport: () -> Unit,
 ) {
+    var adding by remember { mutableStateOf(false) }
+    if (adding) AddSheet(
+        "Add to this box",
+        listOf(
+            AddWay(Icons.Filled.Inventory2, "Choose unsorted cards", "From those you already have", onAddCards),
+            AddWay(Icons.Filled.Search, "Look up new cards", "Search by name, type or what a card does", onAddNew),
+            AddWay(Icons.Filled.FileOpen, "Import a list", "From a file or pasted text, such as from Moxfield", onImport),
+        ),
+    ) { adding = false }
     val folderFlow = remember(folderId) { library.folder(folderId) }
     val cardsFlow = remember(folderId) { library.folderCards(folderId) }
     val folder by folderFlow.collectAsStateWithLifecycle(initialValue = null)
@@ -246,7 +262,7 @@ fun FolderScreen(
                     else if (!cards.isNullOrEmpty()) ListActions(tools, filter.count)
                     if (!picking.on) MoreMenu(
                         *(if (cards.isNullOrEmpty() || editing) emptyArray() else arrayOf<Pair<String, () -> Unit>>("Select cards" to { picking.start() }, "Change amounts" to { editing = true })),
-                        "Add new cards" to onAddNew, "Import cards" to onImport, "Rename box" to { renaming = true }, "Delete box" to { confirmDelete = true },
+                        "Rename box" to { renaming = true }, "Delete box" to { confirmDelete = true },
                     )
                 },
             )
@@ -254,7 +270,7 @@ fun FolderScreen(
         bottomBar = { if (picking.on) PickedBar(picking, cards.orEmpty(), library, from = folderId) },
         floatingActionButton = {
             if (!picking.on) ExtendedFloatingActionButton(
-                onClick = onAddCards,
+                onClick = { adding = true },
                 icon = { Icon(Icons.Filled.Add, contentDescription = "Add cards") },
                 text = { Text("Add cards") },
             )

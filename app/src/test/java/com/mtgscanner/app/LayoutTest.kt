@@ -1,0 +1,144 @@
+package com.mtgscanner.app
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import androidx.activity.ComponentActivity
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import com.mtgscanner.app.data.DeckFormat
+import com.mtgscanner.app.data.parseCard
+import com.mtgscanner.app.ui.AppNav
+import com.mtgscanner.app.ui.AppTheme
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+/** Every part of the app is where it's expected, one step from its tab. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w411dp-h891dp-xhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@OptIn(ExperimentalTestApi::class)
+class LayoutTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    private val app get() = compose.activity.application as MtgApp
+
+    @Before fun open() {
+        startMlKit(app)
+        runBlocking {
+            val repo = app.repository
+            val cards = listOf("Marwyn, the Nurturer" to "Legendary Creature — Elf Druid", "Llanowar Elves" to "Creature — Elf Druid", "Sol Ring" to "Artifact").mapIndexed { i, (name, type) ->
+                repo.recordScan(parseCard(JSONObject("""{"id":"c$i","name":"$name","type_line":"$type","color_identity":["G"],"set":"mkm","set_name":"Karlov","collector_number":"$i","rarity":"rare","finishes":["nonfoil"],"prices":{"eur":"2.50"}}""")))
+            }
+            cards.forEach { repo.changeCollection(it.id, false, 2) }
+            repo.createFolder("Binder")
+            val elves = repo.createDeck("Elf Ball")
+            repo.setDeckFormat(elves, DeckFormat.COMMANDER)
+            cards.forEach { repo.changeDeck(elves, it.id, false, 1) }
+            repo.createDeck("Burn")
+        }
+        val models = viewModels(compose.activity)
+        compose.setContent {
+            AppTheme {
+                Surface {
+                    AppNav(
+                        models[ScannerViewModel::class.java], models[LibraryViewModel::class.java], models[BoxesViewModel::class.java], models[GameViewModel::class.java],
+                        app.account, app.valueAlert, app.look, onCheckUpdates = {}, hasCamera = false, cameraPermissionScreen = { Text("Camera needed") },
+                    )
+                }
+            }
+        }
+    }
+
+    private fun wait(text: String) = compose.waitUntilAtLeastOneExists(hasText(text), 10_000)
+    private fun tap(text: String) { wait(text); compose.onAllNodesWithText(text).onLast().performClick(); compose.waitForIdle() }
+    private fun back() { compose.onNodeWithContentDescription("Back").performClick(); compose.waitForIdle() }
+    private fun shot(name: String) {
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        val view = compose.activity.window.decorView
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        compose.runOnUiThread { view.draw(Canvas(bitmap)) }
+        File("build/screens/layout-$name.png").apply { parentFile!!.mkdirs() }.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test fun `cards, sets and boosters are in the collection`() {
+        tap("Collection")
+        wait("Binder")
+        shot("collection")
+        compose.onNodeWithContentDescription("Add to your collection", useUnmergedTree = true).performClick()
+        wait("Look up cards")
+        tap("Import a list")
+        wait("Import cards")
+        back()
+        tap("Boosters")
+        wait("No booster boxes yet")
+        shot("boosters")
+        compose.onNodeWithContentDescription("Open a box", useUnmergedTree = true).performClick()
+        wait("Which box?")
+        back()
+        // Still there, rather than on the first part.
+        wait("No booster boxes yet")
+        tap("Cards")
+        tap("Binder")
+        compose.onNodeWithContentDescription("Add cards", useUnmergedTree = true).performClick()
+        tap("Look up new cards")
+        wait("Add to Binder")
+        back()
+        back()
+        tap("Unsorted")
+        compose.onNodeWithContentDescription("Add cards", useUnmergedTree = true).performClick()
+        wait("Add to collection")
+    }
+
+    @Test fun `the decks have the shopping list, and a deck its tools`() {
+        tap("Decks")
+        wait("Elf Ball")
+        shot("decks")
+        tap("Compare")
+        wait("Compare decks")
+        back()
+        tap("Shopping list")
+        wait("Nothing to buy")
+        compose.onNodeWithContentDescription("New deck", useUnmergedTree = true).assertDoesNotExist()
+        tap("My decks")
+        compose.onNodeWithContentDescription("New deck", useUnmergedTree = true).performClick()
+        tap("Import a decklist")
+        compose.waitUntilAtLeastOneExists(hasSetTextAction(), 10_000)
+        back()
+        tap("Elf Ball")
+        tap("Overview")
+        wait("Suggestions")
+        shot("overview")
+        listOf("Playtest" to "Playtest", "Compare" to "Compare decks", "Check deck" to "Deck check", "Suggestions" to "Suggestions").forEach { (tool, page) ->
+            compose.onNodeWithText(tool).performScrollTo().performClick()
+            wait(page)
+            compose.waitForIdle()
+            back()
+            wait("Format")
+        }
+    }
+
+    @Test fun `the menu has what belongs to no tab`() {
+        tap("Decks")
+        compose.onNodeWithContentDescription("Menu").performClick()
+        listOf("Account", "Scan history", "Players", "Settings", "Check for updates").forEach { compose.onNodeWithText(it).assertExists() }
+        shot("menu")
+    }
+}

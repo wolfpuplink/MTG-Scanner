@@ -1,5 +1,6 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,9 +49,9 @@ import kotlinx.coroutines.launch
 
 private const val UNDO_MS = 10_000L
 
-/** Every card the decks still need, in one list. */
+/** Every card the decks still need, in one list. A part of the Decks page. */
 @Composable
-fun ShoppingScreen(library: LibraryViewModel, onBack: () -> Unit, onOpenCard: (String) -> Unit) {
+internal fun ShoppingContent(library: LibraryViewModel, onOpenCard: (String) -> Unit) {
     val all by library.deckNeeds.collectAsStateWithLifecycle()
     val spare by library.spareCounts.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -73,52 +74,45 @@ fun ShoppingScreen(library: LibraryViewModel, onBack: () -> Unit, onOpenCard: (S
     }
     fun got(cards: List<DeckNeed>) = change { bought = library.buy(cards) }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Shopping list") },
-                navigationIcon = { BackButton(onBack) },
-                actions = {
-                    if (list.buy.isNotEmpty()) {
-                        IconButton(onClick = { shareText(context, "Shopping list", wantedText(list.buy.sorted(byName).map { it.card.name to it.count })) }) {
-                            Icon(Icons.Filled.Share, contentDescription = "Share list")
-                        }
-                        MoreMenu((if (byName) "Sort by price" else "Sort by name") to { byName = !byName })
+    Column {
+        when {
+            needs == null -> Loading()
+            needs.isEmpty() -> EmptyState("Nothing to buy", "Cards your decks are missing show up here. Build a test deck or import a decklist to start one.")
+            else -> {
+                WideList(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 24.dp)) {
+                    line("total") {
+                        val unknown = list.buy.filter { it.price == null }.sumOf { it.count }
+                        ValuePanel(list.value, "${cardCount(list.count)} to get", note = if (unknown > 0) "${cardCount(unknown)} without a price" else null)
                     }
-                },
-            )
-        },
-    ) { padding ->
-        Column(Modifier.padding(padding)) {
-            when {
-                needs == null -> Loading()
-                needs.isEmpty() -> EmptyState("Nothing to buy", "Cards your decks are missing show up here. Build a test deck or import a decklist to start one.")
-                else -> {
-                    WideList(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 24.dp)) {
-                        line("total") {
-                            val unknown = list.buy.filter { it.price == null }.sumOf { it.count }
-                            ValuePanel(list.value, "${cardCount(list.count)} to get", note = if (unknown > 0) "${cardCount(unknown)} without a price" else null)
-                        }
-                        line("choices") { Choices(needs, basics, { basics = !basics }, without) { id -> without = ArrayList(if (id in without) without - id else without + id) } }
-                        if (list.have.isNotEmpty()) {
-                            line("have") { Heading("You already have these", "Spare copies that these decks can use.") }
-                            items(list.have, key = { "have ${it.deckId} ${it.card.id} ${it.foil}" }) { need ->
-                                CardRow(need.card, listOfNotNull(if (need.count > 1) "${need.count} copies" else null, "For ${need.deckName}").joinToString(" · "), onClick = { onOpenCard(need.card.id) }, foil = need.foil) {
-                                    TextButton(onClick = { change { library.useSpares(need) } }, enabled = !busy) { Text("Use my copy") }
-                                }
+                    line("actions") {
+                        if (list.buy.isNotEmpty()) Row(Modifier.padding(start = 16.dp, end = 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                            FilterChip(!byName, onClick = { byName = false }, label = { Text("By price") })
+                            FilterChip(byName, onClick = { byName = true }, label = { Text("By name") })
+                            Spacer(Modifier.weight(1f))
+                            IconButton(onClick = { shareText(context, "Shopping list", wantedText(list.buy.sorted(byName).map { it.card.name to it.count })) }) {
+                                Icon(Icons.Filled.Share, contentDescription = "Share list")
                             }
-                            if (list.buy.isNotEmpty()) line("buy") { Heading("To buy", null) }
                         }
-                        items(list.buy.sorted(byName), key = { it.card.name }) { item ->
-                            CardRow(
-                                item.card, listOfNotNull(if (item.count > 1) "${item.count} copies" else null, "For ${item.decks.joinToString()}").joinToString(" · "),
-                                onClick = { onOpenCard(item.card.id) }, price = item.price, foil = item.foil,
-                            ) { GotButton(item, !busy, ::got) }
-                        }
-                        if (list.buy.isEmpty() && list.have.isEmpty()) line("none") { Heading("Nothing to buy here", "Your spare copies cover it, or it's switched off above.") }
                     }
-                    Bought(bought, onUndo = { val back = bought; change { library.undoBuy(back); bought = emptyList() } }, onDone = { bought = emptyList() })
+                    line("choices") { Choices(needs, basics, { basics = !basics }, without) { id -> without = ArrayList(if (id in without) without - id else without + id) } }
+                    if (list.have.isNotEmpty()) {
+                        line("have") { Heading("You already have these", "Spare copies that these decks can use.") }
+                        items(list.have, key = { "have ${it.deckId} ${it.card.id} ${it.foil}" }) { need ->
+                            CardRow(need.card, listOfNotNull(if (need.count > 1) "${need.count} copies" else null, "For ${need.deckName}").joinToString(" · "), onClick = { onOpenCard(need.card.id) }, foil = need.foil) {
+                                TextButton(onClick = { change { library.useSpares(need) } }, enabled = !busy) { Text("Use my copy") }
+                            }
+                        }
+                        if (list.buy.isNotEmpty()) line("buy") { Heading("To buy", null) }
+                    }
+                    items(list.buy.sorted(byName), key = { it.card.name }) { item ->
+                        CardRow(
+                            item.card, listOfNotNull(if (item.count > 1) "${item.count} copies" else null, "For ${item.decks.joinToString()}").joinToString(" · "),
+                            onClick = { onOpenCard(item.card.id) }, price = item.price, foil = item.foil,
+                        ) { GotButton(item, !busy, ::got) }
+                    }
+                    if (list.buy.isEmpty() && list.have.isEmpty()) line("none") { Heading("Nothing to buy here", "Your spare copies cover it, or it's switched off above.") }
                 }
+                Bought(bought, onUndo = { val back = bought; change { library.undoBuy(back); bought = emptyList() } }, onDone = { bought = emptyList() })
             }
         }
     }
@@ -167,17 +161,5 @@ private fun Bought(cards: List<DeckNeed>, onUndo: () -> Unit, onDone: () -> Unit
             Text("${if (count > 1) "$count × " else ""}${cards.first().card.name} added to $places", Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
             TextButton(onClick = onUndo) { Text("Undo") }
         }
-    }
-}
-
-/** Leads to the list from the decks. */
-@Composable
-internal fun ShoppingBanner(list: ShoppingList, onOpen: () -> Unit) = Surface(
-    onClick = onOpen, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh,
-) {
-    Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-        Icon(Icons.Filled.ShoppingCart, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-        Text("Shopping list", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-        Text("${cardCount(list.count)} · ${formatEur(list.value)}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
