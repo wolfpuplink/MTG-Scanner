@@ -11,7 +11,7 @@ data class CollectionImport(
 /** Reads a CSV file from this app or another, or a plain list with a card on every line. */
 fun parseCollectionText(text: String): List<DeckLine> {
     val clean = text.removePrefix("\uFEFF")
-    return parseCsv(clean) ?: parseDeckText(clean, everything = true).lines
+    return parseCsv(clean) ?: parseDeckText(clean, everything = true).lines.map { it.copy(board = null) }
 }
 
 private val NAME = listOf("name", "card name", "card", "product name")
@@ -20,6 +20,8 @@ private val SET = listOf("set code", "edition code", "setcode", "set", "edition"
 private val NUMBER = listOf("collector number", "card number", "collector_number", "collectornumber", "number")
 private val FOIL = listOf("foil", "finish", "printing", "is foil", "isfoil")
 private val ID = listOf("scryfall id", "scryfallid", "scryfall_id")
+private val CONDITION = listOf("condition")
+private val LANGUAGE = listOf("language", "lang")
 private val FOIL_WORDS = setOf("foil", "etched", "true", "yes", "1", "x", "f")
 private val CODE = Regex("[A-Za-z0-9]{2,6}")
 private val SCRYFALL_ID = Regex("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
@@ -37,6 +39,7 @@ private fun parseCsv(text: String): List<DeckLine>? {
     // A plain list could start with such a word too.
     if (header.size < 2) return null
     val count = column(COUNT); val set = column(SET); val number = column(NUMBER); val foil = column(FOIL); val id = column(ID)
+    val condition = column(CONDITION); val language = column(LANGUAGE)
     return rows.drop(1).mapNotNull { row ->
         fun cell(i: Int?) = i?.let { row.getOrNull(it) }?.trim().orEmpty()
         val quantity = if (cell(count).isEmpty()) 1 else cell(count).toDoubleOrNull()?.toInt() ?: 1
@@ -45,6 +48,7 @@ private fun parseCsv(text: String): List<DeckLine>? {
             quantity.coerceAtMost(MAX_COPIES), cell(name), cell(set).takeIf { it.matches(CODE) },
             cell(number).ifEmpty { null }, foil = cell(foil).lowercase() in FOIL_WORDS,
             scryfallId = cell(id).lowercase().takeIf { it.matches(SCRYFALL_ID) },
+            condition = Condition.read(cell(condition))?.name.orEmpty(), language = Language.read(cell(language))?.code.orEmpty(),
         )
     }
 }

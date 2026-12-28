@@ -1,5 +1,6 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.foundation.Image
@@ -60,7 +61,7 @@ internal fun MenuButton(tint: Color = LocalContentColor.current) {
 
 @Composable
 internal fun SideMenu(
-    account: AccountManager, onAccount: () -> Unit, onHistory: () -> Unit, onPlayers: () -> Unit, onSettings: () -> Unit, onUpdates: () -> Unit,
+    account: AccountManager, onAccount: () -> Unit, onHistory: () -> Unit, onPlayers: () -> Unit, onRules: () -> Unit, onSettings: () -> Unit, onUpdates: () -> Unit,
 ) {
     val login by account.state.collectAsStateWithLifecycle()
     ModalDrawerSheet(Modifier.width(300.dp)) {
@@ -82,6 +83,7 @@ internal fun SideMenu(
             )
             Item(Icons.Filled.History, "Scan history", onHistory)
             Item(Icons.Filled.Group, "Players", onPlayers)
+            Item(Icons.AutoMirrored.Filled.MenuBook, "Rules", onRules)
             HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             Item(Icons.Filled.Settings, "Settings", onSettings)
             Item(Icons.Filled.SystemUpdate, "Check for updates", onUpdates)

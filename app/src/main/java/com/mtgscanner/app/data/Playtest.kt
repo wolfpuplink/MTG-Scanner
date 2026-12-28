@@ -10,7 +10,7 @@ enum class Zone(val label: String) {
 }
 
 /** One copy of a card in a playtest. [id] tells copies apart. */
-data class PlayCard(val id: Int, val card: Card, val foil: Boolean, val commander: Boolean, val tapped: Boolean = false, val casts: Int = 0) {
+data class PlayCard(val id: Int, val card: Card, val foil: Boolean, val commander: Boolean, val tapped: Boolean = false, val casts: Int = 0, val token: Boolean = false) {
     val isLand get() = card.mainType == "Land"
 
     /** Instants and sorceries go to the graveyard once they're cast. */
@@ -67,9 +67,15 @@ data class Playtest(
         val cast = from == Zone.COMMAND && to == Zone.FIELD
         val moved = card.copy(tapped = false, casts = card.casts + if (cast) 1 else 0)
         val left = zones + (from to cards - card)
+        // Tokens are gone once they leave the battlefield.
+        if (card.token && to != Zone.FIELD) return copy(zones = left)
         val there = left[to].orEmpty()
         return copy(zones = left + (to to if (onTop) listOf(moved) + there else there + moved))
     }
+
+    fun make(token: Card) = copy(
+        zones = zones + (Zone.FIELD to this[Zone.FIELD] + PlayCard((zones.values.flatten().maxOfOrNull { it.id } ?: -1) + 1, token, foil = false, commander = false, token = true)),
+    )
 
     /** Plays a card to where it ends up. */
     fun play(id: Int): Playtest {

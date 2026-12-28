@@ -1,5 +1,7 @@
 package com.mtgscanner.app.ui
 
+import com.mtgscanner.app.data.Language
+import com.mtgscanner.app.data.Condition
 import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -176,8 +178,8 @@ internal fun ImportPreview(
                 Text("Not found, so left out: $shown", Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.error)
             }
             items(list.corrected) { (typed, card) -> Text("Read “$typed” as $card", Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
-            items(list.cards, key = { "${it.card.id} ${it.foil}" }) {
-                CardRow(it.card, it.card.setLine(), onClick = {}, price = it.card.eurValue(it.foil), foil = it.foil) {
+            items(list.cards, key = { "${it.card.id} ${it.foil} ${it.condition} ${it.language}" }) {
+                CardRow(it.card, listOfNotNull(it.card.setLine(), Condition.of(it.condition)?.label, Language.of(it.language)?.label).joinToString(" · "), onClick = {}, price = it.card.eurValue(it.foil), foil = it.foil) {
                     Text("×${it.quantity}", style = MaterialTheme.typography.titleMedium)
                 }
             }

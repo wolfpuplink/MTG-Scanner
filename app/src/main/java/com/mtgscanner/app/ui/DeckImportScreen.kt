@@ -1,5 +1,6 @@
 package com.mtgscanner.app.ui
 
+import com.mtgscanner.app.data.db.Board
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -63,7 +64,7 @@ fun DeckImportScreen(library: LibraryViewModel, onBack: () -> Unit, onImported: 
             if (list != null) {
                 DeckImportPreview(list, busy) { name, format, ownAll, ownBasics, test ->
                     busy = true
-                    scope.launch { onImported(library.importDeck(name, format, list.cards, ownAll, ownBasics, test)) }
+                    scope.launch { onImported(library.importDeck(name, format, list.cards, ownAll, ownBasics, test, list.beside)) }
                 }
                 return@Column
             }
@@ -143,7 +144,11 @@ internal fun DeckImportPreview(
                         "Not found, so left out: ${list.notFound.joinToString()}", color = MaterialTheme.colorScheme.error,
                     )
                     list.corrected.forEach { (typed, card) -> Text("Read “$typed” as $card") }
-                    if (list.leftOut > 0) Text("Left out ${cardCount(list.leftOut)} from the sideboard or maybeboard.")
+                    Board.entries.forEach { board ->
+                        val beside = list.beside.filter { it.board == board }.sumOf { it.quantity }
+                        if (beside > 0) Text("${board.label}: ${cardCount(beside)}")
+                    }
+                    if (list.leftOut > 0) Text("Left out ${cardCount(list.leftOut)} that ${if (list.leftOut == 1) "isn't" else "aren't"} part of a deck, such as tokens.")
                     Choice("Only try it out", "Makes a test deck, which leaves your collection as it is", test) { test = it }
                     if (basics > 0 && !test) Choice("I have the basic lands", "Adds $basics to your collection", ownBasics || ownAll, !ownAll) { ownBasics = it }
                     if (!test && wanted.size > wanted.count { it.isBasic }) {

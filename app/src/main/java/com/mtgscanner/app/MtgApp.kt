@@ -15,6 +15,7 @@ class MtgApp : Application(), ImageLoaderFactory {
     val account by lazy { AccountManager(this, repository, File(filesDir, "account")) }
     val valueAlert by lazy { ValueAlert(this) }
     val look by lazy { AppLook(this) }
+    val rules by lazy { RulesStore(File(filesDir, "rules.txt")) }
     val updater by lazy { Updater(this) }
     val tagUpdater by lazy { TagUpdater(this, repository) }
     val priceUpdater by lazy { PriceUpdater(this, repository) }

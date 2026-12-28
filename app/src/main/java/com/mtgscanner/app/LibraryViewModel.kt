@@ -1,5 +1,9 @@
 package com.mtgscanner.app
 
+import com.mtgscanner.app.data.db.CopyDetail
+import com.mtgscanner.app.data.db.Board
+import com.mtgscanner.app.data.DeckToken
+import com.mtgscanner.app.data.CardExtras
 import com.mtgscanner.app.data.DeckNeed
 import com.mtgscanner.app.data.FoundCards
 import com.mtgscanner.app.data.CardOrder
@@ -75,6 +79,25 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
     fun tagsFor(cardId: String) = repo.observeTags(cardId)
     fun setDeckTags(id: Long, tags: List<String>) = launch { repo.setDeckTags(id, tags) }
+
+    // Condition, language and labels
+    val extras: StateFlow<Map<String, CardExtras>> = repo.extras.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+    fun setDetail(old: CopyDetail?, new: CopyDetail?) = launch { repo.setDetail(old, new) }
+    fun setLabel(cardId: String, label: String, on: Boolean) = launch { repo.setLabel(cardId, label, on) }
+
+    // Beside a deck, and about it
+    fun sideCards(deckId: Long) = repo.observeSideCards(deckId)
+    fun changeSide(deckId: Long, cardId: String, board: Board, delta: Int) = launch { repo.changeSide(deckId, cardId, board, delta) }
+    fun addBeside(deckId: Long, card: Card, board: Board) = launch { repo.addBeside(deckId, card, board) }
+    fun setAside(deckId: Long, cardId: String, foil: Boolean, board: Board) = launch { repo.setAside(deckId, cardId, foil, board) }
+    fun bringIn(deckId: Long, cardId: String, board: Board) = launch { repo.bringIn(deckId, cardId, board) }
+    fun moveBeside(deckId: Long, cardId: String, from: Board, to: Board) = launch { repo.changeSide(deckId, cardId, from, -1); repo.changeSide(deckId, cardId, to, 1) }
+    fun note(deckId: Long) = repo.observeNote(deckId)
+    fun setNote(deckId: Long, text: String) = launch { repo.setNote(deckId, text) }
+    fun deckChanges(deckId: Long) = repo.observeChanges(deckId)
+    fun goBack(deckId: Long, since: Long) = launch { repo.goBack(deckId, since) }
+    /** Null if they couldn't be downloaded. */
+    suspend fun deckTokens(deckId: Long): List<DeckToken>? = try { repo.deckTokens(deckId) } catch (e: IOException) { null }
 
     /** Kept while the app runs, so opening a card doesn't reset it. */
     private val _filter = MutableStateFlow(CardFilter())
@@ -302,8 +325,8 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     /** What the deck is known by online, or null if it hasn't been saved there. */
     suspend fun onlineId(deckId: Long): String? = repo.syncStore.idOf(Kind.DECK, deckId)
 
-    suspend fun importDeck(name: String, format: DeckFormat?, cards: List<ImportCard>, ownAll: Boolean, ownBasics: Boolean, test: Boolean = false): Long =
-        repo.importDeck(name, format, cards, test) { ownAll || (ownBasics && it.isBasic) }
+    suspend fun importDeck(name: String, format: DeckFormat?, cards: List<ImportCard>, ownAll: Boolean, ownBasics: Boolean, test: Boolean = false, beside: List<ImportCard> = emptyList()): Long =
+        repo.importDeck(name, format, cards, test, beside) { ownAll || (ownBasics && it.isBasic) }
 
     // Results
     fun results(deckId: Long) = repo.observeResults(deckId)

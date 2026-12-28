@@ -1,5 +1,12 @@
 package com.mtgscanner.app.data
 
+import com.mtgscanner.app.data.db.SideCardItem
+import com.mtgscanner.app.data.db.SideCard
+import com.mtgscanner.app.data.db.DeckNote
+import com.mtgscanner.app.data.db.DeckChange
+import com.mtgscanner.app.data.db.CopyDetail
+import com.mtgscanner.app.data.db.CardLabel
+import com.mtgscanner.app.data.db.Board
 import com.mtgscanner.app.sync.Kind
 import com.mtgscanner.app.sync.SyncStore
 import androidx.room.InvalidationTracker
@@ -228,6 +235,24 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
     suspend fun replaceCopy(place: Place, oldId: String, oldFoil: Boolean, newId: String, newFoil: Boolean) {
         if (oldId == newId && oldFoil == newFoil) return
         db.withTransaction {
+            val known = details(oldId, oldFoil)
+            replaceOne(place, oldId, oldFoil, newId, newFoil)
+            // What was noted about the copy goes with it.
+            val left = details(oldId, oldFoil)
+            known.forEach { d ->
+                val gone = d.quantity - (left.find { it.condition == d.condition && it.language == d.language }?.quantity ?: 0)
+                repeat(gone) { adjustDetail(newId, newFoil, d.condition, d.language, 1) }
+            }
+            trimDetails(newId, newFoil)
+            if (oldId != newId && ownedCopies(oldId) == 0) dao.observeLabels().first().filter { it.cardId == oldId }.forEach {
+                dao.insertLabel(it.copy(cardId = newId))
+                dao.deleteLabel(oldId, it.label)
+            }
+        }
+    }
+
+    private suspend fun replaceOne(place: Place, oldId: String, oldFoil: Boolean, newId: String, newFoil: Boolean) {
+        db.withTransaction {
             if (place is Place.InSession) {
                 val scanned = dao.getSessionCard(place.sessionCardId) ?: return@withTransaction
                 val filing = scanned.filing
@@ -343,7 +368,55 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
         val quantity = (ownedCopies(cardId, foil) + delta).coerceAtLeast(0)
         if (quantity == 0) dao.deleteCollection(cardId, foil)
         else dao.upsertCollection(CollectionEntry(cardId, foil, quantity))
+        if (delta < 0) trimDetails(cardId, foil)
         return leaveFolders(cardId, foil)
+    }
+
+    // Condition, language and labels
+    fun observeDetails(cardId: String) = dao.observeDetails(cardId)
+    private suspend fun details(cardId: String, foil: Boolean) = dao.observeDetails(cardId).first().filter { it.foil == foil }
+
+    /** What's noted about each card, by its id. */
+    val extras = combine(dao.observeLabels(), dao.observeDetails()) { labels, details ->
+        val named = labels.groupBy { it.cardId }
+        val copies = details.groupBy { it.cardId }
+        (named.keys + copies.keys).associateWith { CardExtras(named[it].orEmpty().map { l -> l.label }, copies[it].orEmpty()) }
+    }
+
+    private suspend fun adjustDetail(cardId: String, foil: Boolean, condition: String, language: String, delta: Int) {
+        if (condition.isEmpty() && language.isEmpty()) return
+        val current = details(cardId, foil).find { it.condition == condition && it.language == language }?.quantity ?: 0
+        val quantity = current + delta
+        if (quantity <= 0) dao.deleteDetail(cardId, foil, condition, language)
+        else dao.upsertDetail(CopyDetail(cardId, foil, condition, language, quantity))
+    }
+
+    /** Copies nothing is noted about are the first to go. */
+    private suspend fun trimDetails(cardId: String, foil: Boolean) {
+        var over = details(cardId, foil).sumOf { it.quantity } - ownedCopies(cardId, foil)
+        details(cardId, foil).asReversed().forEach {
+            val gone = minOf(over, it.quantity)
+            if (gone > 0) adjustDetail(cardId, foil, it.condition, it.language, -gone)
+            over -= gone
+        }
+    }
+
+    /** Puts [new] in place of [old]. Either can be null. Never describes more copies than there are. */
+    suspend fun setDetail(old: CopyDetail?, new: CopyDetail?) = db.withTransaction {
+        if (old != null) dao.deleteDetail(old.cardId, old.foil, old.condition, old.language)
+        if (new != null) {
+            val free = ownedCopies(new.cardId, new.foil) - details(new.cardId, new.foil).sumOf { it.quantity }
+            val count = minOf(new.quantity, free)
+            if (count > 0) adjustDetail(new.cardId, new.foil, new.condition, new.language, count)
+        }
+    }
+
+    val labels = dao.observeLabels()
+    suspend fun setLabel(cardId: String, label: String, on: Boolean) {
+        // The line between the parts of a record's key can't be in one of them.
+        val clean = label.replace('|', '/').replace('\n', ' ').trim()
+        if (clean.isEmpty()) return
+        if (on) dao.insertLabel(CardLabel(cardId, clean, System.currentTimeMillis())) else dao.deleteLabel(cardId, clean)
     }
 
     private suspend fun copiesInDecks(cardId: String, foil: Boolean) = dao.getDecksHolding(cardId, foil).sumOf { it.quantity - it.wanted }
@@ -355,6 +428,7 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
     /** For cards that were filed before decks took their copies along, here or on another device. */
     suspend fun tidyFolders() = db.withTransaction {
         dao.getFiledAndInDecks().forEach { leaveFolders(it.cardId, it.foil) }
+        dao.observeDetails().first().map { it.cardId to it.foil }.distinct().forEach { (id, foil) -> trimDetails(id, foil) }
     }
 
     /** Takes copies out of folders until they hold no more than [room], leaving [except] alone. */
@@ -573,6 +647,7 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
         dao.observeDeckCards(deckId).first().forEach {
             dao.upsertDeckCard(DeckCard(copy, it.card.id, it.foil, it.quantity, it.commander, wanted = it.quantity))
         }
+        dao.observeSideCards(deckId).first().forEach { dao.upsertSideCard(SideCard(copy, it.card.id, it.board, it.quantity)) }
         copy
     }
 
@@ -597,6 +672,7 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
         val copies = dao.getDeckCards(deckId, cardId)
         val current = copies.find { it.foil == foil } ?: DeckCard(deckId, cardId, foil, 0)
         val quantity = (current.quantity + delta).coerceAtLeast(0)
+        logChange(deckId, cardId, foil, quantity - current.quantity, current.commander && quantity == 0)
         if (quantity == 0) dao.deleteDeckCard(deckId, cardId, foil)
         else dao.upsertDeckCard(
             current.copy(
@@ -605,6 +681,106 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
             )
         )
         return quantity + copies.filter { it.foil != foil }.sumOf { it.quantity }
+    }
+
+    // Deck history
+    fun observeChanges(deckId: Long) = dao.observeChanges(deckId)
+
+    /** Adds to what was just done with the same card, so trying something out and taking it back leaves nothing. */
+    private suspend fun logChange(deckId: Long, cardId: String, foil: Boolean, delta: Int, commander: Boolean) {
+        if (delta == 0) return
+        val now = System.currentTimeMillis()
+        val recent = dao.findChange(deckId, cardId, foil, now - CHANGE_GAP_MS)
+        when {
+            recent == null -> {
+                dao.upsertChange(DeckChange(deckId = deckId, cardId = cardId, foil = foil, delta = delta, commander = commander, at = now))
+                dao.trimChanges(deckId, MAX_CHANGES)
+            }
+            recent.delta + delta == 0 -> dao.deleteChange(recent.id)
+            else -> dao.upsertChange(recent.copy(delta = recent.delta + delta, commander = recent.commander || commander))
+        }
+    }
+
+    /**
+     * Undoes every change from [since] on. Cards that come back use spare copies, and are missing if there are none.
+     * What it does is a change too, so it can be undone the same way.
+     */
+    suspend fun goBack(deckId: Long, since: Long) = db.withTransaction {
+        val undo = netChanges(dao.observeChanges(deckId).first().filter { it.at >= since })
+        undo.filter { it.delta > 0 }.forEach { change ->
+            var left = change.delta
+            dao.observeDeckCards(deckId).first().filter { it.card.name == change.card.name }
+                .sortedByDescending { it.card.id == change.card.id && it.foil == change.foil }.forEach {
+                    val gone = minOf(left, it.quantity)
+                    if (gone > 0) adjustDeck(deckId, it.card.id, it.foil, -gone)
+                    left -= gone
+                }
+        }
+        undo.filter { it.delta < 0 }.forEach { listInDeck(deckId, it.card.id, it.foil, -it.delta) }
+        val format = DeckFormat.of(dao.observeDeck(deckId).first()?.format)
+        undo.filter { it.delta < 0 && it.commander }.forEach { change ->
+            val cards = dao.observeDeckCards(deckId).first()
+            val leaders = cards.filter { it.commander }.map { it.card }
+            val card = cards.find { it.card.name == change.card.name } ?: return@forEach
+            if (format != null && card.card.canBeCommander(format) && (leaders.isEmpty() || canJoin(leaders, card.card))) {
+                dao.setCommander(deckId, card.card.id, card.foil)
+            }
+        }
+    }
+
+    /** Puts cards in a deck without saying they're owned: spare copies if there are any, and the rest are missing. */
+    private suspend fun listInDeck(deckId: Long, cardId: String, foil: Boolean, count: Int) {
+        adjustDeck(deckId, cardId, foil, count, wanted = count)
+        if (!isTest(deckId)) fillWanted(deckId, cardId, foil, buy = false)
+    }
+
+    // Beside decks
+    fun observeSideCards(deckId: Long) = dao.observeSideCards(deckId)
+
+    suspend fun changeSide(deckId: Long, cardId: String, board: Board, delta: Int) = db.withTransaction {
+        val now = dao.observeSideCards(deckId).first().find { it.card.id == cardId && it.board == board }?.quantity ?: 0
+        val quantity = now + delta
+        if (quantity <= 0) dao.deleteSideCard(deckId, cardId, board) else dao.upsertSideCard(SideCard(deckId, cardId, board, quantity))
+    }
+
+    suspend fun addBeside(deckId: Long, card: Card, board: Board) {
+        saveCard(card)
+        changeSide(deckId, card.id, board, 1)
+    }
+
+    /** Moves one copy from the deck to beside it. */
+    suspend fun setAside(deckId: Long, cardId: String, foil: Boolean, board: Board) = db.withTransaction {
+        if (dao.getDeckCards(deckId, cardId).none { it.foil == foil }) return@withTransaction
+        changeDeck(deckId, cardId, foil, -1)
+        changeSide(deckId, cardId, board, 1)
+    }
+
+    /** Moves one copy into the deck, a spare one if there is any. */
+    suspend fun bringIn(deckId: Long, cardId: String, board: Board) = db.withTransaction {
+        val card = dao.getCard(cardId)
+        if (card == null || dao.observeSideCards(deckId).first().none { it.card.id == cardId && it.board == board }) return@withTransaction
+        changeSide(deckId, cardId, board, -1)
+        listInDeck(deckId, cardId, card.foilOnly, 1)
+    }
+
+    fun observeNote(deckId: Long) = dao.observeNote(deckId)
+    suspend fun setNote(deckId: Long, text: String) {
+        if (text.isBlank()) dao.deleteNote(deckId) else dao.upsertNote(DeckNote(deckId, text.trim().take(MAX_NOTE)))
+    }
+
+    /** What the deck's cards can make, and which of them do. Throws if something can't be downloaded. */
+    suspend fun deckTokens(deckId: Long): List<DeckToken> {
+        suspend fun cards() = dao.observeDeckCards(deckId).first().map { it.card }
+        cards().filter { it.tokens == null }.map { it.id }.distinct().let { if (it.isNotEmpty()) downloadCards(it) }
+        val makers = cards()
+        val ids = makers.flatMap { it.tokens.orEmpty().split(",") }.filter { it.isNotEmpty() }.distinct()
+        suspend fun known() = ids.chunked(500).flatMap { dao.getCards(it) }.associateBy { it.id }
+        (ids - known().keys - unknownCards).let { if (it.isNotEmpty()) downloadCards(it) }
+        val tokens = known()
+        // Other versions of a token have other ids.
+        return makers.flatMap { maker -> maker.tokens.orEmpty().split(",").mapNotNull { tokens[it] }.map { it to maker.name } }
+            .groupBy { (token) -> token.oracleId ?: token.name }
+            .map { (_, same) -> DeckToken(same.first().first, same.map { it.second }.distinct().sorted()) }.sortedBy { it.card.name }
     }
 
     /** Takes an owned copy out, listing the card it [filled] in for as missing again. */
@@ -699,21 +875,23 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
     /** Matches a pasted decklist to real cards. */
     suspend fun readDeckList(text: String): DeckImport {
         val parsed = parseDeckText(text)
-        val (cards, notFound, corrected) = matchCards(parsed.lines)
+        val (all, notFound, corrected) = matchCards(parsed.lines)
+        val (cards, beside) = all.partition { it.board == null }
         return DeckImport(
             cards = cards,
             notFound = notFound,
             corrected = corrected,
             leftOut = parsed.leftOut,
             plan = planImport(cards, spareCopies(collection.first(), dao.getAllDeckCards())),
+            beside = beside,
         )
     }
 
     /** Matches a list of cards the user owns to real ones. */
     suspend fun readCollection(text: String): CollectionImport {
         val found = matchCards(parseCollectionText(text))
-        val together = found.cards.groupBy { it.card.id to (it.foil || it.card.foilOnly) }.map { (key, same) ->
-            ImportCard(same.first().card, same.sumOf { it.quantity }, key.second, commander = false)
+        val together = found.cards.groupBy { listOf(it.card.id, it.foil || it.card.foilOnly, it.condition, it.language) }.values.map { same ->
+            same.first().run { copy(quantity = same.sumOf { it.quantity }, foil = foil || card.foilOnly, commander = false, board = null) }
         }
         return found.copy(cards = together.sortedBy { it.card.name })
     }
@@ -724,6 +902,7 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
         dao.applyPrices()
         cards.forEach {
             adjustOwned(it.card.id, it.foil, it.quantity)
+            adjustDetail(it.card.id, it.foil, it.condition, it.language, it.quantity)
             if (folderId != null) adjustFolder(folderId, it.card.id, it.foil, it.quantity)
         }
     }
@@ -749,12 +928,14 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
         }
 
         val found = lines.map { it to (listed(it) ?: byName[nameKey(it.name)]) }
-        val cards = found.mapNotNull { (line, card) -> card?.let { ImportCard(it, line.quantity, line.foil, line.commander) } }
+        val cards = found.mapNotNull { (line, card) -> card?.let { ImportCard(it, line.quantity, line.foil, line.commander, line.board, line.condition, line.language) } }
         return CollectionImport(cards, found.filter { it.second == null }.map { it.first.name }.distinct(), corrected)
     }
 
     /** Creates a deck from a list. Cards that aren't owned are marked as wanted unless [owns] says otherwise. */
-    suspend fun importDeck(name: String, format: DeckFormat?, cards: List<ImportCard>, test: Boolean = false, owns: (PlannedCard) -> Boolean): Long =
+    suspend fun importDeck(
+        name: String, format: DeckFormat?, cards: List<ImportCard>, test: Boolean = false, beside: List<ImportCard> = emptyList(), owns: (PlannedCard) -> Boolean,
+    ): Long =
         db.withTransaction {
             val deckId = createDeck(name)
             dao.setDeckFormat(deckId, format?.key)
@@ -775,6 +956,8 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
                 )
                 leaveFolders(it.card.id, it.foil)
             }
+            beside.map { it.card }.distinctBy { it.id }.forEach { saveCard(it) }
+            beside.forEach { changeSide(deckId, it.card.id, it.board ?: Board.MAYBE, it.quantity) }
             deckId
         }
 
@@ -853,7 +1036,7 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
         return DeckCheck(
             format = format,
             cards = cards,
-            problems = deckProblems(format, cards),
+            problems = deckProblems(format, cards, sideboard(dao.observeSideCards(deckId).first())),
             stats = deckStats(cards),
             bracket = bracket,
             spellbook = report,
@@ -954,16 +1137,39 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
 /** Misspelt names to look up one at a time. */
 private const val MAX_GUESSES = 15
 
-/** Decklist in the "4 Lightning Bolt (M10) 146" format that Moxfield, Archidekt and MTG Arena import. */
-fun deckListText(cards: List<DeckCardItem>): String =
-    cards.joinToString("\n") { "${it.quantity} ${it.card.name} (${it.card.setCode}) ${it.card.collectorNumber}" }
+/** Longest history and note a deck keeps, as they're all saved to the account. */
+private const val MAX_CHANGES = 500
+const val MAX_NOTE = 4_000
 
-/** Collection as CSV with Moxfield-style column names. */
-fun collectionCsv(cards: List<CardWithQuantity>): String = buildString {
-    appendLine("Count,Name,Edition,Collector Number,Foil")
+/** A token or emblem, and the names of a deck's cards that make it. */
+data class DeckToken(val card: Card, val makers: List<String>)
+
+private fun sideboard(cards: List<SideCardItem>) =
+    cards.filter { it.board == Board.SIDE }.map { DeckCardItem(it.card, it.card.foilOnly, it.quantity, commander = false) }
+
+/** Decklist in the "4 Lightning Bolt (M10) 146" format that Moxfield, Archidekt and MTG Arena import. */
+fun deckListText(cards: List<DeckCardItem>, beside: List<SideCardItem> = emptyList()): String {
+    fun line(quantity: Int, card: Card) = "$quantity ${card.name} (${card.setCode}) ${card.collectorNumber}"
+    val groups = listOf("Sideboard" to Board.SIDE, "Maybeboard" to Board.MAYBE).mapNotNull { (title, board) ->
+        beside.filter { it.board == board }.ifEmpty { null }?.joinToString("\n", prefix = "$title\n") { line(it.quantity, it.card) }
+    }
+    return (listOf(cards.joinToString("\n") { line(it.quantity, it.card) }) + groups).joinToString("\n\n")
+}
+
+/** Collection as CSV with Moxfield-style column names. Copies something is noted about have a line of their own. */
+fun collectionCsv(cards: List<CardWithQuantity>, extras: Map<String, CardExtras> = emptyMap()): String = buildString {
+    appendLine("Count,Name,Edition,Collector Number,Foil,Condition,Language")
     cards.forEach {
         val name = "\"" + it.card.name.replace("\"", "\"\"") + "\""
-        appendLine("${it.quantity},$name,${it.card.setCode.lowercase()},${it.card.collectorNumber},${if (it.foil) "foil" else ""}")
+        fun line(count: Int, detail: CopyDetail? = null) {
+            if (count > 0) appendLine(
+                "$count,$name,${it.card.setCode.lowercase()},${it.card.collectorNumber},${if (it.foil) "foil" else ""}," +
+                    "${detail?.let { d -> Condition.of(d.condition)?.label }.orEmpty()},${detail?.let { d -> Language.of(d.language)?.label }.orEmpty()}",
+            )
+        }
+        val known = extras[it.card.id]?.details.orEmpty().filter { d -> d.foil == it.foil }
+        line(it.quantity - known.sumOf { d -> d.quantity })
+        known.forEach { d -> line(d.quantity, d) }
     }
 }
 

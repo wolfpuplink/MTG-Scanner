@@ -57,6 +57,8 @@ data class Card(
     @ColumnInfo(defaultValue = "0") val gameChanger: Boolean = false,
     /** Shared by every version of a card. Null on cards saved before the app tracked tags. */
     val oracleId: String? = null,
+    /** Ids of the tokens and emblems it can make, with commas between them. Null on cards saved before the app tracked them. */
+    val tokens: String? = null,
 ) {
     /** True for versions that only exist in online games. Only known on cards fresh from Scryfall. */
     @Ignore var digitalOnly: Boolean = false
@@ -326,5 +328,8 @@ internal fun parseCard(o: JSONObject): Card {
         legalities = o.optJSONObject("legalities")?.let { l -> l.keys().asSequence().joinToString(",") { "$it:${l.getString(it)}" } },
         gameChanger = o.optBoolean("game_changer"),
         oracleId = field("oracle_id", "\n")?.substringBefore("\n"),
+        tokens = o.optJSONArray("all_parts").let { a -> (0 until (a?.length() ?: 0)).map { a!!.getJSONObject(it) } }
+            .filter { (it.optString("component") == "token" || it.optString("type_line").startsWith("Emblem")) && it.optString("id") != o.getString("id") }
+            .joinToString(",") { it.getString("id") },
     ).apply { digitalOnly = o.optBoolean("digital") }
 }

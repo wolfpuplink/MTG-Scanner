@@ -1,5 +1,6 @@
 package com.mtgscanner.app.ui
 
+import com.mtgscanner.app.data.db.Board
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -83,6 +84,8 @@ fun AddCardsScreen(
     folderId: Long?,
     library: LibraryViewModel,
     onBack: () -> Unit,
+    /** Where beside the deck to put them at first. Null for in the deck. */
+    beside: Board? = null,
     /** Null if Scryfall couldn't be reached. */
     search: suspend (text: String, query: String) -> FoundCards? = library::searchCards,
 ) {
@@ -100,6 +103,9 @@ fun AddCardsScreen(
     var fits by rememberSaveable { mutableStateOf(true) }
     // Null until chosen: a new Commander deck starts with its commander.
     var leading by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    var board by rememberSaveable { mutableStateOf(beside) }
+    val sideFlow = remember(deckId) { library.sideCards(deckId ?: 0) }
+    val sideCards by sideFlow.collectAsStateWithLifecycle(emptyList())
     var toGet by rememberSaveable { mutableStateOf(false) }
     var opened by remember { mutableStateOf<Card?>(null) }
     // "id foil name" for each copy added to the collection or a box on this page, so that only those can be taken back.
@@ -110,7 +116,7 @@ fun AddCardsScreen(
     val test = TEST_DECK in deck?.tags.orEmpty()
     val commanders = inDeck.filter { it.commander }.map { it.card }
     val needsLeader = format?.hasCommander == true && commanders.isEmpty()
-    val leadersOnly = needsLeader && (leading ?: inDeck.isEmpty())
+    val leadersOnly = board == null && needsLeader && (leading ?: inDeck.isEmpty())
     val limits = format?.takeIf { fits }?.let {
         DeckLimits(it, if (commanders.isEmpty()) null else deckColours(inDeck), leadersOnly)
     }
@@ -134,9 +140,12 @@ fun AddCardsScreen(
     }
 
     fun countOf(card: Card) =
-        if (deckId != null) inDeck.filter { it.card.name == card.name }.sumOf { it.quantity } else added.count { it.endsWith(" ${card.name}") }
+        if (board != null) sideCards.filter { it.board == board && it.card.name == card.name }.sumOf { it.quantity }
+        else if (deckId != null) inDeck.filter { it.card.name == card.name }.sumOf { it.quantity } else added.count { it.endsWith(" ${card.name}") }
     fun add(card: Card, foil: Boolean) {
-        if (deckId != null) {
+        val side = board
+        if (deckId != null && side != null) library.addBeside(deckId, card, side)
+        else if (deckId != null) {
             val leads = format != null && card.canBeCommander(format) && ((leadersOnly && commanders.isEmpty()) || (leading == true && canJoin(commanders, card)))
             library.addToDeck(deckId, card, foil, owned = !test && !toGet, commander = leads)
         } else {
@@ -146,10 +155,17 @@ fun AddCardsScreen(
     }
     fun addAnother(card: Card) {
         // Another of what's there already, rather than a second version.
+        val aside = board?.let { b -> sideCards.firstOrNull { it.board == b && it.card.name == card.name } }
+        if (board != null) return add(aside?.card ?: card, false)
         val same = inDeck.firstOrNull { deckId != null && it.card.name == card.name }
         if (same == null) add(card, card.foilOnly) else add(same.card, same.foil)
     }
     fun takeBack(card: Card) {
+        val side = board
+        if (deckId != null && side != null) {
+            sideCards.lastOrNull { it.board == side && it.card.name == card.name }?.let { library.changeSide(deckId, it.card.id, side, -1) }
+            return
+        }
         if (deckId != null) inDeck.lastOrNull { it.card.name == card.name }?.let { library.changeDeck(deckId, it.card.id, it.foil, -1) }
         else added.lastOrNull { it.endsWith(" ${card.name}") }?.let { last ->
             val (id, foil) = last.split(" ")
@@ -189,12 +205,16 @@ fun AddCardsScreen(
             if (deckId != null) Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp),
             ) {
-                if (needsLeader) FilterChip(leadersOnly, onClick = { leading = !leadersOnly; if (!leadersOnly) fits = true }, label = { Text("Commanders") })
+                if (needsLeader && board == null) FilterChip(leadersOnly, onClick = { leading = !leadersOnly; if (!leadersOnly) fits = true }, label = { Text("Commanders") })
                 if (format != null) FilterChip(fits, onClick = { fits = !fits }, label = { Text("Fits this deck") })
-                if (!test) FilterChip(toGet, onClick = { toGet = !toGet }, label = { Text("I don't have these yet") })
+                if (!test && board == null) FilterChip(toGet, onClick = { toGet = !toGet }, label = { Text("I don't have these yet") })
+                Board.entries.filter { it == Board.MAYBE || format?.hasCommander != true }.forEach { b ->
+                    FilterChip(board == b, onClick = { board = if (board == b) null else b }, label = { Text(if (b == Board.MAYBE) "To the maybe pile" else "To the sideboard") })
+                }
             }
             val note = when {
                 deckId == null -> "Adds new copies to your collection" + if (folderId != null) ", in this box." else ", under Unsorted."
+                board != null -> "Added cards go beside the deck, and don't count as part of it."
                 test -> "Test deck: your collection stays as it is."
                 toGet -> "Added cards are listed as missing until you get them."
                 else -> "Uses your spare copies. Any you don't have are added to your collection."

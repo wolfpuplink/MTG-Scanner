@@ -1,5 +1,6 @@
 package com.mtgscanner.app.ui
 
+import com.mtgscanner.app.data.DeckToken
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -109,6 +110,10 @@ fun PlaytestScreen(deckId: Long, library: LibraryViewModel, onBack: () -> Unit, 
     val game = vm.game
     var opened by remember { mutableStateOf<Int?>(null) }
     var looking by remember { mutableStateOf<Zone?>(null) }
+    var making by remember { mutableStateOf(false) }
+    // Only what this deck makes. Without a connection there may be none.
+    var tokens by remember { mutableStateOf(emptyList<DeckToken>()) }
+    LaunchedEffect(deckId, list != null) { if (list != null) tokens = library.deckTokens(deckId).orEmpty() }
     var showOdds by remember { mutableStateOf(false) }
     var inOrder by remember { mutableStateOf(false) }
 
@@ -122,6 +127,7 @@ fun PlaytestScreen(deckId: Long, library: LibraryViewModel, onBack: () -> Unit, 
                         IconButton(onClick = vm::undo, enabled = vm.canUndo) { Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo") }
                         MoreMenu(
                             *listOfNotNull(
+                                if (game.turn == 0 || tokens.isEmpty()) null else "Make a token" to { making = true },
                                 "Start again" to { vm.start(list.orEmpty(), multiplayer) },
                                 if (game.turn == 0) null else "Shuffle library" to { vm.change { shuffled(vm.random) } },
                                 if (game.turn == 0) null else "Opening hand odds" to { showOdds = true },
@@ -162,6 +168,12 @@ fun PlaytestScreen(deckId: Long, library: LibraryViewModel, onBack: () -> Unit, 
                 // Several cards are often moved while looking at the top ones.
                 if (!inOrder) looking = null
             }
+        }
+    }
+    if (making) ModalBottomSheet(onDismissRequest = { making = false }) {
+        LazyColumn(contentPadding = PaddingValues(bottom = 32.dp)) {
+            item { Text("Make a token", Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp), style = MaterialTheme.typography.headlineSmall) }
+            items(tokens, key = { it.card.id }) { token -> TokenRow(token) { vm.change { make(token.card) }; making = false } }
         }
     }
     if (showOdds) ModalBottomSheet(onDismissRequest = { showOdds = false }) {
@@ -357,6 +369,10 @@ private fun CardOptions(c: PlayCard, zone: Zone, choosing: Boolean, onStep: (Pla
     if (choosing) return@Column
     if (zone != Zone.FIELD) Button(onClick = { onStep { play(c.id) } }, modifier = Modifier.fillMaxWidth()) {
         Text(if (c.isLand) "Play land" else if (c.stays) "Play" else "Cast, then to the graveyard")
+    }
+    if (c.token) return@Column FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+        OutlinedButton(onClick = { onStep { make(c.card) } }) { Text("Make another") }
+        OutlinedButton(onClick = { onStep { move(c.id, Zone.GRAVEYARD) } }) { Text("Remove") }
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
         @Composable fun option(label: String, step: Playtest.() -> Playtest) = OutlinedButton(onClick = { onStep(step) }) { Text(label) }

@@ -1,5 +1,6 @@
 package com.mtgscanner.app.data
 
+import com.mtgscanner.app.data.db.Board
 import com.mtgscanner.app.data.db.CardWithQuantity
 import com.mtgscanner.app.data.db.DeckCard
 import java.text.Normalizer
@@ -13,15 +14,22 @@ data class DeckLine(
     val foil: Boolean = false,
     val commander: Boolean = false,
     val scryfallId: String? = null,
+    /** For cards beside the deck. */
+    val board: Board? = null,
+    /** [Condition] and [Language] keys, or empty. */
+    val condition: String = "",
+    val language: String = "",
 )
 
 data class DeckText(
     val lines: List<DeckLine>,
-    /** Copies in a sideboard, maybeboard or the like. */
+    /** Copies that aren't part of a deck at all, such as tokens. */
     val leftOut: Int,
 )
 
-private val LEFT_OUT = setOf("sideboard", "side", "maybeboard", "maybe", "considering", "tokens", "token", "wishlist", "attractions", "stickers")
+private val SIDE = setOf("sideboard", "side")
+private val MAYBE = setOf("maybeboard", "maybe", "considering")
+private val LEFT_OUT = setOf("tokens", "token", "wishlist", "attractions", "stickers")
 private val MAIN = setOf(
     "deck", "main", "mainboard", "maindeck", "main deck", "companion", "creature", "creatures", "instant", "instants",
     "sorcery", "sorceries", "artifact", "artifacts", "enchantment", "enchantments", "planeswalker", "planeswalkers",
@@ -36,7 +44,7 @@ private val FINISH = Regex("""\s+\*([A-Za-z]+)\*""")
 
 /**
  * Reads the text that Moxfield, Archidekt, MTG Arena, Magic Online and this app export.
- * With [everything] the sideboard and such are included.
+ * With [everything] nothing is left out.
  */
 fun parseDeckText(text: String, everything: Boolean = false): DeckText {
     val lines = mutableListOf<DeckLine>()
@@ -51,6 +59,8 @@ fun parseDeckText(text: String, everything: Boolean = false): DeckText {
         val heading = HEADING.find(raw)?.groupValues?.get(1)?.trim()?.lowercase()
         when {
             heading == "commander" || heading == "commanders" -> { section = "commander"; return@forEach }
+            heading in SIDE -> { section = "side"; return@forEach }
+            heading in MAYBE -> { section = "maybe"; return@forEach }
             heading in LEFT_OUT -> { section = "left out"; return@forEach }
             heading in MAIN -> { section = "deck"; return@forEach }
             heading == "about" -> { section = "about"; return@forEach }
@@ -65,13 +75,19 @@ fun parseDeckText(text: String, everything: Boolean = false): DeckText {
         rest = rest.replace(FINISH, "").trim()
         val printing = PRINTING.find(rest)
         val name = rest.removeRange(printing?.range ?: IntRange.EMPTY).trim()
-        val side = section == "left out" || counted?.groupValues?.get(1).orEmpty().isNotEmpty() || LEFT_OUT.any { it in category }
+        val board = when {
+            MAYBE.any { it in category } -> Board.MAYBE
+            SIDE.any { it in category } || counted?.groupValues?.get(1).orEmpty().isNotEmpty() -> Board.SIDE
+            section == "maybe" -> Board.MAYBE
+            section == "side" -> Board.SIDE
+            else -> null
+        }
         when {
             quantity == 0 || name.isEmpty() -> Unit
-            side && !everything -> leftOut += quantity
+            !everything && (section == "left out" || LEFT_OUT.any { it in category }) -> leftOut += quantity
             else -> lines += DeckLine(
                 quantity, name, printing?.groupValues?.get(1), printing?.groupValues?.get(2)?.ifEmpty { null }, foil,
-                commander = section == "commander" || "commander" in category,
+                commander = section == "commander" || "commander" in category, board = board,
             )
         }
     }
@@ -85,7 +101,10 @@ internal fun frontName(name: String) = name.substringBefore("/").trim()
 internal fun nameKey(name: String): String =
     Normalizer.normalize(frontName(name).lowercase().replace("æ", "ae"), Normalizer.Form.NFD).filter { it.isLetterOrDigit() }
 
-data class ImportCard(val card: Card, val quantity: Int, val foil: Boolean, val commander: Boolean)
+data class ImportCard(
+    val card: Card, val quantity: Int, val foil: Boolean, val commander: Boolean,
+    val board: Board? = null, val condition: String = "", val language: String = "",
+)
 
 /** A pasted decklist, matched to real cards. */
 data class DeckImport(
@@ -95,6 +114,8 @@ data class DeckImport(
     val corrected: List<Pair<String, String>>,
     val leftOut: Int,
     val plan: List<PlannedCard>,
+    /** Cards for beside the deck. */
+    val beside: List<ImportCard> = emptyList(),
 )
 
 /** One version of a card for a new deck. [wanted] copies aren't owned, or are busy in another deck. */

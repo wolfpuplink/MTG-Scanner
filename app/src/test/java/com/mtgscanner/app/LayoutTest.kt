@@ -15,6 +15,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import com.mtgscanner.app.data.DeckFormat
 import com.mtgscanner.app.data.parseCard
 import com.mtgscanner.app.ui.AppNav
@@ -126,19 +129,35 @@ class LayoutTest {
         tap("Overview")
         wait("Suggestions")
         shot("overview")
-        listOf("Playtest" to "Playtest", "Compare" to "Compare decks", "Check deck" to "Deck check", "Suggestions" to "Suggestions").forEach { (tool, page) ->
+        listOf("Playtest" to "Playtest", "Compare" to "Compare decks", "Check deck" to "Deck check", "Suggestions" to "Suggestions", "Tokens" to "No tokens needed", "History" to "Deck history").forEach { (tool, page) ->
             compose.onNodeWithText(tool).performScrollTo().performClick()
             wait(page)
             compose.waitForIdle()
             back()
             wait("Format")
         }
+        compose.onNodeWithContentDescription("Change notes").performScrollTo().performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("Go wide, then Marwyn")
+        back()
+        wait("Go wide, then Marwyn")
+        tap("Cards")
+        compose.onNodeWithText("Sol Ring").performTouchInput { longClick() }
+        tap("Move to the maybe pile")
+        tap("Maybe (1)")
+        wait("Sol Ring")
+        shot("maybe")
+        compose.onNodeWithContentDescription("Add cards", useUnmergedTree = true).performClick()
+        wait("Added cards go beside the deck, and don't count as part of it.")
+        back()
+        tap("Overview")
+        compose.onNodeWithText("History").performScrollTo().performClick()
+        wait("2 added")
     }
 
     @Test fun `the menu has what belongs to no tab`() {
         tap("Decks")
         compose.onNodeWithContentDescription("Menu").performClick()
-        listOf("Account", "Scan history", "Players", "Settings", "Check for updates").forEach { compose.onNodeWithText(it).assertExists() }
+        listOf("Account", "Scan history", "Players", "Rules", "Settings", "Check for updates").forEach { compose.onNodeWithText(it).assertExists() }
         shot("menu")
     }
 }

@@ -1,5 +1,8 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
+import androidx.compose.material.icons.filled.SwapHoriz
+import com.mtgscanner.app.data.db.Board
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Style
@@ -191,14 +194,15 @@ fun CollectionScreen(
     val tools = rememberListTools()
     val filter = tools.text
     var editing by remember { mutableStateOf(false) }
+    val extras by library.extras.collectAsStateWithLifecycle()
     val chosen by library.filter.collectAsStateWithLifecycle()
     val tags by library.cardTags.collectAsStateWithLifecycle()
     val tagStatus by library.tagStatus.collectAsStateWithLifecycle()
     val sorting by library.cardSorting.collectAsStateWithLifecycle()
     val boxSorting by library.boxSorting.collectAsStateWithLifecycle()
     val narrowed = filter.isNotBlank() || chosen.count > 0
-    val found = remember(collection, filter, chosen, tags) {
-        collection.orEmpty().filter { it.card.matchesText(filter) && chosen.matches(it, tags[it.card.id].orEmpty()) }
+    val found = remember(collection, filter, chosen, tags, extras) {
+        collection.orEmpty().filter { it.card.matchesText(filter) && chosen.matches(it, tags[it.card.id].orEmpty(), extras[it.card.id]) }
     }
     val shown = rememberSorted(found, sorting)
     val picking = rememberPicking()
@@ -227,7 +231,7 @@ fun CollectionScreen(
                         *listOfNotNull(
                             if (narrowed && !editing) "Select cards" to { picking.start() } else null,
                             if (narrowed && !editing) "Change amounts" to { editing = true } else null,
-                            if (cards.isNullOrEmpty()) null else "Export as CSV" to { shareText(context, "MTG collection", collectionCsv(cards)) },
+                            if (cards.isNullOrEmpty()) null else "Export as CSV" to { shareText(context, "MTG collection", collectionCsv(cards, extras)) },
                         ).toTypedArray(),
                     )
                 },
@@ -264,7 +268,7 @@ fun CollectionScreen(
                         items(shown, key = { "${it.card.id} ${it.foil}" }) { item ->
                             CardRow(
                                 item.card,
-                                item.card.setLine() + if (picking.on && item.quantity > 1) " · ×${item.quantity}" else "",
+                                item.card.setLine() + extras[item.card.id]?.line(item.foil).orEmpty() + if (picking.on && item.quantity > 1) " · ×${item.quantity}" else "",
                                 onClick = { if (picking.on) picking.toggle(item) else onOpenCard(item.card.id) },
                                 price = item.card.eurValue(item.foil),
                                 foil = item.foil,
@@ -309,7 +313,7 @@ fun CollectionScreen(
                 if (narrowed) CardSortChips(sorting, library::sortCards)
                 else SortChips(BoxOrder.entries, boxSorting, BoxOrder::label, BoxOrder::descending, library::sortBoxes)
             },
-            onDone = { tools.choosing = false },
+            onDone = { tools.choosing = false }, extras = extras.values,
         )
     }
 }
@@ -405,6 +409,11 @@ fun DeckDetailScreen(
     /** Opens the copy that was made of this deck. */
     onCopied: (Long) -> Unit,
     onAddCards: () -> Unit,
+    /** Looks for cards to keep beside the deck. */
+    onAddBeside: (Board) -> Unit = {},
+    onTokens: () -> Unit = {},
+    onHistory: () -> Unit = {},
+    onNotes: () -> Unit = {},
     /** What friends think of it. */
     reviews: @Composable () -> Unit = {},
 ) {
@@ -423,6 +432,11 @@ fun DeckDetailScreen(
     val results by resultsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     var showRecord by remember { mutableStateOf(false) }
     var tagging by remember { mutableStateOf(false) }
+    val beside by remember(deckId) { library.sideCards(deckId) }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val note by remember(deckId) { library.note(deckId) }.collectAsStateWithLifecycle(initialValue = null)
+    val hasSide = DeckFormat.of(deck?.format)?.hasCommander != true
+    // The card in the deck that's being moved beside it.
+    var movingAside by remember { mutableStateOf<DeckCardItem?>(null) }
     val cardTags by library.cardTags.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var collapsed by rememberSaveable { mutableStateOf(listOf<String>()) }
@@ -451,7 +465,10 @@ fun DeckDetailScreen(
                     MoreMenu(
                         *listOfNotNull(
                             if (list.isNullOrEmpty()) null else "Copy to a test deck" to { library.copyToTestDeck(deckId, onCopied) },
-                            if (list.isNullOrEmpty()) null else "Export decklist" to { shareText(context, deck?.name ?: "Decklist", deckListText(list)) },
+                            if (list.isNullOrEmpty()) null else "Export decklist" to { shareText(context, deck?.name ?: "Decklist", deckListText(list, beside.filter { it.board == Board.SIDE })) },
+                            // Not every site knows what to do with a maybe pile.
+                            if (beside.none { it.board == Board.MAYBE }) null
+                            else "Export with maybes" to { shareText(context, deck?.name ?: "Decklist", deckListText(list.orEmpty(), beside)) },
                             if (deck == null || test) null else "Turn into a test deck" to { switching = true },
                             "Rename deck" to { renaming = true },
                             "Delete deck" to { confirmDelete = true },
@@ -461,8 +478,8 @@ fun DeckDetailScreen(
             )
         },
         floatingActionButton = {
-            if (tab == 0 && !editing && cards != null) ExtendedFloatingActionButton(
-                onClick = onAddCards, icon = { Icon(Icons.Filled.Add, contentDescription = "Add cards") }, text = { Text("Add cards") },
+            if (tab < 2 && !editing && cards != null) ExtendedFloatingActionButton(
+                onClick = { if (tab == 0) onAddCards() else onAddBeside(if (hasSide) Board.SIDE else Board.MAYBE) }, icon = { Icon(Icons.Filled.Add, contentDescription = "Add cards") }, text = { Text("Add cards") },
             )
         },
     ) { padding ->
@@ -470,7 +487,8 @@ fun DeckDetailScreen(
             val format = DeckFormat.of(deck?.format)
             val list = cards
             val grouping by library.deckGrouping.collectAsStateWithLifecycle()
-            Tabs(listOf("Cards", "Overview"), tab, onPick = { tab = it })
+            val besideCount = beside.sumOf { it.quantity }.let { if (it > 0) " ($it)" else "" }
+            Tabs(listOf("Cards", (if (hasSide) "Side" else "Maybe") + besideCount, "Overview"), tab, onPick = { tab = it })
             val header = @Composable {
                 DeckHeader(
                     list.orEmpty(), format, columns, grouping,
@@ -494,7 +512,14 @@ fun DeckDetailScreen(
             }
             when {
                 list == null -> Loading()
-                tab == 1 -> DeckOverview(
+                tab == 1 -> BesideDeck(
+                    beside, hasSide, spare,
+                    onBringIn = { library.bringIn(deckId, it.card.id, it.board) },
+                    onMove = { item, to -> library.moveBeside(deckId, item.card.id, item.board, to) },
+                    onChange = { item, by -> library.changeSide(deckId, item.card.id, item.board, by) },
+                    onOpenCard = onOpenCard,
+                )
+                tab == 2 -> DeckOverview(
                     list, format, deck?.bracket, deck?.tags.orEmpty() - TEST_DECK, results.record(),
                     onFormat = { library.setDeckFormat(deckId, it) },
                     onCheck = onCheck,
@@ -504,6 +529,10 @@ fun DeckDetailScreen(
                     onPlay = onPlay,
                     onPlaytest = onPlaytest,
                     onCompare = onCompare,
+                    onTokens = onTokens,
+                    onHistory = onHistory,
+                    note = note,
+                    onNotes = onNotes,
                     onBuild = if (test) ({ switching = true }) else null,
                     reviews = reviews,
                 )
@@ -539,6 +568,7 @@ fun DeckDetailScreen(
                                 price = item.card.eurValue(item.foil),
                                 foil = item.foil,
                                 tags = cardTags[item.card.id].orEmpty(),
+                                onHold = { movingAside = item }, holdLabel = "Move beside the deck",
                             ) {
                                 if (item.commander && !editing) Icon(
                                     Icons.Filled.Star, contentDescription = "Your commander", tint = MaterialTheme.colorScheme.primary,
@@ -567,6 +597,15 @@ fun DeckDetailScreen(
         }
     }
 
+    movingAside?.let { item ->
+        AddSheet(
+            item.card.name,
+            listOfNotNull(
+                if (!hasSide) null else AddWay(Icons.Filled.SwapHoriz, "Move to the sideboard", "One copy, to swap in between games") { library.setAside(deckId, item.card.id, item.foil, Board.SIDE) },
+                AddWay(Icons.AutoMirrored.Filled.HelpOutline, "Move to the maybe pile", "One copy, while you decide") { library.setAside(deckId, item.card.id, item.foil, Board.MAYBE) },
+            ),
+        ) { movingAside = null }
+    }
     val missing = if (test) stillToGet(cards.orEmpty(), spare) else cards.orEmpty().filter { it.wanted > 0 }
     if (showMissing && missing.isNotEmpty()) ModalBottomSheet(onDismissRequest = { showMissing = false }) {
         MissingContent(

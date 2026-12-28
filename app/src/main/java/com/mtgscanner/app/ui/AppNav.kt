@@ -1,5 +1,8 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.ui.platform.LocalContext
+import com.mtgscanner.app.MtgApp
+import com.mtgscanner.app.data.db.Board
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -105,6 +108,10 @@ private object Routes {
     fun compare(id: Long) = "compare?deck=$id"
     const val PLAYTEST = "deck/{id}/playtest"
     const val DECK_CHECK = "deck/{id}/check"
+    const val DECK_TOKENS = "deck/{id}/tokens"
+    const val DECK_HISTORY = "deck/{id}/history"
+    const val DECK_NOTES = "deck/{id}/notes"
+    const val RULES = "rules"
     const val SET = "set/{id}"
     const val PILE = "pile/{pile}"
     const val FOLDER = "folder/{id}"
@@ -112,8 +119,9 @@ private object Routes {
     const val SESSION = "session/{id}"
     const val SETTINGS = "settings"
     const val ABOUT = "about"
-    const val ADD = "add?deck={deck}&box={box}"
+    const val ADD = "add?deck={deck}&box={box}&board={board}"
     fun addToDeck(id: Long) = "add?deck=$id"
+    fun addBeside(id: Long, board: Board) = "add?deck=$id&board=$board"
     fun addToBox(id: Long) = "add?box=$id"
     fun game(deckId: Long) = "game/$deckId"
     fun reviews(uid: String, deck: String) = "reviews/$uid/$deck"
@@ -249,6 +257,7 @@ fun AppNav(
                 onAccount = fromMenu { nav.navigate(Routes.ACCOUNT) },
                 onHistory = fromMenu { nav.navigate(Routes.HISTORY) },
                 onPlayers = fromMenu { nav.navigate(Routes.PLAYERS) },
+                onRules = fromMenu { nav.navigate(Routes.RULES) },
                 onSettings = fromMenu(openSettings),
                 onUpdates = fromMenu(onCheckUpdates),
             )
@@ -358,10 +367,10 @@ fun AppNav(
                         }
                     }
                     composable(
-                        Routes.ADD, arguments = listOf("deck", "box").map { navArgument(it) { type = NavType.LongType; defaultValue = 0L } },
+                        Routes.ADD, arguments = listOf("deck", "box").map { navArgument(it) { type = NavType.LongType; defaultValue = 0L } } + navArgument("board") { nullable = true },
                     ) { entry ->
                         fun id(name: String) = entry.arguments?.getLong(name)?.takeIf { it > 0 }
-                        AddCardsScreen(id("deck"), id("box"), library, onBack = { nav.popBackStack() })
+                        AddCardsScreen(id("deck"), id("box"), library, onBack = { nav.popBackStack() }, beside = entry.arguments?.getString("board")?.let(Board::valueOf))
                     }
                     composable(Routes.IMPORT, arguments = listOf(navArgument("box") { type = NavType.LongType; defaultValue = 0L })) { entry ->
                         val box = entry.arguments?.getLong("box")?.takeIf { it > 0 }
@@ -465,10 +474,19 @@ fun AppNav(
                             onPlay = { nav.navigate(Routes.game(deckId)) },
                             onPlaytest = { nav.navigate(Routes.playtest(deckId)) },
                             onCompare = { nav.navigate(Routes.compare(deckId)) },
+                            onTokens = { nav.navigate("deck/$deckId/tokens") },
+                            onHistory = { nav.navigate("deck/$deckId/history") },
+                            onNotes = { nav.navigate("deck/$deckId/notes") },
+                            onAddBeside = { nav.navigate(Routes.addBeside(deckId, it)) },
                             onCopied = openDeck,
                             reviews = { OwnDeckReviews(deckId, library, account, openReviews) },
                         )
                     }
+                    val deckPage = listOf(navArgument("id") { type = NavType.LongType })
+                    composable(Routes.DECK_TOKENS, arguments = deckPage) { DeckTokensScreen(it.arguments?.getLong("id") ?: 0L, library, onBack = { nav.popBackStack() }, openCard) }
+                    composable(Routes.DECK_HISTORY, arguments = deckPage) { DeckHistoryScreen(it.arguments?.getLong("id") ?: 0L, library, onBack = { nav.popBackStack() }, openCard) }
+                    composable(Routes.DECK_NOTES, arguments = deckPage) { DeckNotesScreen(it.arguments?.getLong("id") ?: 0L, library, onBack = { nav.popBackStack() }) }
+                    composable(Routes.RULES) { RulesScreen((LocalContext.current.applicationContext as MtgApp).rules, onBack = { nav.popBackStack() }) }
                     composable(Routes.COMPARE, arguments = listOf(navArgument("deck") { type = NavType.LongType; defaultValue = 0L })) { entry ->
                         CompareScreen(entry.arguments?.getLong("deck")?.takeIf { it > 0 }, library, onBack = { nav.popBackStack() }, openCard)
                     }
