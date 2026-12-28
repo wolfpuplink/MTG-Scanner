@@ -135,6 +135,7 @@ class SessionFlowTest {
         compose.onNodeWithText("Trade binder").performClick()
         compose.waitUntilAtLeastOneExists(hasContentDescription("Add cards"), 10_000)
         compose.onNodeWithContentDescription("Add cards").performClick()
+        compose.onNodeWithText("Choose unsorted cards").performClick()
         compose.waitUntilAtLeastOneExists(hasContentDescription("Select Bear"), 10_000)
         compose.onNodeWithText("Select all").performClick()
         await("Add 3 cards")

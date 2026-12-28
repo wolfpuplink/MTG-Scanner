@@ -19,7 +19,6 @@ import com.mtgscanner.app.data.parseCard
 import com.mtgscanner.app.data.shoppingList
 import com.mtgscanner.app.ui.AppTheme
 import com.mtgscanner.app.ui.DecksScreen
-import com.mtgscanner.app.ui.ShoppingScreen
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
@@ -132,18 +131,17 @@ class ShoppingTest {
     @Test fun `the list is worked through`() {
         val library = viewModels(compose.activity)[LibraryViewModel::class.java]
         val (real, _) = runBlocking { decks().also { repo.addNew(ring, false, null) } }
-        var shopping by mutableStateOf(false)
         compose.setContent {
             AppTheme(Look(style = LookStyle.STARS)) {
-                Surface { if (shopping) ShoppingScreen(library, {}, {}) else DecksScreen(library, {}, {}, { shopping = true }, {}) }
+                Surface { DecksScreen(library, {}, {}, {}, {}) }
             }
         }
         fun await(text: String) = compose.waitUntilAtLeastOneExists(hasText(text), 10_000)
         fun tap(text: String) { await(text); compose.onNodeWithText(text).performClick(); compose.waitForIdle() }
         // Marwyn, three elves, one ring of two, and the odd one.
-        await("6 cards · €11.70")
+        await("Shopping list (6)")
         shot("decks")
-        tap("Shopping list")
+        tap("Shopping list (6)")
         await("You already have these")
         await("1 card without a price")
         shot("list")

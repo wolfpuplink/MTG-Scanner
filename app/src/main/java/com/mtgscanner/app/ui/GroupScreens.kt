@@ -1,5 +1,6 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.material3.Card
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
@@ -102,35 +103,51 @@ internal fun <T> afterwards(action: (T) -> Unit): (T) -> Unit {
 
 // ---------------- On the Friends page ----------------
 
+/** The Playgroups part of the Friends page. [names] are the user's friends by id. */
 @Composable
-internal fun GroupsSection(state: PlaygroupsState, groups: Playgroups, onOpen: (String) -> Unit, onJoin: () -> Unit) {
+internal fun GroupsContent(state: PlaygroupsState, groups: Playgroups, names: Map<String, String>, onOpen: (String) -> Unit, onJoin: () -> Unit) {
     var creating by remember { mutableStateOf(false) }
-    val created = afterwards(onOpen)
-    val list = state.groups ?: return
-    Section("Playgroups") {
-        if (list.isEmpty()) Faint("For people you play with often. Finish a game for your group, and everyone in it sees who's ahead.")
-        list.forEach { group ->
-            Row(
-                Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable { onOpen(group.id) }.padding(vertical = 8.dp),
-                Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Filled.Groups, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Column(Modifier.weight(1f)) {
-                    Text(group.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Faint(if (group.users.size == 1) "Only you so far" else "${group.users.size} members")
+    val opened = afterwards(onOpen)
+    val list = state.groups.orEmpty()
+    LazyColumn(Modifier.fillMaxSize().readable(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        items(state.invites, key = { it.path }) { invite ->
+            Section("${names[invite.from] ?: "A friend"} asks you to join ${invite.name}") {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { groups.accept(invite, opened) }, enabled = !state.working) { Text("Join group") }
+                    TextButton(onClick = { groups.decline(invite) }, enabled = !state.working) { Text("No thanks") }
                 }
-                Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        Row(Modifier.padding(top = 4.dp), Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { creating = true }, enabled = !state.working) { Text("New group") }
-            OutlinedButton(onClick = onJoin, enabled = !state.working) { Text("Join a group") }
+        if (list.isEmpty()) item(key = "about") {
+            Section("Play together often?") {
+                Faint("Make a playgroup. Finish a game for it on the life counter, and everyone in the group sees the leaderboard, the best decks and who beats whom.")
+            }
+        }
+        items(list, key = { it.id }) { group ->
+            Card(onClick = { onOpen(group.id) }, modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(16.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Groups, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Column(Modifier.weight(1f)) {
+                        Text(group.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Faint(if (group.users.size == 1) "Only you so far" else "${group.users.size} members")
+                    }
+                    Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        item(key = "new") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Button(onClick = { creating = true }, Modifier.weight(1f), enabled = !state.working) { Text("New group") }
+                    OutlinedButton(onClick = onJoin, Modifier.weight(1f), enabled = !state.working) { Text("Join a group") }
+                }
+            }
         }
     }
     if (creating) NameDialog(
         title = "New playgroup", initial = "", confirmLabel = "Create", fieldLabel = "Name, such as Friday Commander",
-        onConfirm = { creating = false; groups.create(it, created) }, onDismiss = { creating = false },
+        onConfirm = { creating = false; groups.create(it, opened) }, onDismiss = { creating = false },
     )
 }
 

@@ -70,9 +70,8 @@ class BoxFlowTest {
         }
 
         compose.onNodeWithText("Collection").performClick()
-        compose.onNodeWithContentDescription("Menu").performClick()
-        compose.onNodeWithText("Booster boxes").performClick()
-        compose.waitUntilAtLeastOneExists(hasText("No boxes yet"), 10_000)
+        compose.onNodeWithText("Boosters").performClick()
+        compose.waitUntilAtLeastOneExists(hasText("No booster boxes yet"), 10_000)
         compose.onNodeWithText("Open a box", useUnmergedTree = true).performClick()
         compose.waitUntilAtLeastOneExists(hasSetTextAction(), 10_000)
         compose.onNode(hasSetTextAction()).performTextInput("karlov")

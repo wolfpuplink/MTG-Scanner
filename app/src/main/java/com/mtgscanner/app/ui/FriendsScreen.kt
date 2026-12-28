@@ -1,5 +1,6 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -133,7 +134,6 @@ private fun FriendsContent(
     state: FriendsState, decks: List<DeckSummary>, friends: FriendsManager, onOpenFriend: (String) -> Unit, onGame: () -> Unit,
     onOpenGroup: (String) -> Unit, onJoinGroup: () -> Unit,
 ) {
-    val joined = afterwards(onOpenGroup)
     val groups by friends.groups.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val profile = state.profile!!
@@ -143,13 +143,23 @@ private fun FriendsContent(
     var code by rememberSaveable { mutableStateOf("") }
     val shownCode = profile.code.chunked(4).joinToString("-")
 
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    Column(Modifier.fillMaxSize()) {
+    // Without them until they've been looked up, or when the database doesn't have them yet.
+    if (groups.groups != null) {
+        Tabs(listOf("My friends", if (groups.invites.isEmpty()) "Playgroups" else "Playgroups (${groups.invites.size})"), tab) { tab = it }
+        if (tab == 1) {
+            GroupsContent(groups, friends.groups, state.friends.associate { it.uid to it.name }, onOpenGroup, onJoinGroup)
+            return@Column
+        }
+    }
     val (accepted, waiting) = state.friends.partition { it.accepted }
     val together by remember(friends) { friends.together }.collectAsStateWithLifecycle(emptyMap())
     val playing by friends.game.state.collectAsStateWithLifecycle()
     var search by rememberSaveable { mutableStateOf("") }
     val found = accepted.filter { it.name.contains(search.trim(), ignoreCase = true) }
 
-    LazyColumn(Modifier.fillMaxSize().readable(), contentPadding = PaddingValues(start = 16.dp, top = 4.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    LazyColumn(Modifier.fillMaxSize().readable(), contentPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // What needs an answer comes first. It's always there, as a list stays where it is when something is put on top.
         item(key = "answers") {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -159,16 +169,6 @@ private fun FriendsContent(
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("You're in ${table.hostName}'s game" + table.myDeck?.let { ", with $it" }.orEmpty(), style = MaterialTheme.typography.titleMedium)
                             Button(onClick = onGame) { Text("Go to the game") }
-                        }
-                    }
-                }
-                groups.invites.forEach { invite ->
-                    val from = state.friends.find { it.uid == invite.from }?.name ?: "A friend"
-                    Section("$from asks you to join ${invite.name}") {
-                        Text("A playgroup, where games you play together are counted for everyone.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { friends.groups.accept(invite, joined) }, enabled = !groups.working) { Text("Join group") }
-                            TextButton(onClick = { friends.groups.decline(invite) }, enabled = !groups.working) { Text("No thanks") }
                         }
                     }
                 }
@@ -209,8 +209,6 @@ private fun FriendsContent(
                 }
             }
         }
-        // Nothing to see until they've been looked up, or when the database doesn't have them yet.
-        if (groups.groups != null) item(key = "groups") { GroupsSection(groups, friends.groups, onOpenGroup, onJoinGroup) }
         items(waiting.filter { !it.askedMe }, key = { it.uid }) { friend ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("${friend.name} hasn't answered yet", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -241,6 +239,7 @@ private fun FriendsContent(
                 onInvite = if (playing?.mine == false) null else ({ friends.invite(friend.uid); onGame() }), onRemove = { removing = friend },
             )
         }
+    }
     }
 
     joining?.let { table ->

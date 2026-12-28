@@ -127,7 +127,7 @@ private fun ScoresSection(check: DeckCheck) = Section("Scores") {
     }
     ScoreRings(check.scores)
     val commander = check.format == DeckFormat.COMMANDER
-    if (commander && !check.tagsKnown) Muted("Power and Balance need the card tags. Download them in Settings, then check the deck again.")
+    if (commander && !check.tagsKnown) Muted("Power and Balance need the card tags. Download them under Sort and filter in your collection, then check the deck again.")
     Muted(
         "Tap a circle to see what it's made of. Scores are rules of thumb worked out by this app" +
             (if (commander) ", not official ratings." else ". Power and Balance are for Commander decks."),

@@ -1,5 +1,6 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -79,14 +80,14 @@ internal fun BackButton(onBack: () -> Unit) {
 
 // ---------------- Opened boxes ----------------
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** A part of the Collection page. */
 @Composable
-fun BoxesScreen(vm: BoxesViewModel, onBack: () -> Unit, onNewBox: () -> Unit, onOpenBox: (Long) -> Unit) {
+fun BoostersContent(vm: BoxesViewModel, onNewBox: () -> Unit, onOpenBox: (Long) -> Unit) {
     val boxes by vm.boxes.collectAsStateWithLifecycle()
     val prices by vm.priceStatus.collectAsStateWithLifecycle()
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Booster boxes") }, navigationIcon = { BackButton(onBack) }) },
+        contentWindowInsets = WindowInsets(0),
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = onNewBox,
@@ -101,8 +102,8 @@ fun BoxesScreen(vm: BoxesViewModel, onBack: () -> Unit, onNewBox: () -> Unit, on
             when {
                 list == null -> Loading()
                 list.isEmpty() -> EmptyState(
-                    "No boxes yet",
-                    "Tap “Open a box” and pick yours. You get one folder per booster pack to scan into.",
+                    "No booster boxes yet",
+                    "Tap “Open a box” and pick yours. You get one folder per booster pack to scan into. Loose boosters work too.",
                 )
                 else -> WideList(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),

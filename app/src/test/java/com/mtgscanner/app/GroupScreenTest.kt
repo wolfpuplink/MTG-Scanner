@@ -116,17 +116,25 @@ class GroupScreenTest {
                 }
             }
         }
-        wait("For people you play with often")
+        press("Playgroups")
+        wait("Play together often?")
         press("Join a group")
         compose.onNode(hasSetTextAction()).performTextInput("ABCDEFGH")
         press("Join")
         wait("No playgroup has that code")
         compose.onNodeWithContentDescription("Back").performClick()
+        press("Playgroups")
         press("Join a group")
         compose.onNode(hasSetTextAction()).performTextInput(group.code.lowercase())
         press("Join")
         wait("No games yet")
         compose.onNodeWithText("Friday Commander").assertExists()
+        compose.onNodeWithContentDescription("Back").performClick()
+        press("Playgroups")
+        wait("2 members")
+        save("layout-groups")
+        press("Friday Commander")
+        wait("No games yet")
 
         // A few weeks later. Dee and Cy have no account.
         val (a, b) = ann.uid!! to bo.uid!!
@@ -169,7 +177,8 @@ class GroupScreenTest {
         wait("Leave Friday Commander?")
         press("Leave")
         // Back on the page of friends.
-        wait("For people you play with often")
+        press("Playgroups")
+        wait("Play together often?")
         assertTrue(ann.friends.groups.state.value.groups!!.isEmpty())
     }
 
