@@ -9,6 +9,7 @@ import com.mtgscanner.app.data.BoxProduct
 import com.mtgscanner.app.data.Card
 import com.mtgscanner.app.data.Repository
 import com.mtgscanner.app.data.ScryfallClient
+import com.mtgscanner.app.data.db.Board
 import com.mtgscanner.app.data.db.MtgDatabase
 import com.mtgscanner.app.data.eurValue
 import com.mtgscanner.app.data.parseBoxCatalog
@@ -192,16 +193,28 @@ class DataTest {
         upgraded.close()
     }
 
-    /** Takes out what version 8 added to cards. This SQLite can't drop a column, so the table is rebuilt. */
-    private fun removeCardTags(db: SQLiteDatabase) {
+    /** This SQLite can't drop a column, so the table is rebuilt. */
+    private fun dropCardColumn(db: SQLiteDatabase, column: String) {
         val create = db.rawQuery("SELECT sql FROM sqlite_master WHERE name = 'cards'", null).use { it.moveToFirst(); it.getString(0) }
-        assertTrue(create.contains("`oracleId` TEXT, "))
+        assertTrue(create.contains("`$column` TEXT, "))
         db.execSQL("ALTER TABLE cards RENAME TO cards_new")
-        db.execSQL(create.replace("`oracleId` TEXT, ", ""))
-        val columns = db.rawQuery("SELECT * FROM cards LIMIT 0", null).use { it.columnNames.joinToString() }
+        db.execSQL(create.replace("`$column` TEXT, ", ""))
+        // The comment keeps Android from reusing what it knew about the table.
+        val columns = db.rawQuery("SELECT * FROM cards LIMIT 0 /* no $column */", null).use { it.columnNames.joinToString() }
         db.execSQL("INSERT INTO cards SELECT $columns FROM cards_new")
         db.execSQL("DROP TABLE cards_new")
         db.execSQL("CREATE INDEX index_cards_setCode ON cards (setCode)")
+    }
+
+    /** Takes out what version 13 added. */
+    private fun removeExtras(db: SQLiteDatabase) {
+        dropCardColumn(db, "tokens")
+        listOf("side_cards", "deck_notes", "deck_changes", "copy_details", "card_labels").forEach { db.execSQL("DROP TABLE $it") }
+    }
+
+    /** Takes out what version 8 added to cards. */
+    private fun removeCardTags(db: SQLiteDatabase) {
+        dropCardColumn(db, "oracleId")
         db.execSQL("DROP TABLE card_tags")
         removeWanted(db)
     }
@@ -217,8 +230,8 @@ class DataTest {
         ).forEach(db::execSQL)
     }
 
-    /** Takes out what versions 10 to 12 added. */
-    private fun removeResults(db: SQLiteDatabase) = listOf(
+    /** Takes out what versions 10 to 13 added. */
+    private fun removeResults(db: SQLiteDatabase) = removeExtras(db).also { listOf(
         "DROP TABLE sync_records", "DROP TABLE sync_account",
         "DROP TABLE players", "DROP TABLE played_games", "DROP TABLE session_cards",
         """CREATE TABLE session_cards (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, sessionId INTEGER NOT NULL,
@@ -226,13 +239,38 @@ class DataTest {
            folderId INTEGER, deckId INTEGER)""",
         "CREATE INDEX index_session_cards_sessionId ON session_cards (sessionId)",
         "CREATE INDEX index_session_cards_cardId ON session_cards (cardId)",
-    ).forEach(db::execSQL)
+    ).forEach(db::execSQL) }
+
+    @Test fun `version 12 decks survive gaining sideboards, notes and history`() = runBlocking {
+        val now = MtgDatabase.create(context)
+        val old = Repository(now, ScryfallClient())
+        old.recordScan(card("a", cardmarketId = 1))
+        val deck = old.createDeck("Elves")
+        old.changeDeck(deck, "a", false, 2)
+        now.close()
+        SQLiteDatabase.openDatabase(context.getDatabasePath(MtgDatabase.NAME).path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            removeExtras(db)
+            db.execSQL("PRAGMA user_version = 12")
+        }
+        val upgraded = MtgDatabase.create(context)
+        val repo = Repository(upgraded, ScryfallClient())
+        assertEquals(2 to null, repo.observeDeckCards(deck).first().single().let { it.quantity to it.card.tokens })
+        assertTrue(repo.observeChanges(deck).first().isEmpty())
+        repo.setAside(deck, "a", false, Board.MAYBE)
+        repo.setNote(deck, "Attack")
+        assertEquals(listOf(1, 1, -1, "Attack"), listOf(
+            repo.observeDeckCards(deck).first().single().quantity, repo.observeSideCards(deck).first().single().quantity,
+            repo.observeChanges(deck).first().single().delta, repo.observeNote(deck).first(),
+        ))
+        upgraded.close()
+    }
 
     @Test fun `version 11 can start saving to an account`() = runBlocking {
         val now = MtgDatabase.create(context)
         Repository(now, ScryfallClient()).createDeck("Elves")
         now.close()
         SQLiteDatabase.openDatabase(context.getDatabasePath(MtgDatabase.NAME).path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            removeExtras(db)
             listOf("DROP TABLE sync_records", "DROP TABLE sync_account", "PRAGMA user_version = 11").forEach(db::execSQL)
         }
         val upgraded = MtgDatabase.create(context)
@@ -246,6 +284,7 @@ class DataTest {
         val deck = Repository(now, ScryfallClient()).createDeck("Elves")
         now.close()
         SQLiteDatabase.openDatabase(context.getDatabasePath(MtgDatabase.NAME).path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            removeExtras(db)
             listOf(
                 "DROP TABLE sync_records", "DROP TABLE sync_account",
                 "DROP TABLE players", "DROP TABLE played_games",

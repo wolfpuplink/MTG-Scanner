@@ -3,6 +3,7 @@ package com.mtgscanner.app
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.mtgscanner.app.data.*
+import com.mtgscanner.app.data.db.Board
 import com.mtgscanner.app.data.db.MtgDatabase
 import com.mtgscanner.app.data.db.Filing
 import kotlinx.coroutines.flow.first
@@ -48,19 +49,18 @@ class DeckImportTest {
 
     @Test fun `reads the formats sites export`() {
         val arena = parseDeckText("About\nName My deck\n\nCommander\n1 Lathril, Blade of the Elves (KHC) 1\n\nDeck\n1 Fire // Ice (DMR) 215\n10 Forest\n\nSideboard\n2 Duress")
-        assertEquals(2, arena.leftOut)
         assertEquals(
             listOf(
                 DeckLine(1, "Lathril, Blade of the Elves", "KHC", "1", commander = true),
-                DeckLine(1, "Fire // Ice", "DMR", "215"), DeckLine(10, "Forest"),
+                DeckLine(1, "Fire // Ice", "DMR", "215"), DeckLine(10, "Forest"), DeckLine(2, "Duress", board = Board.SIDE),
             ), arena.lines,
         )
         val archidekt = parseDeckText("1x Sol Ring (c21) 263 *F* [Ramp] ^Have,#37d67a^\n1x Elf (tst) 2 [Commander{top}]\n1x Bear [Maybeboard{noDeck}{noPrice}]")
-        assertEquals(listOf(DeckLine(1, "Sol Ring", "c21", "263", foil = true), DeckLine(1, "Elf", "tst", "2", commander = true)), archidekt.lines)
-        assertEquals(1, archidekt.leftOut)
+        assertEquals(listOf(DeckLine(1, "Sol Ring", "c21", "263", foil = true), DeckLine(1, "Elf", "tst", "2", commander = true), DeckLine(1, "Bear", board = Board.MAYBE)), archidekt.lines)
         val plain = parseDeckText("// Creatures (2)\n2 Bear\nSB: 1 Elf\n\n// Lands\nForest\n1 Borrowing 100,000 Arrows\n1 _____ Goblin")
-        assertEquals(listOf(2 to "Bear", 1 to "Forest", 1 to "Borrowing 100,000 Arrows", 1 to "_____ Goblin"), plain.lines.map { it.quantity to it.name })
-        assertEquals(1, plain.leftOut)
+        assertEquals(listOf(2 to "Bear", 1 to "Elf", 1 to "Forest", 1 to "Borrowing 100,000 Arrows", 1 to "_____ Goblin"), plain.lines.map { it.quantity to it.name })
+        assertEquals(listOf("Elf"), plain.lines.filter { it.board == Board.SIDE }.map { it.name })
+        assertEquals(3, parseDeckText("1 Bear\n\nTokens\n3 Elf Warrior").leftOut)
         assertEquals(emptyList<DeckLine>(), parseDeckText("Creatures (12)\nInstants: \n\n").lines)
         assertEquals(nameKey("Lim-Dûl's Vault"), nameKey("lim-dul’s vault"))
     }

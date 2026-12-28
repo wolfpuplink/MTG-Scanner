@@ -1,5 +1,8 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.ui.platform.LocalContext
+import com.mtgscanner.app.MtgApp
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -112,6 +115,7 @@ internal enum class GameTool(val label: String, val icon: ImageVector) {
     DICE("Dice and coin", Icons.Filled.Casino),
     LOG("Game log", Icons.Filled.History),
     CARDS("Card lookup", Icons.Filled.Search),
+    RULES("Rules", Icons.AutoMirrored.Filled.MenuBook),
     PLANES("Planechase", Icons.Filled.Public),
 }
 
@@ -122,6 +126,7 @@ internal fun ToolPage(
     log: List<LogEntry>, onUndo: (LogEntry) -> Unit, cards: GameCards?, onClose: () -> Unit,
 ) {
     BackHandler(onBack = onClose)
+    val context = LocalContext.current
     Surface(Modifier.fillMaxSize()) {
         Column {
             Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -134,6 +139,7 @@ internal fun ToolPage(
                 GameTool.DICE -> Page { Dice() }
                 GameTool.LOG -> Log(game, colours, log, onUndo)
                 GameTool.CARDS -> if (cards != null) CardLookup(cards)
+                GameTool.RULES -> RulesContent(remember { (context.applicationContext as MtgApp).rules })
                 GameTool.PLANES -> if (cards != null) Page { Planechase(game, change, cards) }
             }
         }

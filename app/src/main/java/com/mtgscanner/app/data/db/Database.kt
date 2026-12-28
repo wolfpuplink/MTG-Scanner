@@ -72,6 +72,38 @@ data class DeckCard(
     @ColumnInfo(defaultValue = "0") val wanted: Int = 0,
 )
 
+/** Where a card is kept beside a deck, without being in it. */
+enum class Board(val label: String) { SIDE("Sideboard"), MAYBE("Maybe") }
+
+/** A card beside a deck. It's only a list, so it says nothing about the collection. */
+@Entity(tableName = "side_cards", primaryKeys = ["deckId", "cardId", "board"])
+data class SideCard(val deckId: Long, val cardId: String, val board: Board, val quantity: Int)
+
+/** What its owner wrote about a deck. */
+@Entity(tableName = "deck_notes")
+data class DeckNote(@PrimaryKey val deckId: Long, val text: String)
+
+/** Copies that were put in a deck or taken out of it. */
+@Entity(tableName = "deck_changes", indices = [Index("deckId")])
+data class DeckChange(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val deckId: Long,
+    val cardId: String,
+    val foil: Boolean,
+    val delta: Int,
+    /** Whether the copy led the deck when it was taken out. */
+    val commander: Boolean,
+    val at: Long,
+)
+
+/** What's known about some of the owned copies of a card. An empty [condition] or [language] wasn't given. */
+@Entity(tableName = "copy_details", primaryKeys = ["cardId", "foil", "condition", "language"])
+data class CopyDetail(val cardId: String, val foil: Boolean, val condition: String, val language: String, val quantity: Int)
+
+/** Something the owner wants to remember a card by. */
+@Entity(tableName = "card_labels", primaryKeys = ["cardId", "label"])
+data class CardLabel(val cardId: String, val label: String, val addedAt: Long)
+
 /** An opened booster box, or a run of loose boosters. Holds one folder per pack. */
 @Entity(tableName = "boxes")
 data class BoosterBox(
@@ -301,6 +333,11 @@ data class DeckCardItem(
     val wanted: Int = 0,
 )
 
+/** A card beside a deck. */
+data class SideCardItem(@Embedded val card: Card, val board: Board, val quantity: Int)
+
+data class DeckChangeItem(@Embedded val card: Card, val changeId: Long, val foil: Boolean, val delta: Int, val commander: Boolean, val at: Long)
+
 data class StoredTags(val cardId: String, val tags: String)
 
 data class PlayerSummary(
@@ -394,7 +431,8 @@ interface MtgDao {
     /** Cards that came with an account, but whose details haven't been downloaded. */
     @Query(
         """SELECT cardId FROM (SELECT cardId FROM collection UNION SELECT cardId FROM deck_cards UNION SELECT cardId FROM pack_cards
-           UNION SELECT cardId FROM session_cards UNION SELECT cardId FROM history) WHERE cardId NOT IN (SELECT id FROM cards)"""
+           UNION SELECT cardId FROM session_cards UNION SELECT cardId FROM history
+           UNION SELECT cardId FROM side_cards UNION SELECT cardId FROM deck_changes) WHERE cardId NOT IN (SELECT id FROM cards)"""
     )
     suspend fun cardsWithoutDetails(): List<String>
 
@@ -679,8 +717,52 @@ interface MtgDao {
         forgetDeck(id)
         deleteDeckGames(id)
         forgetDeckInGames(id)
+        deleteSideCards(id)
+        deleteNote(id)
+        deleteChanges(id)
         deleteDeckRow(id)
     }
+
+    // Beside decks
+    @Query(
+        """SELECT c.*, s.board, s.quantity FROM side_cards s JOIN cards c ON c.id = s.cardId
+           WHERE s.deckId = :deckId ORDER BY c.name, c.setCode, c.collectorNumber"""
+    )
+    fun observeSideCards(deckId: Long): Flow<List<SideCardItem>>
+    @Upsert suspend fun upsertSideCard(card: SideCard)
+    @Query("DELETE FROM side_cards WHERE deckId = :deckId AND cardId = :cardId AND board = :board")
+    suspend fun deleteSideCard(deckId: Long, cardId: String, board: Board)
+    @Query("DELETE FROM side_cards WHERE deckId = :deckId") suspend fun deleteSideCards(deckId: Long)
+
+    @Query("SELECT text FROM deck_notes WHERE deckId = :deckId") fun observeNote(deckId: Long): Flow<String?>
+    @Upsert suspend fun upsertNote(note: DeckNote)
+    @Query("DELETE FROM deck_notes WHERE deckId = :deckId") suspend fun deleteNote(deckId: Long)
+
+    // Deck history
+    @Query(
+        """SELECT c.*, h.id AS changeId, h.foil, h.delta, h.commander, h.at FROM deck_changes h JOIN cards c ON c.id = h.cardId
+           WHERE h.deckId = :deckId ORDER BY h.at DESC, h.id DESC"""
+    )
+    fun observeChanges(deckId: Long): Flow<List<DeckChangeItem>>
+    @Query("SELECT * FROM deck_changes WHERE deckId = :deckId AND cardId = :cardId AND foil = :foil AND at > :since ORDER BY at DESC LIMIT 1")
+    suspend fun findChange(deckId: Long, cardId: String, foil: Boolean, since: Long): DeckChange?
+    @Upsert suspend fun upsertChange(change: DeckChange)
+    @Query("DELETE FROM deck_changes WHERE id = :id") suspend fun deleteChange(id: Long)
+    @Query("DELETE FROM deck_changes WHERE deckId = :deckId") suspend fun deleteChanges(deckId: Long)
+    @Query("DELETE FROM deck_changes WHERE deckId = :deckId AND id NOT IN (SELECT id FROM deck_changes WHERE deckId = :deckId ORDER BY at DESC, id DESC LIMIT :keep)")
+    suspend fun trimChanges(deckId: Long, keep: Int)
+
+    // Copies
+    @Query("SELECT * FROM copy_details ORDER BY foil, condition, language") fun observeDetails(): Flow<List<CopyDetail>>
+    @Query("SELECT * FROM copy_details WHERE cardId = :cardId ORDER BY foil, condition, language") fun observeDetails(cardId: String): Flow<List<CopyDetail>>
+    @Upsert suspend fun upsertDetail(detail: CopyDetail)
+    @Query("DELETE FROM copy_details WHERE cardId = :cardId AND foil = :foil AND condition = :condition AND language = :language")
+    suspend fun deleteDetail(cardId: String, foil: Boolean, condition: String, language: String)
+
+    // Labels
+    @Query("SELECT * FROM card_labels ORDER BY addedAt, label") fun observeLabels(): Flow<List<CardLabel>>
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertLabel(label: CardLabel)
+    @Query("DELETE FROM card_labels WHERE cardId = :cardId AND label = :label") suspend fun deleteLabel(cardId: String, label: String)
 
     @Insert suspend fun insertResult(result: PlayedGame): Long
     @Query("SELECT * FROM played_games WHERE deckId = :deckId ORDER BY playedAt DESC, id DESC")
@@ -798,8 +880,9 @@ class Converters {
         Folder::class, FolderCard::class, CardSet::class, ScanSession::class, SessionCard::class, PlayedGame::class,
         PlayerProfile::class,
         CardTags::class, SyncRecord::class, SyncAccount::class,
+        SideCard::class, DeckNote::class, DeckChange::class, CopyDetail::class, CardLabel::class,
     ],
-    version = 12,
+    version = 13,
     exportSchema = false,
 )
 @TypeConverters(Converters::class)
@@ -811,11 +894,27 @@ abstract class MtgDatabase : RoomDatabase() {
             Room.databaseBuilder(context, MtgDatabase::class.java, NAME)
                 .addMigrations(
                     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
-                    MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12,
+                    MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13,
                 )
                 .build()
 
         const val NAME = "mtg.db"
+
+        /** Version 13 adds what's beside a deck, its notes and history, what copies are like, labels, and the tokens cards make. */
+        val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) = listOf(
+                "ALTER TABLE cards ADD COLUMN tokens TEXT",
+                """CREATE TABLE side_cards (deckId INTEGER NOT NULL, cardId TEXT NOT NULL, board TEXT NOT NULL,
+                   quantity INTEGER NOT NULL, PRIMARY KEY(deckId, cardId, board))""",
+                "CREATE TABLE deck_notes (deckId INTEGER NOT NULL PRIMARY KEY, text TEXT NOT NULL)",
+                """CREATE TABLE deck_changes (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, deckId INTEGER NOT NULL, cardId TEXT NOT NULL,
+                   foil INTEGER NOT NULL, delta INTEGER NOT NULL, commander INTEGER NOT NULL, at INTEGER NOT NULL)""",
+                "CREATE INDEX index_deck_changes_deckId ON deck_changes (deckId)",
+                """CREATE TABLE copy_details (cardId TEXT NOT NULL, foil INTEGER NOT NULL, condition TEXT NOT NULL, language TEXT NOT NULL,
+                   quantity INTEGER NOT NULL, PRIMARY KEY(cardId, foil, condition, language))""",
+                "CREATE TABLE card_labels (cardId TEXT NOT NULL, label TEXT NOT NULL, addedAt INTEGER NOT NULL, PRIMARY KEY(cardId, label))",
+            ).forEach(db::execSQL)
+        }
 
         /** Version 12 keeps track of what is saved to an account. */
         val MIGRATION_11_12 = object : Migration(11, 12) {

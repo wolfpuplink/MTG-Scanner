@@ -16,12 +16,16 @@ data class CardFilter(
     val rarities: Set<String> = emptySet(),
     val foil: Boolean = false,
     val tags: Set<CardTag> = emptySet(),
+    /** What the owner noted. The last two hold [Condition] and [Language] keys. */
+    val labels: Set<String> = emptySet(),
+    val conditions: Set<String> = emptySet(),
+    val languages: Set<String> = emptySet(),
 ) {
     val count: Int
-        get() = colours.size + manaValues.size + types.size + rarities.size + tags.size +
+        get() = colours.size + manaValues.size + types.size + rarities.size + tags.size + labels.size + conditions.size + languages.size +
             (if (multicolour) 1 else 0) + (if (foil) 1 else 0)
 
-    fun matches(item: CardWithQuantity, cardTags: List<CardTag>): Boolean {
+    fun matches(item: CardWithQuantity, cardTags: List<CardTag>, extras: CardExtras? = null): Boolean {
         val card = item.card
         val identity = card.colorIdentity.orEmpty()
         return (colours.isEmpty() || identity.any { it in colours } || (COLOURLESS in colours && identity.isEmpty())) &&
@@ -30,7 +34,11 @@ data class CardFilter(
             (types.isEmpty() || types.any { it in card.typeLine.orEmpty() }) &&
             (rarities.isEmpty() || card.rarity in rarities) &&
             (!foil || item.foil) &&
-            (tags.isEmpty() || cardTags.any { it in tags })
+            (tags.isEmpty() || cardTags.any { it in tags }) &&
+            (labels.isEmpty() || extras?.labels.orEmpty().any { it in labels }) &&
+            ((conditions.isEmpty() && languages.isEmpty()) || extras?.details.orEmpty().any {
+                it.foil == item.foil && (conditions.isEmpty() || it.condition in conditions) && (languages.isEmpty() || it.language in languages)
+            })
     }
 }
 

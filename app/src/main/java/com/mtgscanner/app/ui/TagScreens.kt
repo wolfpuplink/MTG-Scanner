@@ -1,5 +1,8 @@
 package com.mtgscanner.app.ui
 
+import com.mtgscanner.app.data.Language
+import com.mtgscanner.app.data.Condition
+import com.mtgscanner.app.data.CardExtras
 import androidx.compose.material3.Button
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -51,6 +54,8 @@ internal fun FilterContent(
     /** Chooses the order. */
     sort: (@Composable () -> Unit)? = null,
     onDone: (() -> Unit)? = null,
+    /** What the owner noted about the cards there are to choose from. */
+    extras: Collection<CardExtras> = emptyList(),
 ) {
     Column(
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)
@@ -102,6 +107,19 @@ internal fun FilterContent(
             }
             Chip("Foil", filter.foil) { onChange(filter.copy(foil = !filter.foil)) }
         }
+        // Only those in use, and any that are on so that they can be turned off.
+        val labels = remember(extras, filter.labels) { (extras.flatMap { it.labels } + filter.labels).distinct().sortedBy { it.lowercase() } }
+        if (labels.isNotEmpty()) Chips("Your labels") {
+            labels.forEach { Chip(it, it in filter.labels) { onChange(filter.copy(labels = filter.labels.toggle(it))) } }
+        }
+        val conditions = remember(extras, filter.conditions) { (extras.flatMap { e -> e.details.map { it.condition } } + filter.conditions).toSet() }
+        val languages = remember(extras, filter.languages) { (extras.flatMap { e -> e.details.map { it.language } } + filter.languages).toSet() }
+        if (conditions.any { it.isNotEmpty() }) Chips("Condition") {
+            Condition.entries.filter { it.name in conditions }.forEach { Chip(it.label, it.name in filter.conditions) { onChange(filter.copy(conditions = filter.conditions.toggle(it.name))) } }
+        }
+        if (languages.any { it.isNotEmpty() }) Chips("Language") {
+            Language.entries.filter { it.code in languages }.forEach { Chip(it.label, it.code in filter.languages) { onChange(filter.copy(languages = filter.languages.toggle(it.code))) } }
+        }
     }
 }
 
@@ -139,13 +157,13 @@ internal fun DeckTagsContent(tags: List<String>, suggested: List<String>, onChan
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Chips(title: String, chips: @Composable () -> Unit) {
+internal fun Chips(title: String, chips: @Composable () -> Unit) {
     Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 14.dp))
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { chips() }
 }
 
 @Composable
-private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) =
+internal fun Chip(label: String, selected: Boolean, onClick: () -> Unit) =
     FilterChip(selected, onClick, label = { Text(label) })
 
 @Composable

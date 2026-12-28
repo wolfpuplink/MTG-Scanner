@@ -136,6 +136,7 @@ fun PileScreen(pile: Pile, library: LibraryViewModel, onBack: () -> Unit, onOpen
         Pile.DECKS -> library.inDecks
     }.collectAsStateWithLifecycle()
     val tags by library.cardTags.collectAsStateWithLifecycle()
+    val extras by library.extras.collectAsStateWithLifecycle()
     val tagStatus by library.tagStatus.collectAsStateWithLifecycle()
     val tools = rememberListTools()
     val text = tools.text
@@ -144,8 +145,8 @@ fun PileScreen(pile: Pile, library: LibraryViewModel, onBack: () -> Unit, onOpen
     val picking = rememberPicking()
     val all = cards
     val sorting by library.cardSorting.collectAsStateWithLifecycle()
-    val found = remember(all, text, filter, tags) {
-        all.orEmpty().filter { it.card.matchesText(text) && filter.matches(it, tags[it.card.id].orEmpty()) }
+    val found = remember(all, text, filter, tags, extras) {
+        all.orEmpty().filter { it.card.matchesText(text) && filter.matches(it, tags[it.card.id].orEmpty(), extras[it.card.id]) }
     }
     val shown = rememberSorted(found, sorting)
 
@@ -188,7 +189,7 @@ fun PileScreen(pile: Pile, library: LibraryViewModel, onBack: () -> Unit, onOpen
                     WideList(state = listState(sorting), contentPadding = PaddingValues(bottom = 96.dp)) {
                         items(shown, key = { it.key() }) { item ->
                             CardRow(
-                                item.card, item.card.setLine() + if (picking.on && item.quantity > 1) " · ×${item.quantity}" else "",
+                                item.card, item.card.setLine() + extras[item.card.id]?.line(item.foil).orEmpty() + if (picking.on && item.quantity > 1) " · ×${item.quantity}" else "",
                                 onClick = { if (picking.on) picking.toggle(item) else onOpenCard(item.card.id) },
                                 price = item.card.eurValue(item.foil), foil = item.foil, tags = tags[item.card.id].orEmpty(),
                                 picked = picking.has(item),
@@ -203,7 +204,7 @@ fun PileScreen(pile: Pile, library: LibraryViewModel, onBack: () -> Unit, onOpen
     if (tools.choosing) ModalBottomSheet(onDismissRequest = { tools.choosing = false }) {
         FilterContent(
             filter, totalCount(shown), tagStatus, onChange = { filter = it }, onDownloadTags = library::updateTags,
-            sort = { CardSortChips(sorting, library::sortCards) }, onDone = { tools.choosing = false },
+            sort = { CardSortChips(sorting, library::sortCards) }, onDone = { tools.choosing = false }, extras = extras.values,
         )
     }
 }
@@ -235,6 +236,7 @@ fun FolderScreen(
     var renaming by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     val tags by library.cardTags.collectAsStateWithLifecycle()
+    val extras by library.extras.collectAsStateWithLifecycle()
     val tagStatus by library.tagStatus.collectAsStateWithLifecycle()
     val tools = rememberListTools()
     val text = tools.text
@@ -242,8 +244,8 @@ fun FolderScreen(
     var editing by remember { mutableStateOf(false) }
     val picking = rememberPicking()
     val sorting by library.cardSorting.collectAsStateWithLifecycle()
-    val found = remember(cards, text, filter, tags) {
-        cards.orEmpty().filter { it.card.matchesText(text) && filter.matches(it, tags[it.card.id].orEmpty()) }
+    val found = remember(cards, text, filter, tags, extras) {
+        cards.orEmpty().filter { it.card.matchesText(text) && filter.matches(it, tags[it.card.id].orEmpty(), extras[it.card.id]) }
     }
     val shown = rememberSorted(found, sorting)
 
@@ -291,7 +293,7 @@ fun FolderScreen(
                         items(shown, key = { "${it.card.id} ${it.foil}" }) { item ->
                             CardRow(
                                 item.card,
-                                item.card.setLine() + if (picking.on && item.quantity > 1) " · ×${item.quantity}" else "",
+                                item.card.setLine() + extras[item.card.id]?.line(item.foil).orEmpty() + if (picking.on && item.quantity > 1) " · ×${item.quantity}" else "",
                                 onClick = { if (picking.on) picking.toggle(item) else onOpenCard(item.card.id) },
                                 price = item.card.eurValue(item.foil),
                                 foil = item.foil,
@@ -311,7 +313,7 @@ fun FolderScreen(
     if (tools.choosing) ModalBottomSheet(onDismissRequest = { tools.choosing = false }) {
         FilterContent(
             filter, totalCount(shown), tagStatus, onChange = { filter = it }, onDownloadTags = library::updateTags,
-            sort = { CardSortChips(sorting, library::sortCards) }, onDone = { tools.choosing = false },
+            sort = { CardSortChips(sorting, library::sortCards) }, onDone = { tools.choosing = false }, extras = extras.values,
         )
     }
     if (renaming) {

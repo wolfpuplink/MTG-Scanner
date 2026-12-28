@@ -28,15 +28,15 @@ class CollectionImportTest {
 
     @Test fun `reads what other apps export`() {
         val id = "0123abcd-0123-4567-89ab-0123456789ab"
-        val elf = DeckLine(2, "Elf, the \"Tall\"", "khc", "12a", foil = true)
+        val elf = DeckLine(2, "Elf, the \"Tall\"", "khc", "12a", foil = true, condition = "NEAR_MINT", language = "en")
         fun check(what: String, text: String, vararg lines: DeckLine) = assertEquals(what, lines.toList(), parseCollectionText(text))
         check("Moxfield", "\"Count\",\"Tradelist Count\",\"Name\",\"Edition\",\"Condition\",\"Language\",\"Foil\",\"Tags\",\"Last Modified\",\"Collector Number\"\r\n" +
             "\"2\",\"0\",\"Elf, the \"\"Tall\"\"\",\"khc\",\"Near Mint\",\"English\",\"foil\",\"\",\"2024\",\"12a\"\r\n", elf)
         check("ManaBox", "\uFEFFName,Set code,Set name,Collector number,Foil,Rarity,Quantity,ManaBox ID,Scryfall ID\nBear,TST,Test,1,normal,common,3,99,$id",
             DeckLine(3, "Bear", "TST", "1", scryfallId = id))
         check("Dragon Shield", "\"sep=,\"\nFolder Name,Quantity,Trade Quantity,Card Name,Set Code,Set Name,Card Number,Condition,Printing,Language\nBinder,1,0,Bear,TST,Test,1,NearMint,Foil,English",
-            DeckLine(1, "Bear", "TST", "1", foil = true))
-        check("Deckbox, which has the set's name", "Count,Tradelist Count,Name,Edition,Card Number,Condition,Foil\n1,0,Bear,Limited Edition Alpha,1,Mint,", DeckLine(1, "Bear", null, "1"))
+            DeckLine(1, "Bear", "TST", "1", foil = true, condition = "NEAR_MINT", language = "en"))
+        check("Deckbox, which has the set's name", "Count,Tradelist Count,Name,Edition,Card Number,Condition,Foil\n1,0,Bear,Limited Edition Alpha,1,Mint,", DeckLine(1, "Bear", null, "1", condition = "MINT"))
         check("semicolons and a line break in a cell", "name;qty;notes\nBear;0;\nElf;4;\"two\nlines\"", DeckLine(4, "Elf"))
         check("a plain list, sideboard and all", "2 Bear\n\nSideboard\n1 Elf (KHC) 12 *F*", DeckLine(2, "Bear"), DeckLine(1, "Elf", "KHC", "12", foil = true))
         check("this app's decklists", "Name\n", DeckLine(1, "Name"))

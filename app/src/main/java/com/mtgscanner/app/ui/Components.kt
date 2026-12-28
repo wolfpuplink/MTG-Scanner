@@ -106,6 +106,7 @@ fun CardRow(
     tags: List<CardTag> = emptyList(),
     picked: Boolean? = null,
     onHold: (() -> Unit)? = null,
+    holdLabel: String = "Select",
     trailing: @Composable () -> Unit = {},
 ) {
     Row(
@@ -113,7 +114,7 @@ fun CardRow(
             .fillMaxWidth()
             .then(if (LocalFantasy.current == null) Modifier else Modifier.padding(horizontal = 10.dp, vertical = 3.dp).clip(MaterialTheme.shapes.medium).slab())
             .then(if (picked == true) Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)) else Modifier)
-            .combinedClickable(onClick = onClick, onLongClick = onHold, onLongClickLabel = if (onHold == null) null else "Select")
+            .combinedClickable(onClick = onClick, onLongClick = onHold, onLongClickLabel = if (onHold == null) null else holdLabel)
             .padding(start = if (LocalFantasy.current == null) 16.dp else 8.dp, end = if (LocalFantasy.current == null) 12.dp else 4.dp, top = 7.dp, bottom = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -317,13 +318,13 @@ fun SummaryLine(text: String) {
 
 /** The less used things to do on a page, always in the top corner and in the same order: in and out, edit, delete. */
 @Composable
-internal fun MoreMenu(vararg options: Pair<String, () -> Unit>) {
+internal fun MoreMenu(vararg options: Pair<String, () -> Unit>, label: String = "More options") {
     if (options.isEmpty()) return
     var open by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { open = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "More options") }
+        IconButton(onClick = { open = true }) { Icon(Icons.Filled.MoreVert, contentDescription = label) }
         DropdownMenu(open, onDismissRequest = { open = false }) {
-            options.forEach { (label, act) -> DropdownMenuItem(text = { Text(label) }, onClick = { open = false; act() }) }
+            options.forEach { (name, act) -> DropdownMenuItem(text = { Text(name) }, onClick = { open = false; act() }) }
         }
     }
 }

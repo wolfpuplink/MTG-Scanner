@@ -1,5 +1,6 @@
 package com.mtgscanner.app.ui
 
+import com.mtgscanner.app.data.CardExtras
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -98,6 +99,7 @@ fun CardDetailScreen(
     val inFolders by inFoldersFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     val tagsFlow = remember(cardId) { library.tagsFor(cardId) }
     val storedTags by tagsFlow.collectAsStateWithLifecycle(initialValue = null)
+    val extras by library.extras.collectAsStateWithLifecycle()
     val allFolders by library.folders.collectAsStateWithLifecycle()
     val cardmarketId = card?.cardmarketId
     val guideFlow = remember(cardmarketId) { cardmarketId?.let(library::price) ?: flowOf(null) }
@@ -230,6 +232,11 @@ fun CardDetailScreen(
                     }
                 }
             }
+
+            CopyNotes(
+                cardId, owned, extras[cardId] ?: CardExtras(), remember(extras) { extras.values.flatMap { it.labels }.distinct().sorted() },
+                onDetail = library::setDetail, onLabel = { label, on -> library.setLabel(cardId, label, on) },
+            )
 
             Text("Details", style = MaterialTheme.typography.titleMedium)
             InfoRow("Set", "${c.setName} (${c.setCode}) #${c.collectorNumber}")

@@ -1,5 +1,7 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material3.Card
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -149,6 +151,10 @@ internal fun DeckOverview(
     onPlay: () -> Unit,
     onPlaytest: () -> Unit,
     onCompare: () -> Unit,
+    onTokens: () -> Unit,
+    onHistory: () -> Unit,
+    note: String?,
+    onNotes: () -> Unit,
     /** Turns a test deck into a real one. Null for real ones. */
     onBuild: (() -> Unit)?,
     reviews: @Composable () -> Unit,
@@ -167,6 +173,8 @@ internal fun DeckOverview(
                 Tool(Icons.AutoMirrored.Filled.FactCheck, "Check deck", "Scores and legality", onCheck).takeIf { format != null },
                 Tool(Icons.Filled.Lightbulb, "Suggestions", "Cards that would fit", onIdeas).takeIf { format == DeckFormat.COMMANDER },
                 Tool(Icons.AutoMirrored.Filled.CompareArrows, "Compare", "With another deck", onCompare),
+                Tool(Icons.Filled.Pets, "Tokens", "What to bring along", onTokens),
+                Tool(Icons.Filled.History, "History", "What you've changed", onHistory),
             )
             tools.chunked(2).forEach { row ->
                 Row(Modifier.height(IntrinsicSize.Min), Arrangement.spacedBy(12.dp)) {
@@ -182,6 +190,9 @@ internal fun DeckOverview(
         Section("Format") {
             FormatPicker(format, onPick = onFormat)
             if (format == null) Quiet("Choose one to check the deck and see its scores.")
+        }
+        LinedSection("Notes", if (note == null) "Add" else "Edit", "Change notes", onNotes) {
+            if (note == null) Quiet("How it plays, combos to look for, hands worth keeping.") else Text(note, maxLines = 8, overflow = TextOverflow.Ellipsis)
         }
         LinedSection("Tags", if (tags.isEmpty()) "Add" else "Edit", "Change tags", onTags) {
             if (tags.isEmpty()) Quiet("Say what the deck does, such as Lifegain or Mill.")

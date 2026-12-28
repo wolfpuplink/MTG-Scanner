@@ -53,7 +53,18 @@ enum class Kind(
         "game", "played_games", listOf("deckId", "playerId", "deckName", "playedAt", "result", "opponents"),
         parents = mapOf("deckId" to "deck", "playerId" to "player"), order = "playedAt",
     ),
-    HISTORY("history", "history", listOf("cardId", "scannedAt"), order = "scannedAt");
+    HISTORY("history", "history", listOf("cardId", "scannedAt"), order = "scannedAt"),
+    SIDE_CARD(
+        "side", "side_cards", listOf("deckId", "cardId", "board", "quantity"), keyColumns = 3,
+        parents = mapOf("deckId" to "deck"), needs = setOf("deckId"), counts = listOf("quantity"),
+    ),
+    NOTE("note", "deck_notes", listOf("deckId", "text"), keyColumns = 1, parents = mapOf("deckId" to "deck"), needs = setOf("deckId")),
+    DECK_CHANGE(
+        "change", "deck_changes", listOf("deckId", "cardId", "foil", "delta", "commander", "at"),
+        parents = mapOf("deckId" to "deck"), needs = setOf("deckId"), order = "at",
+    ),
+    COPY_DETAIL("copy", "copy_details", listOf("cardId", "foil", "condition", "language", "quantity"), keyColumns = 4, counts = listOf("quantity")),
+    LABEL("label", "card_labels", listOf("cardId", "label", "addedAt"), keyColumns = 2);
 
     val numbered get() = keyColumns == 0
 
@@ -73,8 +84,8 @@ enum class Kind(
     }
 
     companion object {
-        /** What the app understands. Data saved by a newer version is left alone. */
-        const val FORMAT = 1
+        /** What the app understands. Data saved by a newer version is left alone. 2 added what's from [SIDE_CARD] on. */
+        const val FORMAT = 2
         private val byPrefix = entries.associateBy { it.prefix }
         fun of(key: String) = byPrefix.getValue(key.substringBefore('|'))
     }

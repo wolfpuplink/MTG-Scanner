@@ -9,6 +9,8 @@ import com.mtgscanner.app.data.GameRecord
 import com.mtgscanner.app.data.GameResult
 import com.mtgscanner.app.data.Repository
 import com.mtgscanner.app.data.ScryfallClient
+import com.mtgscanner.app.data.db.Board
+import com.mtgscanner.app.data.db.CopyDetail
 import com.mtgscanner.app.data.db.Filing
 import com.mtgscanner.app.data.db.MtgDatabase
 import com.mtgscanner.app.data.parseCard
@@ -100,6 +102,10 @@ class AccountTest {
             p.repo.setDeckTags(deck, listOf("Lifegain", "Elves"))
             p.repo.changeDeck(deck, "b", false, 3)
             p.repo.toggleCommander(deck, "b", false)
+            p.repo.addBeside(deck, card("c"), Board.SIDE)
+            p.repo.setNote(deck, "Hold back\nthe Elves")
+            p.repo.setDetail(null, CopyDetail("b", false, "PLAYED", "de", 2))
+            p.repo.setLabel("b", "Signed", true)
             p.repo.recordScan(card("c"))
             p.repo.addToSession(card("c"), Filing(owned = true, deckId = deck))
             p.repo.addToSession(card("a"), Filing(owned = true, folderId = folder))

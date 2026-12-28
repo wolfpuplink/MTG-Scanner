@@ -20,6 +20,7 @@ enum class DeckFormat(val key: String, val label: String, val size: Int, val has
 }
 
 const val MAX_COMMANDERS = 2
+const val SIDEBOARD_SIZE = 15
 
 private val Card.frontType: String get() = typeLine.orEmpty().substringBefore(" // ")
 private fun Card.hasLine(pattern: String) =
@@ -76,7 +77,7 @@ private fun Card.ownCopyLimit(): Int? {
 }
 
 /** Everything that stops the deck being legal, in plain words. Empty means it is legal. */
-fun deckProblems(format: DeckFormat, cards: List<DeckCardItem>): List<String> = buildList {
+fun deckProblems(format: DeckFormat, cards: List<DeckCardItem>, sideboard: List<DeckCardItem> = emptyList()): List<String> = buildList {
     val count = cards.sumOf { it.quantity }
     val commanders = cards.filter { it.commander }.map { it.card }
 
@@ -100,9 +101,12 @@ fun deckProblems(format: DeckFormat, cards: List<DeckCardItem>): List<String> = 
     } else if (count < format.size) {
         add("$count of at least ${format.size} cards.")
     }
+    // Decks with a commander have no sideboard, so what's in one is only a list.
+    val side = if (format.hasCommander) emptyList() else sideboard
+    side.sumOf { it.quantity }.let { if (it > SIDEBOARD_SIZE) add("$it cards in the sideboard; the most is $SIDEBOARD_SIZE.") }
 
     // Different printings of a card count as the same card.
-    cards.groupBy { it.card.name }.forEach { (name, copies) ->
+    (cards + side).groupBy { it.card.name }.forEach { (name, copies) ->
         val card = copies.first().card
         val legality = card.legalityIn(format)
         when (legality) {
