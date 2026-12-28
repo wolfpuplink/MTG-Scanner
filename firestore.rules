@@ -115,6 +115,54 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state', 'sent']));
     }
 
+    // People who play together. Only they see the group, and one of them owns it.
+    match /groups/{group} {
+      function data() { return get(/databases/$(database)/documents/groups/$(group)).data; }
+      function isIn() { return request.auth != null && me() in data().users; }
+      function was() { return resource.data; }
+      function becomes() { return request.resource.data; }
+      function changes(fields) { return becomes().diff(was()).affectedKeys().hasOnly(fields); }
+      function named() { return becomes().name is string && becomes().name.size() > 0 && becomes().name.size() <= 30; }
+      allow read: if request.auth != null && me() in was().users;
+      allow create: if request.auth != null && becomes().users == [me()] && becomes().owner == me() && named()
+        && becomes().keys().hasOnly(['name', 'owner', 'users', 'code', 'changed']) && becomes().code is string;
+      allow update: if request.auth != null && (
+        // The owner can rename it, change the code and remove people, but not add any.
+        (was().owner == me() && me() in becomes().users && was().users.hasAll(becomes().users) && named()
+          && changes(['name', 'users', 'code', 'changed']))
+        // Anyone in it can say that something changed, or leave. An owner who leaves passes the group on.
+        || (me() in was().users && changes(['changed']))
+        || (me() in was().users && becomes().users == was().users.removeAll([me()])
+          && (was().owner == me() ? becomes().owner in becomes().users && changes(['users', 'changed', 'owner']) : changes(['users', 'changed'])))
+        // Others come in by giving the code, and only for themselves.
+        || (!(me() in was().users) && becomes().users == was().users.concat([me()]) && becomes().users.size() <= 30
+          && becomes().proof == was().code && changes(['users', 'changed', 'proof'])));
+      allow delete: if request.auth != null && was().owner == me();
+
+      match /members/{uid} {
+        allow read: if isIn();
+        allow create, update: if isMe(uid) && me() in getAfter(/databases/$(database)/documents/groups/$(group)).data.users
+          && request.resource.data.keys().hasOnly(['name']) && request.resource.data.name is string && request.resource.data.name.size() <= 20;
+        allow delete: if isMe(uid) || (request.auth != null && data().owner == me());
+      }
+      match /games/{game} {
+        allow read: if isIn();
+        allow create: if isIn() && request.resource.data.by == me() && request.resource.data.keys().hasOnly(['by', 'at', 'seats'])
+          && request.resource.data.at is string && request.resource.data.at.size() <= 20
+          && request.resource.data.seats is string && request.resource.data.seats.size() <= 4000;
+        allow delete: if isIn() && (resource.data.by == me() || data().owner == me());
+      }
+    }
+
+    // Finds a group by its code. The codes can't be listed.
+    match /invites/{code} {
+      function after() { return getAfter(/databases/$(database)/documents/groups/$(request.resource.data.group)).data; }
+      allow get: if request.auth != null;
+      allow create, update: if request.auth != null && after().owner == me() && after().code == code
+        && request.resource.data.keys().hasOnly(['group', 'name']) && request.resource.data.name == after().name;
+      allow delete: if request.auth != null && get(/databases/$(database)/documents/groups/$(resource.data.group)).data.owner == me();
+    }
+
     // Results of games that were counted on a friend's phone.
     match /inbox/{uid}/results/{result} {
       allow read, delete: if isMe(uid);

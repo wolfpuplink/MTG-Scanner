@@ -95,6 +95,9 @@ private object Routes {
     const val IMPORT = "import?box={box}"
     const val FRIENDS = "friends"
     const val FRIEND = "friend/{uid}"
+    const val GROUP = "group/{id}"
+    const val JOIN_GROUP = "groups/join"
+    fun group(id: String) = "group/$id"
     const val PLAYERS = "players"
     const val PLAYER = "player/{id}"
     const val GAME = "game/{deck}"
@@ -196,7 +199,8 @@ fun AppNav(
     // Without a database there are no friends to be had.
     val tabs = remember { if (account.available) tabs else tabs.filter { it.route != Routes.FRIENDS } }
     val social by account.friends.state.collectAsStateWithLifecycle()
-    val news = social.requests.size + social.tables.count { !it.joined }
+    val groups by account.friends.groups.state.collectAsStateWithLifecycle()
+    val news = social.requests.size + social.tables.count { !it.joined } + groups.invites.size
     val onTab = tabs.any { it.route == route }
     // A game in progress gets the whole screen.
     var playing by remember { mutableStateOf(false) }
@@ -422,6 +426,14 @@ fun AppNav(
                         FriendsScreen(
                             account, decks.orEmpty(), onAccount = { nav.navigate(Routes.ACCOUNT) },
                             onOpenFriend = { nav.navigate(Routes.friend(it)) }, onGame = { openTab(Routes.LIFE) },
+                            onOpenGroup = { nav.navigate(Routes.group(it)) }, onJoinGroup = { nav.navigate(Routes.JOIN_GROUP) },
+                        )
+                    }
+                    composable(Routes.GROUP) { entry -> GroupScreen(entry.arguments?.getString("id").orEmpty(), account, onBack = { nav.popBackStack(Routes.GROUP, inclusive = true) }) }
+                    composable(Routes.JOIN_GROUP) {
+                        JoinGroupScreen(
+                            account.friends.groups, hasCamera, onBack = { nav.popBackStack() },
+                            onJoined = { nav.navigate(Routes.group(it)) { popUpTo(Routes.JOIN_GROUP) { inclusive = true } } },
                         )
                     }
                     composable(Routes.FRIEND) { entry ->

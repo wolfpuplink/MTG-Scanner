@@ -1,5 +1,8 @@
 package com.mtgscanner.app.ui
 
+import androidx.compose.foundation.horizontalScroll
+import com.mtgscanner.app.Playgroup
+import com.mtgscanner.app.CountFor
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -519,20 +522,30 @@ private fun DeckPicker(name: String?, decks: List<DeckSummary>, modifier: Modifi
 private const val DRAW = -1
 
 @Composable
-internal fun EndGameContent(game: LifeGame, onSave: (winner: Int?) -> Unit, onReset: () -> Unit) {
+internal fun EndGameContent(
+    game: LifeGame, onSave: (winner: Int?, CountFor?) -> Unit, onReset: () -> Unit,
+    /** The user's playgroups, and what they'd most likely choose. */
+    groups: List<Playgroup> = emptyList(), likely: CountFor = CountFor(null, null),
+) {
+    // Until they say otherwise, as the groups can turn up a moment later.
+    var pickedGroup by remember { mutableStateOf<CountFor?>(null) }
+    val countFor = pickedGroup ?: likely
+    var saidSeat by remember { mutableStateOf(false) }
+    val knowsSeat = saidSeat || countFor.mySeat != null
     var choice by remember { mutableStateOf(game.lastStanding) }
+    val saves = groups.isNotEmpty() || game.seats.any { it.playerId != null || it.friendId != null || it.deckName != null }
     val recorded = game.seats.flatMap { listOfNotNull(it.name.takeIf { _ -> it.playerId != null || it.friendId != null }, it.deckName) }
     Column(
         Modifier.navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp),
     ) {
         Text("Who won?", style = MaterialTheme.typography.headlineSmall)
         Text(
-            if (recorded.isEmpty()) "Nobody is a saved player or using one of your decks, so there's no record to add this to."
+            if (recorded.isEmpty()) "Nobody is a saved player or using one of your decks, so there's no record to add this to" + (if (saves) " besides a playgroup's." else ".")
             else "Goes on the record of ${recorded.joinToString()}.",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(vertical = 4.dp),
         )
-        if (recorded.isNotEmpty()) {
+        if (saves) {
             (game.players.indices + DRAW).forEach { i ->
                 Row(
                     Modifier.fillMaxWidth().selectable(choice == i, role = Role.RadioButton) { choice = i }.padding(vertical = 10.dp),
@@ -543,12 +556,26 @@ internal fun EndGameContent(game: LifeGame, onSave: (winner: Int?) -> Unit, onRe
                     else Text(game.seats[i].name + game.seats[i].deckName?.let { " · $it" }.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
+            if (groups.isNotEmpty()) {
+                Text("Count it for a playgroup", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleMedium)
+                Choices(listOf(null to "None") + groups.map { it.id to it.name }, countFor.group) { pickedGroup = countFor.copy(group = it) }
+                if (countFor.group != null) {
+                    // Friends play from their own phones, so the user is one of the others.
+                    val here = game.seats.withIndex().filter { it.value.friendId == null }
+                    Text("Which player are you?", style = MaterialTheme.typography.titleSmall)
+                    Choices(here.map { it.index to it.value.name } + (null to "I didn't play"), if (knowsSeat) countFor.mySeat else -1) {
+                        pickedGroup = countFor.copy(mySeat = it)
+                        saidSeat = true
+                    }
+                }
+            }
             Button(
-                onClick = { onSave(choice?.takeIf { it != DRAW }) }, enabled = choice != null, modifier = Modifier.fillMaxWidth(),
+                onClick = { onSave(choice?.takeIf { it != DRAW }, countFor.takeIf { groups.isNotEmpty() }) }, enabled = choice != null && if (countFor.group == null) recorded.isNotEmpty() else knowsSeat,
+                modifier = Modifier.fillMaxWidth(),
             ) { Text("Save result and reset") }
         }
         OutlinedButton(onClick = onReset, modifier = Modifier.fillMaxWidth()) {
-            Text(if (recorded.isEmpty()) "Reset" else "Reset without saving")
+            Text(if (!saves) "Reset" else "Reset without saving")
         }
     }
 }
@@ -606,4 +633,10 @@ internal fun LazyListScope.gameRows(results: List<PlayedGame>, showDeck: Boolean
             }
             IconButton(onClick = { onDelete(it.id) }) { Icon(Icons.Filled.Delete, contentDescription = "Remove this game") }
         }
+    }
+
+@Composable
+private fun <T> Choices(options: List<Pair<T, String>>, chosen: T, onPick: (T) -> Unit) =
+    Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+        options.forEach { (value, label) -> FilterChip(value == chosen, onClick = { onPick(value) }, label = { Text(label, maxLines = 1) }) }
     }

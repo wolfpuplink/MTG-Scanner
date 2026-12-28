@@ -81,8 +81,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     fun reset() = change { reset(System.currentTimeMillis()) }
 
     /** Adds the result to the record of every deck that played, then starts over. No [winner] means a draw. */
-    fun finish(winner: Int?) {
+    fun finish(winner: Int?, countFor: CountFor? = null) {
         val game = _game.value ?: return
+        if (countFor != null) friends.groups.count(countFor, game, winner)
         val outcomes = game.outcomes(winner)
         friends.sendResults(game.friendOutcomes(winner))
         reset()
