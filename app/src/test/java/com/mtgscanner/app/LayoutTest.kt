@@ -22,6 +22,7 @@ import com.mtgscanner.app.data.DeckFormat
 import com.mtgscanner.app.data.parseCard
 import com.mtgscanner.app.ui.AppNav
 import com.mtgscanner.app.ui.AppTheme
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Before
@@ -159,5 +160,43 @@ class LayoutTest {
         compose.onNodeWithContentDescription("Menu").performClick()
         listOf("Account", "Scan history", "Players", "Rules", "Settings", "Check for updates").forEach { compose.onNodeWithText(it).assertExists() }
         shot("menu")
+    }
+
+    @Test fun `another version chosen from a session is kept`() {
+        val repo = app.repository
+        fun ring(set: String, number: String, eur: String) =
+            parseCard(JSONObject("""{"id":"$set-$number","name":"Mox Ruby","set":"$set","set_name":"Set $set","collector_number":"$number","rarity":"rare","finishes":["nonfoil"],"prices":{"eur":"$eur"}}"""))
+        val wrong = ring("aaa", "7", "1.00")
+        val right = ring("bbb", "8", "9.00")
+        viewModels(compose.activity)[LibraryViewModel::class.java].findVersions = { listOf(wrong, right).map { com.mtgscanner.app.data.Printing(it, "2024-01-01", emptyList(), false) } }
+        // One like it is owned already. That one mustn't change.
+        runBlocking {
+            repo.recordScan(wrong)
+            repo.changeCollection(wrong.id, false, 1)
+            repo.addToSession(wrong, com.mtgscanner.app.data.db.Filing())
+        }
+        tap("Collection")
+        wait("Binder")
+        compose.onNodeWithContentDescription("Menu").performClick()
+        tap("Scan history")
+        tap("1 card · 1 to put away · still open")
+        tap("Mox Ruby")
+        tap("AAA #7 · Change version")
+        tap("Set bbb")
+        wait("BBB #8 · Change version")
+        back()
+        wait("BBB #8 · Not put away")
+        shot("session-version")
+        val (inSession, owned) = runBlocking {
+            repo.observeSessionCards(repo.sessions.first().single().session.id).first().map { it.card.id } to repo.collection.first().filter { it.card.name == "Mox Ruby" }.map { it.card.id }
+        }
+        org.junit.Assert.assertEquals(listOf(right.id) to listOf(wrong.id), inSession to owned)
+        // And once more, as the page that opened belongs to the same scan.
+        tap("Mox Ruby")
+        tap("BBB #8 · Change version")
+        tap("Set aaa")
+        wait("AAA #7 · Change version")
+        back()
+        wait("AAA #7 · Not put away")
     }
 }

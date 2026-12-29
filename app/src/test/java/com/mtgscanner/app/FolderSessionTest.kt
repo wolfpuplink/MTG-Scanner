@@ -287,4 +287,29 @@ class FolderSessionTest {
         assertTrue(due("2026-12-01", 5))
         assertFalse(due("2020-01-01", 400))
     }
+
+    @Test fun `a scan's version changes wherever it has been put`() = runBlocking {
+        val alt = com.mtgscanner.app.data.Printing(bearAlt, "2024-01-01", emptyList(), false)
+        suspend fun scan(id: Long) = repo.sessions.first().flatMap { repo.observeSessionCards(it.session.id).first() }.single { it.sessionCardId == id }
+        repo.recordScan(bear)
+        val loose = repo.addToSession(bear, Filing())
+        assertEquals("a scan that isn't put away can be chosen too", listOf(Place.InSession(loose)), repo.copies("bear").map { it.place })
+        assertTrue(repo.setScanVersion(loose, alt))
+        assertEquals("bear-alt", scan(loose).card.id)
+        assertEquals(emptyMap<Boolean, Int>(), owned("bear-alt"))
+        assertEquals("the history too", listOf("bear-alt"), repo.history.first().map { it.card.id })
+
+        val a = repo.createFolder("A")
+        val b = repo.createFolder("B")
+        val boxed = repo.addToSession(bear, Filing(owned = true, folderId = a))
+        // Moved by hand, which the session doesn't know about.
+        repo.moveCards(repo.collection.first(), null, b)
+        assertTrue(repo.setScanVersion(boxed, alt))
+        assertEquals("bear-alt", scan(boxed).card.id)
+        assertEquals(emptyList<Any>() to listOf(Triple("bear-alt", false, 1)), folder(a) to folder(b))
+        assertEquals(emptyMap<Boolean, Int>(), owned("bear"))
+
+        repo.removeFromSession(loose)
+        assertEquals("gone", false, repo.setScanVersion(loose, alt))
+    }
 }

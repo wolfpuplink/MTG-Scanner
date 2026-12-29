@@ -671,6 +671,7 @@ interface MtgDao {
     @Insert suspend fun insertSessionCard(card: SessionCard): Long
     @Update suspend fun updateSessionCard(card: SessionCard)
     @Query("SELECT * FROM session_cards WHERE id = :id") suspend fun getSessionCard(id: Long): SessionCard?
+    @Query("SELECT * FROM session_cards WHERE cardId = :cardId AND owned = 0 ORDER BY id DESC") suspend fun getUnfiled(cardId: String): List<SessionCard>
     @Query("DELETE FROM session_cards WHERE id = :id") suspend fun deleteSessionCard(id: Long)
     @Query("UPDATE sessions SET finished = 1 WHERE id = :id") suspend fun finishSession(id: Long)
     @Query("DELETE FROM sessions WHERE id = :id") suspend fun deleteSessionRow(id: Long)

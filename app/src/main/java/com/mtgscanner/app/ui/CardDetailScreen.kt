@@ -70,6 +70,7 @@ import com.mtgscanner.app.data.Copy
 import com.mtgscanner.app.data.Place
 import com.mtgscanner.app.data.Printing
 import com.mtgscanner.app.data.db.DeckSummary
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -85,6 +86,8 @@ fun CardDetailScreen(
     onOpenFolder: (Long) -> Unit,
     /** Shows another version of the card in place of this one. */
     onShowVersion: (String) -> Unit,
+    /** The card in a session that this was opened from. It's the one that changes when another version is chosen. */
+    scan: Long? = null,
 ) {
     val context = LocalContext.current
     val cardFlow = remember(cardId) { library.card(cardId) }
@@ -271,7 +274,12 @@ fun CardDetailScreen(
             load = library::versions,
             onPick = { version ->
                 choosingVersion = false
-                if (version.card.id != cardId) scope.launch {
+                if (version.card.id != cardId) scope.launch(Dispatchers.Main) {
+                    if (scan != null && library.setScanVersion(scan, version)) {
+                        Toast.makeText(context, "Changed to ${version.card.setCode} #${version.card.collectorNumber}", Toast.LENGTH_SHORT).show()
+                        onShowVersion(version.card.id)
+                        return@launch
+                    }
                     val copies = library.prepareVersion(cardId, version)
                     if (copies.isEmpty()) onShowVersion(version.card.id) else moving = version to copies
                 }

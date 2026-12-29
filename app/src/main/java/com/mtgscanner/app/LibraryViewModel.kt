@@ -129,13 +129,18 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Every version of a card, or null if they couldn't be loaded. */
     suspend fun versions(cardName: String): List<Printing>? =
-        try { repo.printings(cardName) } catch (e: IOException) { null }
+        try { findVersions(cardName) } catch (e: IOException) { null }
+    /** Replaced in tests, which have no connection. */
+    internal var findVersions: suspend (cardName: String) -> List<Printing> = repo::printings
 
     /** Stores [version] so its page can open, and lists the copies of [oldId] that could really be it. */
     suspend fun prepareVersion(oldId: String, version: Printing): List<Copy> {
         repo.saveVersion(version.card)
         return repo.copies(oldId)
     }
+
+    /** Makes a scanned card [version]. Returns false if it's no longer in its session. */
+    suspend fun setScanVersion(sessionCardId: Long, version: Printing): Boolean = repo.setScanVersion(sessionCardId, version)
 
     /** Turns [copy], a copy of [oldId], into [version]. */
     suspend fun replaceVersion(copy: Copy, oldId: String, version: Printing) {

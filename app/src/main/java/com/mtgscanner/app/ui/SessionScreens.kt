@@ -97,7 +97,7 @@ internal fun SessionList(library: LibraryViewModel, onOpenSession: (Long) -> Uni
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SessionScreen(sessionId: Long, library: LibraryViewModel, onBack: () -> Unit, onOpenCard: (String) -> Unit) {
+fun SessionScreen(sessionId: Long, library: LibraryViewModel, onBack: () -> Unit, onOpenCard: (SessionCardItem) -> Unit) {
     val cardsFlow = remember(sessionId) { library.sessionCards(sessionId) }
     val cards by cardsFlow.collectAsStateWithLifecycle(initialValue = null)
     val sessions by library.sessions.collectAsStateWithLifecycle()
@@ -162,7 +162,7 @@ fun SessionScreen(sessionId: Long, library: LibraryViewModel, onBack: () -> Unit
                                 item.card,
                                 "${item.card.setLine()} · ${item.whereabouts()}",
                                 onClick = {
-                                    if (selection == null) onOpenCard(item.card.id)
+                                    if (selection == null) onOpenCard(item)
                                     else selection = if (item.sessionCardId in picked) picked - item.sessionCardId else picked + item.sessionCardId
                                 },
                                 picked = if (selection == null) null else item.sessionCardId in picked,
