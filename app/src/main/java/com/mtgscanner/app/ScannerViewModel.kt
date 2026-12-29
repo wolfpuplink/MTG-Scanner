@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.IOException
@@ -87,19 +88,20 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
     private val _autoScan = MutableStateFlow(true)
     val autoScan = _autoScan.asStateFlow()
 
+    // Shared, so that a scan makes each list be read once and not once for everything that uses it.
+    val decks = repo.decks.shareIn(viewModelScope, SharingStarted.Eagerly, replay = 1)
+    val folders = repo.folders.shareIn(viewModelScope, SharingStarted.Eagerly, replay = 1)
+
     private val _addTarget = MutableStateFlow<AddTarget>(AddTarget.Session)
 
     /** Follows renames, and falls back to the session if the deck or folder is deleted. */
-    val addTarget: StateFlow<AddTarget> = combine(_addTarget, repo.decks, repo.folders) { target, decks, folders ->
+    val addTarget: StateFlow<AddTarget> = combine(_addTarget, decks, folders) { target, decks, folders ->
         when (target) {
             is AddTarget.InDeck -> decks.find { it.id == target.id }?.let { AddTarget.InDeck(it.id, it.name) }
             is AddTarget.InFolder -> folders.find { it.id == target.id }?.let { AddTarget.InFolder(it.id, it.name) }
             else -> target
         } ?: AddTarget.Session
     }.stateIn(viewModelScope, SharingStarted.Eagerly, AddTarget.Session)
-
-    val decks = repo.decks
-    val folders = repo.folders
 
     /** The session the next scan joins, or null if it will start one. */
     val session = repo.sessions.map { list -> list.firstOrNull()?.takeIf { it.isOpen() } }
@@ -118,7 +120,7 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
     private val _recent = MutableStateFlow(prefs.getString("recent", null).orEmpty().split(",").filter { it.length > 1 })
 
     /** The boxes and decks chosen lately, as far as they still exist. */
-    val recent: StateFlow<List<AddTarget>> = combine(_recent, repo.decks, repo.folders) { keys, decks, folders ->
+    val recent: StateFlow<List<AddTarget>> = combine(_recent, decks, folders) { keys, decks, folders ->
         val there = decks.associate { "d${it.id}" to AddTarget.InDeck(it.id, it.name) } + folders.associate { "f${it.id}" to AddTarget.InFolder(it.id, it.name) }
         keys.mapNotNull { there[it] }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())

@@ -10,6 +10,7 @@ import com.mtgscanner.app.scan.CameraTurn
 import com.mtgscanner.app.scan.ParsedCard
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import kotlinx.coroutines.flow.first
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -263,5 +264,19 @@ class AutoScanTest {
         assertEquals("with the price that had arrived", "2.00", saved.get())
         assertEquals("known cards are repriced", "2.00", repo.recordScan(card(1)).priceEur)
         assertEquals("a price that's no longer listed goes", null, repo.recordScan(card(99_999)).priceEur)
+    }
+
+    @Test fun `a big box doesn't hold up its list`() = kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+        val repo = app.repository
+        val cards = (1..3_000).map { version("Card $it", "aaa", "$it").card.copy(priceEur = "1.00") }
+        val box = repo.createFolder("Big")
+        repo.importCollection(cards.map { com.mtgscanner.app.data.ImportCard(it, 1, false, false) }, box)
+        val start = System.nanoTime()
+        val summary = repo.folders.first().single { it.id == box }
+        val took = (System.nanoTime() - start) / 1_000_000
+        assertEquals(3_000, summary.cardCount)
+        assertEquals(3_000.0, summary.value, 0.01)
+        // Before, the time grew with the square of the number of cards, to several seconds. Now it's some hundredths of one.
+        assertTrue("took $took ms", took < 1_500)
     }
 }
