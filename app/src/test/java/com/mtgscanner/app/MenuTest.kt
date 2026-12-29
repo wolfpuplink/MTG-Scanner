@@ -106,6 +106,7 @@ class MenuTest {
     @Test fun `a game fills the screen, and is there again from the tab`() {
         compose.onNodeWithText("Decks").performClick()
         compose.onNodeWithText("Life").performClick()
+        compose.waitUntilAtLeastOneExists(hasText("Game settings"), 10_000)
         compose.waitUntilAtLeastOneExists(hasText("Start game"), 10_000)
         compose.onNodeWithText("Start game").performClick()
         compose.waitUntilAtLeastOneExists(hasContentDescription("Player 1, lose life"), 10_000)

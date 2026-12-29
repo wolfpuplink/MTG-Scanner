@@ -224,7 +224,7 @@ internal fun GameSetup(
     }
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Life counter") }, navigationIcon = { if (onBack != null) BackButton(onBack) else MenuButton() }, actions = {
+        topBar = { TopAppBar(title = { Text("Game settings") }, navigationIcon = { if (onBack != null) BackButton(onBack) else MenuButton() }, actions = {
             if (onPlayers != null) TextButton(onClick = onPlayers) { Text("Saved players") }
         }) },
         bottomBar = {

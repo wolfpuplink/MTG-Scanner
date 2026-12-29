@@ -272,7 +272,7 @@ private fun JoinedGame(joined: Shared, vm: GameViewModel, account: AccountManage
         var choosing by remember { mutableStateOf(false) }
         val table = OpenTable(joined.host, joined.table, joined.hostName, joined = true, joined.deckName)
         val social by account.friends.state.collectAsStateWithLifecycle()
-        Scaffold(topBar = { TopAppBar(title = { Text("Life counter") }, navigationIcon = { MenuButton() }) }) { padding ->
+        Scaffold(topBar = { TopAppBar(title = { Text("Game settings") }, navigationIcon = { MenuButton() }) }) { padding ->
             Column(Modifier.padding(padding).fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("You're in ${joined.hostName}'s game", style = MaterialTheme.typography.headlineSmall)
                 Text(joined.deckName?.let { "You're playing $it." } ?: "You haven't chosen a deck.")
