@@ -47,10 +47,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -119,6 +116,7 @@ fun ScannerScreen(
     }
 
     val state by vm.state.collectAsStateWithLifecycle()
+    val recent by vm.recent.collectAsStateWithLifecycle()
     val addTarget by vm.addTarget.collectAsStateWithLifecycle()
     val decks by vm.decks.collectAsStateWithLifecycle(initialValue = emptyList())
     val folders by vm.folders.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -271,6 +269,7 @@ fun ScannerScreen(
                 onNewDeck = vm::addToNewDeck,
                 onNewFolder = vm::addToNewFolder,
                 onOpenSettings = onOpenSettings,
+                recent = recent,
             )
             (state as? UiState.Hint)?.let { hint ->
                 Surface(
@@ -553,6 +552,8 @@ internal fun ScanControls(
     onNewDeck: (String) -> Unit,
     onNewFolder: (String) -> Unit,
     onOpenSettings: () -> Unit,
+    /** Boxes and decks that scans went to before, the last one first. */
+    recent: List<AddTarget> = emptyList(),
 ) {
     // The menu has the settings too, so they only need their own button without it.
     val menu = LocalOpenMenu.current != null
@@ -570,7 +571,7 @@ internal fun ScanControls(
         Switch(checked = autoScan, onCheckedChange = onAutoScan)
         Box(Modifier.weight(1f).padding(start = 12.dp), contentAlignment = Alignment.CenterEnd) {
             if (target != null) {
-                AddToMenu(target, decks, folders, onPick = onPickTarget, onNewDeck = onNewDeck, onNewFolder = onNewFolder)
+                AddToMenu(target, decks, folders, recent, onPick = onPickTarget, onNewDeck = onNewDeck, onNewFolder = onNewFolder)
             }
         }
         if (!menu) IconButton(onClick = onOpenSettings) {
@@ -585,12 +586,12 @@ private fun AddToMenu(
     target: AddTarget,
     decks: List<DeckSummary>,
     folders: List<FolderSummary>,
+    recent: List<AddTarget>,
     onPick: (AddTarget) -> Unit,
     onNewDeck: (String) -> Unit,
     onNewFolder: (String) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
-    var naming by remember { mutableStateOf<String?>(null) } // "deck" or "box"
     Box {
         TextButton(onClick = { open = true }) {
             Text(
@@ -608,32 +609,14 @@ private fun AddToMenu(
             )
             Icon(Icons.Filled.ArrowDropDown, contentDescription = null, tint = Color.White)
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            @Composable
-            fun option(label: String, onClick: () -> Unit) =
-                DropdownMenuItem(text = { Text(label) }, onClick = { open = false; onClick() })
-
-            option("This session, sort later") { onPick(AddTarget.Session) }
-            option("Nowhere, just show the card") { onPick(AddTarget.None) }
-            HorizontalDivider()
-            option("Collection") { onPick(AddTarget.Collection) }
-            folders.forEach { folder ->
-                option("Box: ${folder.name}") { onPick(AddTarget.InFolder(folder.id, folder.name)) }
-            }
-            option("New box…") { naming = "box" }
-            HorizontalDivider()
-            decks.forEach { deck -> option(deck.name) { onPick(AddTarget.InDeck(deck.id, deck.name)) } }
-            option("New deck…") { naming = "deck" }
-        }
     }
-    naming?.let { kind ->
-        NameDialog(
-            title = "New $kind",
-            initial = "",
-            confirmLabel = "Create",
-            onConfirm = { naming = null; if (kind == "deck") onNewDeck(it) else onNewFolder(it) },
-            onDismiss = { naming = null },
-            fieldLabel = if (kind == "deck") "Deck name" else "Box name",
-        )
-    }
+    if (open) PlaceSheet(
+        "Where should scans go?",
+        listOf("Sort later" to AddTarget.Session, "Collection" to AddTarget.Collection, "Just look up" to AddTarget.None),
+        folders, decks,
+        onPick = { open = false; onPick(it) },
+        onNewFolder = { open = false; onNewFolder(it) },
+        onNewDeck = { open = false; onNewDeck(it) },
+        selected = target, recent = recent, onDismiss = { open = false },
+    )
 }

@@ -9,7 +9,7 @@ Android app that photographs a Magic: The Gathering card, reads it on-device wit
 - **Cardmarket prices** — trend, lowest and 30-day average, normal and foil.
 - **Scan** — hold the card in the frame and it is recognised automatically (Auto scan), or turn Auto scan off and tap the shutter. Torch toggle and manual name search included.
 - **Scan sessions** — cards you scan are kept together as a session. Tap *Review* on the Scan screen, or open it later from *Scan history* in the side menu, and move all of it, or the cards you tick, to your collection, a box or a deck. A session ends when you've moved all of it, tap *End session*, or leave a gap of three hours.
-- **To** — choose your collection, a box or a deck on the Scan screen and every scan goes straight there while the camera stays open, with Undo. *Just look up* opens the card's page instead.
+- **To** — choose your collection, a box or a deck on the Scan screen and every scan goes straight there while the camera stays open, with Undo. *Just look up* opens the card's page instead. Boxes and decks have a tab each. With more than eight of them, the ones used lately come first and there's a search.
 - **Valuable card sound** — in Settings (the gear on the Scan screen), pick an amount and any notification sound on your phone. It plays when a scanned card is worth that much or more.
 - **History** — every scan or search, newest first; one tap adds a card to your collection.
 - **Versions and foils** — *Version* on the scan message, or *Change version* on a card's page, lists every printing with its picture and price. *Foil* marks a copy as foil, in your collection, decks and packs, and values it at the foil price.

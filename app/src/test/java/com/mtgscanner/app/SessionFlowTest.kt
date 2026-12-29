@@ -92,6 +92,8 @@ class SessionFlowTest {
         shot("9-session")
         compose.onNodeWithText("Move 1 selected to…").performClick()
         await("New box…")
+        compose.onNodeWithText("Decks (1)").performClick()
+        await("New deck…")
         compose.onNodeWithText("Elves").performClick()
         await("2 not put away yet")
         assertEquals(listOf("Elf"), runBlocking { repo.observeDeckCards(deck).first().map { it.card.name } })
