@@ -12,7 +12,7 @@ import java.io.File
 class MtgApp : Application(), ImageLoaderFactory {
     val scryfall by lazy { ScryfallClient() }
     val repository by lazy { Repository(MtgDatabase.create(this), scryfall) }
-    val account by lazy { AccountManager(this, repository, File(filesDir, "account")) }
+    val account by lazy { AccountManager(this, repository, File(filesDir, "account"), phoneToken = { NewsPush.token(this) }) }
     val valueAlert by lazy { ValueAlert(this) }
     val look by lazy { AppLook(this) }
     val rules by lazy { RulesStore(File(filesDir, "rules.txt")) }

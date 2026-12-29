@@ -104,7 +104,7 @@ class MainActivity : ComponentActivity() {
         val account = (application as MtgApp).account
         account.syncNow()
         account.news.appShown = false
-        NewsJob.start(this, account.available && account.news.wanted())
+        NewsJob.start(this, account.available && account.news.wanted(), account.news.pushed)
         super.onStop()
     }
 }

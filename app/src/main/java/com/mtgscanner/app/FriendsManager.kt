@@ -528,7 +528,7 @@ class FriendsManager(
             val others = pairs.flatMap { (it.fields["users"] as? List<*>).orEmpty().filterIsInstance<String>() }.filter { it != me }
             val paths = pairs.map { it.path } + others.map { "tables/$it/seats/$me" } + listOfNotNull(code?.let { "codes/$it" }) +
                 (firebase.find(login, "inbox/$me/results") + firebase.find(login, "tables/$me/seats")).map { it.path } +
-                Share.entries.map { "shares/$me/kinds/${it.path}" } +
+                phones(login) + Share.entries.map { "shares/$me/kinds/${it.path}" } +
                 (others + firebase.find(login, "shares/$me/with").map { it.name }).distinct().map { "shares/$me/with/$it" } +
                 others.map { "shares/$it/with/$me" } + others.flatMap { reviews.paths(login, it, author = me) } + reviews.paths(login, me) + "games/$me" + "tables/$me" + "profiles/$me"
             paths.chunked(400).forEach { some -> firebase.write(login, some.map { Write(it, null) }) }
@@ -538,6 +538,9 @@ class FriendsManager(
         prefs.edit { remove("outbox ${login.uid}"); remove("name ${login.uid}") }
         forget()
     }
+
+    private suspend fun phones(login: Login) =
+        try { firebase.find(login, "devices/${login.uid}/phones").map { it.path } } catch (e: NotAllowedException) { emptyList() }
 
     private fun act(quiet: Boolean = false, block: suspend (Login) -> Unit) {
         // Shown at once, though it may have to wait its turn.

@@ -14,7 +14,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
-/** Looks for news while the app isn't open: as often as Android allows, and more often for a while after the app was used. */
+/**
+ * Looks for news while the app isn't open: as often as Android allows, and more often for a while
+ * after the app was used. Once the server is known to wake the phone, see [NewsPush], this is only in case it fails to.
+ */
 class NewsJob : JobService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val running = HashMap<Int, Job>()
@@ -26,7 +29,7 @@ class NewsJob : JobService() {
             jobFinished(params, false)
             val until = params.extras.getLong(UNTIL)
             // Under another number, as a job that's scheduled anew is stopped first.
-            if (System.currentTimeMillis() < until && app.account.news.wanted()) soon(app, if (params.jobId == SOON) SOON + 1 else SOON, until)
+            if (System.currentTimeMillis() < until && !app.account.news.pushed && app.account.news.wanted()) soon(app, if (params.jobId == SOON) SOON + 1 else SOON, until)
         }
         return true
     }
@@ -46,6 +49,7 @@ class NewsJob : JobService() {
         const val SOON = 2
         private const val UNTIL = "until"
         private const val REGULAR_MS = 15 * 60_000L
+        private const val PUSHED_MS = 3 * 60 * 60_000L
         private const val SOON_MS = 5 * 60_000L
         private const val SOON_FOR_MS = 2 * 60 * 60_000L
 
@@ -54,13 +58,14 @@ class NewsJob : JobService() {
             JobInfo.Builder(id, ComponentName(context, NewsJob::class.java)).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
 
         /** Called when the app is left. */
-        fun start(context: Context, wanted: Boolean) {
+        fun start(context: Context, wanted: Boolean, pushed: Boolean = false) {
             if (!wanted) return cancelAll(context)
             val scheduler = scheduler(context)
             // Scheduling it again would start its wait anew.
-            if (scheduler.getPendingJob(REGULAR) == null) scheduler.schedule(job(context, REGULAR).setPeriodic(REGULAR_MS).setPersisted(true).build())
+            val every = if (pushed) PUSHED_MS else REGULAR_MS
+            if (scheduler.getPendingJob(REGULAR)?.intervalMillis != every) scheduler.schedule(job(context, REGULAR).setPeriodic(every).setPersisted(true).build())
             scheduler.cancel(SOON + 1)
-            soon(context, SOON, System.currentTimeMillis() + SOON_FOR_MS)
+            if (pushed) scheduler.cancel(SOON) else soon(context, SOON, System.currentTimeMillis() + SOON_FOR_MS)
         }
 
         private fun soon(context: Context, id: Int, until: Long) {
