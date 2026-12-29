@@ -83,7 +83,14 @@ fun Card.eurValue(foil: Boolean): Double? =
  * Scryfall asks clients to send a User-Agent and Accept header and to keep to
  * roughly 10 requests per second, or 2 for searches, so every call goes through a small throttle.
  */
-class ScryfallClient : GameCards {
+/** Finding a scanned card. */
+interface CardLookup {
+    suspend fun named(fuzzyName: String, setCode: String? = null): Card?
+    suspend fun printings(name: String): List<Printing>
+    suspend fun bySetAndNumber(setCode: String, collectorNumber: String): Card?
+}
+
+class ScryfallClient : GameCards, CardLookup {
 
     private val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -103,7 +110,7 @@ class ScryfallClient : GameCards {
     private var nextSearchAt = Long.MIN_VALUE
 
     /** Fuzzy name lookup, optionally limited to one set. Returns null if nothing matches. */
-    suspend fun named(fuzzyName: String, setCode: String? = null): Card? {
+    override suspend fun named(fuzzyName: String, setCode: String?): Card? {
         val url = BASE.newBuilder()
             .addPathSegment("cards")
             .addPathSegment("named")
@@ -118,7 +125,7 @@ class ScryfallClient : GameCards {
     }
 
     /** Every paper version of a card, newest first. [name] must be the exact name. */
-    suspend fun printings(name: String): List<Printing> {
+    override suspend fun printings(name: String): List<Printing> {
         synchronized(recentPrintings) { recentPrintings[name] }?.let { return it }
         val found = mutableListOf<Printing>()
         for (page in 1..MAX_PAGES) {
@@ -200,7 +207,7 @@ class ScryfallClient : GameCards {
         planes.ifEmpty { mostPlayed("(t:plane or t:phenomenon) layout:planar -is:funny").also { planes = it } }
 
     /** Exact printing lookup by set code + collector number. */
-    suspend fun bySetAndNumber(setCode: String, collectorNumber: String): Card? {
+    override suspend fun bySetAndNumber(setCode: String, collectorNumber: String): Card? {
         val url = BASE.newBuilder()
             .addPathSegment("cards")
             .addPathSegment(setCode.lowercase())

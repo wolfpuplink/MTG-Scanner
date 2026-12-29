@@ -2,8 +2,11 @@ package com.mtgscanner.app.scan
 
 import com.mtgscanner.app.data.Printing
 
-/** [sure] is false when other versions fit what was read just as well. */
-data class PickedPrinting(val printing: Printing, val sure: Boolean)
+/**
+ * [sure] is false when other versions fit what was read just as well. [clear] asks for more: nothing else comes close, so
+ * reading the card any longer won't change it.
+ */
+data class PickedPrinting(val printing: Printing, val sure: Boolean, val clear: Boolean)
 
 /**
  * Finds the version of a card that best fits the small print along its bottom edge.
@@ -42,7 +45,12 @@ fun pickPrinting(printings: List<Printing>, info: List<String>, expectedSet: Str
     val best = scored.maxOf { it.second }
     val ties = scored.filter { it.second == best }.map { it.first }
     val pick = ties.find { it.card.id == fallbackId } ?: ties.first()
-    return PickedPrinting(pick, sure = printings.size == 1 || (ties.size == 1 && best >= 2))
+    val next = scored.filter { it.first !== pick }.maxOfOrNull { it.second }
+    return PickedPrinting(
+        pick, sure = printings.size == 1 || (ties.size == 1 && best >= 2),
+        // Four takes the set code. A number alone could be a misread power or toughness.
+        clear = next == null || (best >= 4 && best - next >= 2),
+    )
 }
 
 private val NOT_WORD = Regex("[^A-Z0-9]+")

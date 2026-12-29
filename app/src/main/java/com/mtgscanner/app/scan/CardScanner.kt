@@ -7,7 +7,8 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.mtgscanner.app.data.Card
-import com.mtgscanner.app.data.ScryfallClient
+import com.mtgscanner.app.data.CardLookup
+import com.mtgscanner.app.data.Printing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -18,7 +19,10 @@ sealed interface ScanOutcome {
     data class NotFound(val readText: List<String>) : ScanOutcome
 }
 
-class CardScanner(private val client: ScryfallClient) {
+/** A card found by its name, with all its versions. They're empty if they couldn't be loaded. */
+class NamedCard(val card: Card, val printings: List<Printing>)
+
+class CardScanner(private val client: CardLookup) {
 
     private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
 
@@ -50,10 +54,13 @@ class CardScanner(private val client: ScryfallClient) {
     /**
      * [expectedSet] is the set of the box being opened. It's one more clue to the version;
      * a set code read from the card counts for more, as boosters can hold other sets' cards.
+     * [early] is what [byName] has found already, if anything.
      */
-    suspend fun lookup(parsed: ParsedCard, expectedSet: String? = null): ScanOutcome {
+    suspend fun lookup(parsed: ParsedCard, expectedSet: String? = null, early: NamedCard? = null): ScanOutcome {
         // 1. Exact version from set code + collector number, if the name agrees with it.
         if (parsed.setCode != null && parsed.collectorNumber != null) {
+            early?.printings?.find { it.card.setCode.equals(parsed.setCode, ignoreCase = true) && it.card.collectorNumber == parsed.collectorNumber }
+                ?.let { return ScanOutcome.Found(it.card, sure = true) }
             val card = client.bySetAndNumber(parsed.setCode, parsed.collectorNumber)
             if (card != null && (parsed.nameCandidates.isEmpty() || namesAgree(card, parsed.nameCandidates))) {
                 return ScanOutcome.Found(card, sure = true)
@@ -61,19 +68,33 @@ class CardScanner(private val client: ScryfallClient) {
         }
 
         // 2. Fuzzy name search, then the version that best fits the rest of the text.
-        for (name in parsed.nameCandidates) {
-            val card = client.named(name) ?: continue
-            val printings = try {
-                client.printings(card.name)
-            } catch (e: IOException) {
-                emptyList() // Better the right card in the wrong version than nothing.
-            }
-            val picked = pickPrinting(printings, parsed.info, expectedSet, fallbackId = card.id)
-            return ScanOutcome.Found(picked?.printing?.card ?: card, sure = picked?.sure ?: false)
-        }
-
-        return ScanOutcome.NotFound(parsed.nameCandidates)
+        val named = early ?: parsed.nameCandidates.firstNotNullOfOrNull { byName(it) } ?: return ScanOutcome.NotFound(parsed.nameCandidates)
+        val picked = pick(named, parsed, expectedSet)
+        return ScanOutcome.Found(picked?.printing?.card ?: named.card, sure = picked?.sure ?: false)
     }
+
+    private val recent = object : LinkedHashMap<String, NamedCard>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: Map.Entry<String, NamedCard>) = size > 60
+    }
+
+    /** Finds a card by its name as read. Packs repeat a lot of cards, so the last ones are kept. */
+    suspend fun byName(name: String): NamedCard? {
+        val key = normaliseName(name)
+        synchronized(recent) { recent[key] }?.let { return it }
+        val card = client.named(name) ?: return null
+        val printings = try {
+            client.printings(card.name)
+        } catch (e: IOException) {
+            emptyList() // Better the right card in the wrong version than nothing.
+        }
+        return NamedCard(card, printings).also { if (printings.isNotEmpty()) synchronized(recent) { recent[key] = it } }
+    }
+
+    /** True if reading [parsed] any longer wouldn't change which version it is. */
+    fun isClear(early: NamedCard, parsed: ParsedCard, expectedSet: String?) = pick(early, parsed, expectedSet)?.clear == true
+
+    private fun pick(named: NamedCard, parsed: ParsedCard, expectedSet: String?) =
+        pickPrinting(named.printings, parsed.info, expectedSet, fallbackId = named.card.id)
 
     fun close() = recognizer.close()
 

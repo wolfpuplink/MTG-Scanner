@@ -72,4 +72,110 @@ class AutoScanTest {
         onCameraThread { vm.onFrame(frame) }
         assertEquals("without touching the button", UiState.Working, vm.state.value)
     }
+
+    // ---------- How soon a card is settled ----------
+
+    private fun version(name: String, set: String, number: String) = com.mtgscanner.app.data.parsePrinting(
+        org.json.JSONObject().put("id", "$set-$number").put("name", name).put("set", set).put("set_name", set).put("collector_number", number)
+            .put("rarity", "common").put("released_at", "2020-01-01").put("finishes", org.json.JSONArray(listOf("nonfoil"))),
+    )
+
+    private class Cards(val versions: List<com.mtgscanner.app.data.Printing>, val fails: Boolean = false) : com.mtgscanner.app.data.CardLookup {
+        val asked = mutableListOf<String>()
+        override suspend fun named(fuzzyName: String, setCode: String?) =
+            versions.firstOrNull()?.card.also { asked += "name"; if (fails) throw java.io.IOException("No connection") }
+        override suspend fun printings(name: String) = versions.also { asked += "versions" }
+        override suspend fun bySetAndNumber(setCode: String, collectorNumber: String) = null.also { asked += "number" }
+    }
+
+    private fun scanning(cards: Cards): ScannerViewModel {
+        SystemClock.setCurrentTimeMillis(SystemClock.elapsedRealtime() + 10_000)
+        startMlKit(app)
+        return ScannerViewModel(app).apply { scanner = com.mtgscanner.app.scan.CardScanner(cards) }
+    }
+
+    private fun waitUntil(what: String, condition: () -> Boolean) {
+        repeat(500) { shadowOf(Looper.getMainLooper()).idle(); if (condition()) return; Thread.sleep(10) }
+        throw AssertionError(what)
+    }
+
+    /** Shows frames until the card is settled, and says how many that took. */
+    private fun ScannerViewModel.show(vararg info: String, name: String = "Bear"): Int {
+        repeat(9) {
+            onFrame(ParsedCard(listOf(name), info.toList()))
+            if (state.value != UiState.Idle && state.value !is UiState.Added) return it + 1
+            if (it > 0) shadowOf(Looper.getMainLooper()).idle()
+        }
+        throw AssertionError("never settled")
+    }
+
+    private fun ScannerViewModel.added(): UiState.Added {
+        waitUntil("the card wasn't added: ${state.value}") { state.value is UiState.Added }
+        return state.value as UiState.Added
+    }
+
+    @Test fun `a card with one version doesn't need its small print`() {
+        val cards = Cards(listOf(version("Bear", "aaa", "7")))
+        val vm = scanning(cards)
+        assertEquals("two that agree on the name will do", 2, vm.show())
+        assertEquals("aaa-7" to true, vm.added().let { it.card.id to it.sure })
+        assertEquals(listOf("name", "versions"), cards.asked)
+    }
+
+    @Test fun `reading goes on until one version stands out`() {
+        val versions = listOf(version("Bear", "aaa", "7"), version("Bear", "bbb", "9"), version("Bear", "bbb", "200"))
+        val set = scanning(Cards(versions))
+        assertEquals("only one is from this set", 2, set.show("AAA"))
+        assertEquals("aaa-7", set.added().card.id)
+
+        val doubt = scanning(Cards(versions))
+        assertEquals("two are, so it looks as long as before", 5, doubt.show("BBB"))
+        assertEquals(false, doubt.added().sure)
+
+        val number = scanning(Cards(versions))
+        assertEquals("a number alone could be a misread 9/9", 5, number.show("9"))
+        assertEquals("bbb-9", number.added().card.id)
+    }
+
+    @Test fun `the versions already found save asking for the number`() {
+        val cards = Cards(listOf(version("Bear", "bbb", "9"), version("Bear", "bbb", "200")))
+        val vm = scanning(cards)
+        repeat(2) { vm.onFrame(ParsedCard(listOf("Bear"), emptyList())) }
+        waitUntil("not found early") { cards.asked.size == 2 }
+        vm.onFrame(ParsedCard(listOf("Bear"), listOf("200/250 C", "BBB • EN")))
+        assertEquals(UiState.Working, vm.state.value)
+        assertEquals("bbb-200" to true, vm.added().let { it.card.id to it.sure })
+        assertEquals(listOf("name", "versions"), cards.asked)
+    }
+
+    @Test fun `a slow phone settles by time`() {
+        val vm = scanning(Cards(listOf(version("Bear", "bbb", "9"), version("Bear", "bbb", "200"))))
+        repeat(3) {
+            assertEquals(UiState.Idle, vm.state.value)
+            vm.onFrame(ParsedCard(listOf("Bear"), emptyList()))
+            SystemClock.setCurrentTimeMillis(SystemClock.elapsedRealtime() + 800)
+        }
+        assertEquals(UiState.Working, vm.state.value)
+    }
+
+    @Test fun `the same card counts again only after it's gone for a second`() {
+        val vm = scanning(Cards(listOf(version("Bear", "aaa", "7"))))
+        fun later(ms: Long) = SystemClock.setCurrentTimeMillis(SystemClock.elapsedRealtime() + ms)
+        fun nothing() = vm.onFrame(ParsedCard(emptyList(), emptyList()))
+        vm.show(); val first = vm.added()
+        later(5_000)
+        repeat(6) { vm.onFrame(ParsedCard(listOf("Bear"), emptyList())) }
+        nothing(); later(900); nothing()
+        repeat(6) { vm.onFrame(ParsedCard(listOf("Bear"), emptyList())) }
+        assertTrue("a flicker doesn't count it twice", vm.state.value === first)
+        nothing(); later(1_000); nothing()
+        assertTrue(vm.show() <= 3)
+        waitUntil("not scanned again") { vm.state.value is UiState.Added && vm.state.value !== first }
+    }
+
+    @Test fun `losing the connection is still reported`() {
+        val vm = scanning(Cards(emptyList(), fails = true))
+        assertEquals(5, vm.show())
+        waitUntil("no error shown") { vm.state.value is UiState.Error }
+    }
 }

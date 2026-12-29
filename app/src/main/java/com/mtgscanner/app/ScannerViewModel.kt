@@ -14,11 +14,13 @@ import com.mtgscanner.app.data.Printing
 import com.mtgscanner.app.data.eurValue
 import com.mtgscanner.app.data.db.PackTarget
 import com.mtgscanner.app.scan.CardScanner
+import com.mtgscanner.app.scan.NamedCard
 import com.mtgscanner.app.scan.ParsedCard
 import com.mtgscanner.app.scan.ScanOutcome
 import com.mtgscanner.app.scan.normaliseName
 import com.mtgscanner.app.scan.similarity
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -75,7 +77,8 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
 
     private val repo = (app as MtgApp).repository
     private val alert = (app as MtgApp).valueAlert
-    private val scanner = CardScanner(repo.scryfall)
+    /** Replaced in tests. */
+    internal var scanner = CardScanner(repo.scryfall)
 
     private val _state = MutableStateFlow<UiState>(UiState.Idle)
     val state = _state.asStateFlow()
@@ -223,9 +226,34 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
     /** Small print read so far on the card in view, and from how many frames. */
     private var pendingInfo = emptyList<String>()
     private var pendingFrames = 0
+    private var pendingSince = 0L
+    /** Looked up by name while the small print is still being read. */
+    private var early: Early? = null
+
+    private class Early {
+        @Volatile var found: NamedCard? = null
+        @Volatile var expectedSet: String? = null
+        lateinit var job: Job
+    }
+
+    /** Starts finding the card, so that's done by the time it's been read. */
+    private fun startEarly(name: String) = Early().also { early ->
+        val id = packId
+        early.job = viewModelScope.launch {
+            try {
+                early.expectedSet = id?.let { repo.packTarget(it) }?.setCode
+                early.found = scanner.byName(name)
+            } catch (e: IOException) {
+                // The lookup itself tries again, and says so if that fails too.
+            }
+        }
+    }
+
+    /** How long to leave between frames. Short while a card is being read, and longer when there's nothing to do, for the battery. */
+    val frameGapMs: Long get() = if (pendingName != null) 60 else 250
     /** The card (or failed read) most recently looked up. Ignored until it leaves the frame. */
     @Volatile private var lastHandledName: String? = null
-    private var framesWithoutName = 0
+    private var namelessSince: Long? = null
     private var lastAutoLookupAt = 0L
 
     /** Set while something covers the camera, such as choosing where scans go. */
@@ -242,17 +270,19 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
 
     @Synchronized
     fun onFrame(parsed: ParsedCard) {
+        val now = SystemClock.elapsedRealtime()
         val name = parsed.nameCandidates.firstOrNull()?.let(::normaliseName)?.takeIf { it.length >= 3 }
 
         if (name == null) {
             // About a second with no card in view: forget the last card so it can be scanned again.
-            if (++framesWithoutName >= 3) {
+            val since = namelessSince ?: now.also { namelessSince = it }
+            if (now - since >= FORGET_MS) {
                 lastHandledName = null
                 pendingName = null
             }
             return
         }
-        framesWithoutName = 0
+        namelessSince = null
 
         if (!wantsFrames()) return
         if (lastHandledName?.let { similarity(it, name) >= 0.7 } == true) return
@@ -263,23 +293,35 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
         if (previous == null || similarity(previous, name) < 0.8) {
             pendingInfo = parsed.info
             pendingFrames = 1
+            pendingSince = now
+            // A name that was misread, or a card that's gone.
+            early?.job?.cancel()
+            early = null
             return
         }
         // Different frames catch different bits of the small print, so put them together.
         val combined = parsed.withInfo(pendingInfo)
         pendingInfo = combined.info
-        // Without a set code and number, look a little longer before settling for less.
-        if (++pendingFrames < MAX_FRAMES && (combined.setCode == null || combined.collectorNumber == null)) return
+        pendingFrames++
+        if (combined.setCode == null || combined.collectorNumber == null) {
+            val started = early ?: startEarly(parsed.nameCandidates.first()).also { early = it }
+            val clear = started.found?.let { scanner.isClear(it, combined, started.expectedSet) } == true
+            // Look a little longer before settling for less.
+            val enough = pendingFrames >= MAX_FRAMES || (pendingFrames >= MIN_FRAMES && now - pendingSince >= MAX_READ_MS)
+            if (!clear && !enough) return
+        }
 
-        val now = SystemClock.elapsedRealtime()
-        if (now - lastAutoLookupAt < 1_500) return
+        if (now - lastAutoLookupAt < MIN_LOOKUP_GAP_MS) return
         lastAutoLookupAt = now
         lastHandledName = name
         pendingName = null
+        val begun = early
+        early = null
 
         _state.value = UiState.Working
         launchLookup { pack ->
-            when (val r = scanner.lookup(combined, pack?.setCode)) {
+            begun?.job?.join()
+            when (val r = scanner.lookup(combined, pack?.setCode, begun?.found)) {
                 is ScanOutcome.Found -> {
                     lastHandledName = normaliseName(r.card.name)
                     handleFound(r.card, pack, r.sure)
@@ -349,8 +391,14 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private companion object {
-        /** Most frames to read before looking a card up. They're about a third of a second apart. */
+        /** Most frames to read before settling for the version that fits best. */
         const val MAX_FRAMES = 5
+        /** The same for slow phones: this long, and at least so many frames. */
+        const val MAX_READ_MS = 1_500L
+        const val MIN_FRAMES = 3
+        const val MIN_LOOKUP_GAP_MS = 500L
+        /** With no card in view for this long, the last one can be scanned again. */
+        const val FORGET_MS = 1_000L
         const val MAX_RECENT = 8
     }
 }
