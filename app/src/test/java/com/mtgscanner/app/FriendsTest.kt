@@ -37,7 +37,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadow.api.Shadow
 import org.robolectric.annotation.Config
 import java.io.File
 
@@ -290,6 +293,98 @@ class FriendsTest {
         ann.friends.game.change { changeLife(1, -2) }
         ann.refresh("the colour in the game") { ann.friends.game.refresh(); ann.friends.game.state.value?.game?.seats?.get(1)?.colour == 11 }
         assertEquals("nothing else is lost", 38, ann.friends.game.state.value!!.game!!.players[1].life)
+    }
+
+    private val manager = context.getSystemService(android.app.NotificationManager::class.java)
+    private fun told() = manager.activeNotifications.map { it.notification.extras.getCharSequence("android.title").toString() to it.notification.extras.getCharSequence("android.text").toString() }.toSet()
+    private fun Person.look() = runBlocking { account.news.check() }
+
+    @Test fun `news from friends is told once`() = runBlocking {
+        val ann = Person("Ann").apply { profile() }
+        val bo = Person("Bo").apply { profile() }
+        ann.look()
+        assertEquals(emptySet<Any>(), told())
+        bo.act { add(ann.state.profile!!.code) }
+        ann.look()
+        assertEquals(setOf("Bo wants to be friends" to "Tap to answer."), told())
+        manager.cancelAll()
+        ann.look()
+        assertEquals("only once", emptySet<Any>(), told())
+        // Taken back and asked again.
+        bo.act { remove(ann.account.uid!!) }
+        ann.look()
+        bo.act { add(ann.state.profile!!.code) }
+        ann.look()
+        assertEquals(1, told().size)
+        ann.refresh("asked") { ann.state.requests.isNotEmpty() }
+        ann.act { accept(bo.account.uid!!) }
+        ann.look()
+        assertEquals("answered in the app", emptySet<Any>(), told())
+        bo.refresh("friends") { bo.state.friends.any { it.accepted } }
+
+        val elves = ann.repo.createDeck("Elves")
+        ann.sync()
+        ann.share(bo, Share.DECKS)
+        val uid = ann.account.uid!!
+        val deck = ann.repo.syncStore.idOf(Kind.DECK, elves)!!
+        bo.friends.reviews.rate(uid, deck, 4, mapOf(Mood.SALT to 5))
+        bo.friends.reviews.comment(uid, deck, "Nice elves")
+        ann.friends.reviews.comment(uid, deck, "Thanks")
+        ann.look()
+        assertEquals(setOf("Bo rated Elves" to "★★★★☆ · Very salty", "Bo commented on Elves" to "Nice elves"), told())
+        val open = shadowOf(manager.activeNotifications.first().notification.contentIntent).savedIntent
+        assertEquals("deck:$deck", open.getStringExtra(News.EXTRA_OPEN))
+        // A deck that isn't there, with a strange name for it.
+        bo.friends.reviews.comment(uid, "../x", "Hm")
+        ann.account.news.deckOpened(deck)
+        ann.look()
+        assertEquals(setOf("Bo commented on one of your decks" to "Hm"), told())
+
+        // What comes in while they're off isn't told later.
+        ann.account.news.set(NewsKind.REVIEWS, false)
+        assertEquals(emptySet<Any>(), told())
+        bo.friends.reviews.comment(uid, deck, "Quiet")
+        ann.look()
+        ann.account.news.set(NewsKind.REVIEWS, true)
+        ann.look()
+        assertEquals(emptySet<Any>(), told())
+        bo.friends.reviews.comment(uid, deck, "Loud")
+        ann.look()
+        assertEquals(setOf("Bo commented on Elves" to "Loud"), told())
+        ann.account.logOut()
+        until("logged out") { ann.account.uid == null && !ann.account.state.value.working }
+        assertEquals(emptySet<Any>(), told())
+        assertFalse(ann.account.news.wanted())
+
+        // Invitations, unless the app is open and shows them itself.
+        ann.account.logIn(ann.email, "password1")
+        until("back") { ann.account.state.value.savedAt != null && ann.state.profile != null }
+        bo.act { invite(uid) }
+        ann.account.news.appShown = true
+        ann.look()
+        assertEquals(emptySet<Any>(), told())
+        ann.account.news.appShown = false
+        ann.look()
+        assertEquals(setOf("Bo invited you to a game" to "Tap to join."), told())
+        bo.friends.closeTable()
+        until("closed") { bo.state.hosting == null }; bo.profile()
+        ann.look()
+        assertEquals("the game is gone", emptySet<Any>(), told())
+    }
+
+    @Test fun `the phone keeps looking after the app is left`() {
+        val jobs = context.getSystemService(android.app.job.JobScheduler::class.java)
+        NewsJob.start(context, true)
+        NewsJob.start(context, true)
+        assertEquals(setOf(NewsJob.REGULAR, NewsJob.SOON), jobs.allPendingJobs.map { it.id }.toSet())
+        assertTrue(jobs.getPendingJob(NewsJob.REGULAR)!!.let { it.isPeriodic && it.isPersisted })
+        // Nobody is logged in, so it stops by itself.
+        val service = Robolectric.buildService(NewsJob::class.java).create().get()
+        val run = Shadow.newInstanceOf(android.app.job.JobParameters::class.java)
+        org.robolectric.util.ReflectionHelpers.setField(run, "jobId", NewsJob.REGULAR)
+        org.robolectric.util.ReflectionHelpers.setField(run, "extras", android.os.PersistableBundle())
+        assertTrue(service.onStartJob(run))
+        until("stopped") { jobs.allPendingJobs.isEmpty() }
     }
 
     @Test fun `friends rate decks and comment on them`() = runBlocking {

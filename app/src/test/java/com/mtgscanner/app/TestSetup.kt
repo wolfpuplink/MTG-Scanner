@@ -9,6 +9,8 @@ import kotlinx.coroutines.flow.first
 
 /** Android starts ML Kit itself on a phone. Here one start lasts for all tests in the process. */
 fun startMlKit(context: Context) {
+    // Its threads go on between tests, when there's no app. If they were the first to use this class, it would stay broken for all tests.
+    Class.forName("android.app.AppOpsManager")
     try {
         MlKit.initialize(context)
     } catch (e: IllegalStateException) {

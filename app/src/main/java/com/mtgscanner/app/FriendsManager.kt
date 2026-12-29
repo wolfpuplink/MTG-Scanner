@@ -260,6 +260,20 @@ class FriendsManager(
             }
         }
 
+    /** Requests and invitations that wait for an answer, with as little reading as possible. */
+    internal suspend fun waiting(login: Login, games: Boolean): Pair<List<Friend>, List<OpenTable>> {
+        val all = firebase.find(login, "friends", member = login.uid).map { p ->
+            val other = (p.fields["users"] as? List<*>).orEmpty().first { it != login.uid } as String
+            Friend(other, "", p.fields["accepted"] == true, askedMe = p.text("from") != login.uid)
+        }
+        val requests = all.filter { !it.accepted && it.askedMe }
+        val tables = if (games) openTables(login, all).filter { it.invited && !it.joined } else emptyList()
+        val names = (requests.map { it.uid } + tables.map { it.host }).distinct().chunked(AT_ONCE)
+            .flatMap { some -> firebase.read(login, some.map { "profiles/$it" }) }.mapNotNull { p -> p?.let { it.name to it.text("name") } }.toMap()
+        fun name(uid: String) = names[uid]?.take(MAX_FRIEND_NAME)?.ifBlank { null } ?: "Someone"
+        return requests.map { it.copy(name = name(it.uid)) } to tables.map { it.copy(hostName = name(it.host)) }
+    }
+
     /** Unless the user has logged out in the meantime. */
     private fun show(login: Login, change: (FriendsState) -> FriendsState) {
         if (this.login()?.uid == login.uid) _state.update(change)

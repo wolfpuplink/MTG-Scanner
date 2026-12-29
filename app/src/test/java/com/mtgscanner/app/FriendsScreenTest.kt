@@ -349,13 +349,14 @@ class FriendsScreenTest {
 
         val models = viewModels(compose.activity)
         var phone by mutableStateOf(bo)
+        var open by mutableStateOf<String?>(null)
         compose.setContent {
             AppTheme {
                 Surface {
                     key(phone) {
                         AppNav(
                             models[ScannerViewModel::class.java], models[LibraryViewModel::class.java], models[BoxesViewModel::class.java],
-                            models[GameViewModel::class.java], phone, app.valueAlert, app.look, {}, false, { Text("Camera needed") },
+                            models[GameViewModel::class.java], phone, app.valueAlert, app.look, {}, false, open, { open = null }, { Text("Camera needed") },
                         )
                     }
                 }
@@ -388,5 +389,30 @@ class FriendsScreenTest {
         phone = ann
         compose.onNodeWithText("Life").performClick()
         wait("Bo joined.")
+
+        // Notifications open what they're about.
+        val deck = runBlocking { app.repository.createDeck("Elves").let { app.repository.syncStore.read(); app.repository.syncStore.idOf(com.mtgscanner.app.sync.Kind.DECK, it)!! } }
+        open = "deck:$deck"
+        wait("Ratings and comments")
+        open = "deck:gone"
+        wait("Add a friend")
+        assertEquals(null, open)
+    }
+
+    @Test fun `notifications can be chosen in the settings`() {
+        val (_, ann) = phone("Ann")
+        val app = compose.activity.application as MtgApp
+        val manager = org.robolectric.Shadows.shadowOf(app.getSystemService(android.app.NotificationManager::class.java))
+        manager.setNotificationsEnabled(false)
+        var shown by mutableStateOf(0)
+        compose.setContent { AppTheme { Surface { key(shown) { com.mtgscanner.app.ui.SettingsScreen(app.valueAlert, app.look, ann, onBack = {}) } } } }
+        compose.onNodeWithText("Turn on notifications").assertExists()
+        shot("news-off")
+        manager.setNotificationsEnabled(true)
+        shown++
+        press("Game invitations")
+        compose.waitForIdle()
+        assertEquals(setOf(NewsKind.REQUESTS, NewsKind.REVIEWS), ann.news.on.value)
+        shot("news-on")
     }
 }
