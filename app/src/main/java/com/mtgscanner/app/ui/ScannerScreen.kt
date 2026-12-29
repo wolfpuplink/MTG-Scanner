@@ -3,12 +3,12 @@ package com.mtgscanner.app.ui
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.BoxWithConstraints
-import com.mtgscanner.app.scan.turnToScreen
 import java.util.concurrent.atomic.AtomicInteger
 import androidx.compose.ui.draw.clip
 import com.mtgscanner.app.data.db.FolderSummary
 import com.mtgscanner.app.data.db.SessionSummary
 import android.os.SystemClock
+import android.util.Log
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.resolutionselector.ResolutionSelector
@@ -92,6 +92,7 @@ import com.mtgscanner.app.ScannerViewModel
 import com.mtgscanner.app.UiState
 import com.mtgscanner.app.data.db.DeckSummary
 import com.mtgscanner.app.data.eurValue
+import com.mtgscanner.app.scan.CameraTurn
 import com.mtgscanner.app.scan.CardGuide
 import com.mtgscanner.app.scan.toCardBitmap
 import kotlinx.coroutines.delay
@@ -155,6 +156,7 @@ fun ScannerScreen(
     }
     // Both kinds of picture are turned alike, so what's found out from a frame goes for the photo too.
     val turn = remember { AtomicInteger(0) }
+    val cameraTurn = remember(controller) { CameraTurn { controller.cameraInfo } }
     val view = LocalView.current
     DisposableEffect(controller) {
         var lastFrameAt = 0L
@@ -164,7 +166,7 @@ fun ScannerScreen(
                 val size = viewSizeRef.get()
                 val screen = view.display?.rotation ?: android.view.Surface.ROTATION_0
                 val held = image.imageInfo.rotationDegrees
-                turn.set(turnToScreen(controller.cameraInfo?.getSensorRotationDegrees(screen) ?: held, held))
+                turn.set(cameraTurn.of(screen, held))
                 // Read roughly 2–3 frames a second while nothing else is happening.
                 if (vm.wantsFrames() && now - lastFrameAt >= 350 && size.width > 0) {
                     lastFrameAt = now
@@ -172,7 +174,8 @@ fun ScannerScreen(
                     vm.onFrame(vm.readBlocking(bitmap))
                 }
             } catch (e: Exception) {
-                // A bad frame is not worth reporting; the next one will be along shortly.
+                // One bad frame doesn't matter, but if they all fail, auto scan is dead. The log is the only sign of it.
+                Log.w("ScannerScreen", "Couldn't read a frame", e)
             } finally {
                 image.close()
             }
