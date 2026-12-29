@@ -8,7 +8,11 @@ import com.mtgscanner.app.ui.isDark
 import android.widget.Toast
 import android.Manifest
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
+import android.content.Context
+import android.content.Intent
+import androidx.core.content.edit
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -43,8 +47,17 @@ import com.mtgscanner.app.ui.AppTheme
 import com.mtgscanner.app.ui.UpdateDialog
 
 class MainActivity : ComponentActivity() {
+    /** What a notification that was tapped is about. */
+    private var open by mutableStateOf<String?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        open = intent.getStringExtra(News.EXTRA_OPEN)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) open = intent.getStringExtra(News.EXTRA_OPEN)
         limitTurning()
         enableEdgeToEdge()
         (application as MtgApp).priceUpdater.updateIfStale()
@@ -61,7 +74,7 @@ class MainActivity : ComponentActivity() {
                 )
             }
             AppTheme(look) {
-                Surface(Modifier.fillMaxSize()) { App() }
+                Surface(Modifier.fillMaxSize()) { App(open, onOpened = { open = null }) }
             }
         }
     }
@@ -82,17 +95,24 @@ class MainActivity : ComponentActivity() {
     // Fetches what other devices saved, and sends what's new here before the app is left.
     override fun onStart() {
         super.onStart()
-        (application as MtgApp).account.syncNow()
+        val account = (application as MtgApp).account
+        account.news.appShown = true
+        account.syncNow()
     }
 
     override fun onStop() {
-        (application as MtgApp).account.syncNow()
+        val account = (application as MtgApp).account
+        account.syncNow()
+        account.news.appShown = false
+        NewsJob.start(this, account.available && account.news.wanted())
         super.onStop()
     }
 }
 
 @Composable
 private fun App(
+    open: String?,
+    onOpened: () -> Unit,
     scanner: ScannerViewModel = viewModel(),
     library: LibraryViewModel = viewModel(),
     boxes: BoxesViewModel = viewModel(),
@@ -113,6 +133,16 @@ private fun App(
         if (!hasCamera) permissionLauncher.launch(Manifest.permission.CAMERA)
     }
 
+    // Once there's an account there may be news. Android asks only twice, and Settings has a way to turn them on later.
+    val login by (context.applicationContext as MtgApp).account.state.collectAsStateWithLifecycle()
+    val notificationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(login.email != null, hasCamera) {
+        val prefs = context.getSharedPreferences("news", Context.MODE_PRIVATE)
+        if (Build.VERSION.SDK_INT < 33 || login.email == null || !hasCamera || prefs.getBoolean("asked", false)) return@LaunchedEffect
+        prefs.edit { putBoolean("asked", true) }
+        if (!(context.applicationContext as MtgApp).account.news.allowed()) notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
     val updater = (context.applicationContext as MtgApp).updater
     val update by updater.state.collectAsStateWithLifecycle()
     update?.let { UpdateDialog(it, onUpdate = updater::downloadAndInstall, onLater = updater::dismiss) }
@@ -127,6 +157,8 @@ private fun App(
         look = (context.applicationContext as MtgApp).look,
         onCheckUpdates = { updater.checkNow { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } },
         hasCamera = hasCamera,
+        open = open,
+        onOpened = onOpened,
         cameraPermissionScreen = {
             PermissionScreen { permissionLauncher.launch(Manifest.permission.CAMERA) }
         },

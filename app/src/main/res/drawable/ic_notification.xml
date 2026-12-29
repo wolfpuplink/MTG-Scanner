@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The card with the wolf cut out of it, as large as fits. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="64" android:viewportHeight="64">
+    <group android:translateX="-22" android:translateY="-22">
+        <path android:fillColor="#FFFFFF" android:fillType="evenOdd" android:pathData="M37,24.5 H71 A4,4 0 0 1 75,28.5 V79.5 A4,4 0 0 1 71,83.5 H37 A4,4 0 0 1 33,79.5 V28.5 A4,4 0 0 1 37,24.5 Z M54.00,47.40 L49.80,45.30 L42.60,36.30 L40.50,48.60 L37.50,57.90 L41.70,57.90 L40.80,62.40 L45.60,62.70 L48.60,67.80 L54.00,71.40 L59.40,67.80 L62.40,62.70 L67.20,62.40 L66.30,57.90 L70.50,57.90 L67.50,48.60 L65.40,36.30 L58.20,45.30 Z M44.76,52.92 L49.56,55.56 L48.84,57.36 L46.20,56.28 Z M63.24,52.92 L58.44,55.56 L59.16,57.36 L61.80,56.28 Z M43.68,39.90 L46.98,45.00 L42.60,46.92 Z M64.32,39.90 L61.02,45.00 L65.40,46.92 Z M54.00,63.60 L51.36,63.60 L52.32,66.00 L54.00,67.44 L55.68,66.00 L56.64,63.60 Z" />
+    </group>
+</vector>

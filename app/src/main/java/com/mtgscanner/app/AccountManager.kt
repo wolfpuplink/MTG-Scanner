@@ -56,6 +56,8 @@ class AccountManager(
     private val lock = Mutex()
     private var waiting: Job? = null
     val friends = FriendsManager(repo, firebase, context.getSharedPreferences("friends", Context.MODE_PRIVATE), scope) { login }
+    val news = News(context, repo, firebase, friends) { login }
+    fun checkNews() { if (available) scope.launch { news.check() } }
     val uid get() = login?.uid
     /** The game that friends count along with, on either side. */
     val game get() = friends.game
@@ -179,12 +181,14 @@ class AccountManager(
         firebase.deleteLogin(fresh)
         sync.forget()
         clearLogin()
+        news.forget(fresh.uid)
         _state.value = AccountState(message = "Your account has been deleted. Everything is still on this phone.")
     }
 
     private fun clearLogin() {
         login = null
         prefs.edit { clear() }
+        news.clear()
     }
 
     private fun act(block: suspend () -> Unit) {

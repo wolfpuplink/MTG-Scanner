@@ -7,6 +7,12 @@ import androidx.compose.material3.Card
 import com.mtgscanner.app.BuildConfig
 import androidx.compose.runtime.remember
 import com.mtgscanner.app.AppLook
+import com.mtgscanner.app.AccountManager
+import com.mtgscanner.app.NewsKind
+import android.content.Intent
+import android.provider.Settings
+import androidx.compose.material3.Button
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.mtgscanner.app.ScanTimes
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -53,7 +59,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(alert: ValueAlert, look: AppLook, onBack: () -> Unit, onAbout: () -> Unit = {}) {
+fun SettingsScreen(alert: ValueAlert, look: AppLook, account: AccountManager? = null, onBack: () -> Unit, onAbout: () -> Unit = {}) {
     Scaffold(
         topBar = { TopAppBar(title = { Text("Settings") }, navigationIcon = { BackButton(onBack) }) },
     ) { padding ->
@@ -63,6 +69,7 @@ fun SettingsScreen(alert: ValueAlert, look: AppLook, onBack: () -> Unit, onAbout
         ) {
             Section { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { LookSettings(look) } }
             Section("Scan sounds") { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { SoundSettings(alert) } }
+            if (account != null) NotificationSettings(account)
             Section("Scan speed") {
                 val context = LocalContext.current
                 var on by remember { mutableStateOf(ScanTimes.shown(context)) }
@@ -76,6 +83,34 @@ fun SettingsScreen(alert: ValueAlert, look: AppLook, onBack: () -> Unit, onAbout
                     }
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
                 }
+            }
+        }
+    }
+}
+
+/** Which news from friends to be told about. */
+@Composable
+private fun NotificationSettings(account: AccountManager) {
+    val login by account.state.collectAsStateWithLifecycle()
+    if (login.email == null) return
+    val context = LocalContext.current
+    val on by account.news.on.collectAsStateWithLifecycle()
+    var allowed by remember { mutableStateOf(account.news.allowed()) }
+    // They may have been turned on in Android's settings.
+    LifecycleResumeEffect(Unit) { allowed = account.news.allowed(); onPauseOrDispose { } }
+    Section("Notifications") {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (allowed) {
+                NewsKind.entries.forEach { kind -> Toggle(kind.label, null, kind in on) { account.news.set(kind, it) } }
+                Text(
+                    "While ScryWolf is closed, your phone checks about every 15 minutes, so they can come a little late.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                Text("Find out about friend requests, game invitations, and ratings and comments on your decks.")
+                Button(onClick = {
+                    context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+                }) { Text("Turn on notifications") }
             }
         }
     }

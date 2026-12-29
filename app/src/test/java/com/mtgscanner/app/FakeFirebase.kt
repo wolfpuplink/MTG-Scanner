@@ -93,7 +93,7 @@ class FakeFirebase : Dispatcher() {
                 "reviews" -> p[1] == uid || friend(p[1]) && data("shares/${p[1]}/with/$uid")?.optJSONObject("decks")?.optBoolean("booleanValue") == true ||
                     "\"$uid\"" in documents[name]?.getJSONObject("fields")?.getJSONObject("users").toString()
                 "games" -> p[1] == uid || data("games/${p[1]}").let { g -> if (g == null) reading else "\"$uid\"" in g.getJSONObject("players").toString() }
-                "tables" -> p[1] == uid || (if (p.size > 2) p[3] == uid && (reading || friend(p[1])) else reading && friend(p[1]))
+                "tables" -> p[1] == uid || (if (p.size > 2) p[3] == uid && (reading || friend(p[1]) || write?.has("delete") == true) else reading && friend(p[1]))
                 "invites" -> true
                 "groups" -> {
                     val group = data("groups/${p[1]}")
@@ -114,6 +114,13 @@ class FakeFirebase : Dispatcher() {
             }
             if (member == null && !allowed("$collection/any", reading = true) || !found.keys.all { allowed(it, reading = true) }) return error(403, "no", "PERMISSION_DENIED")
             return answer(JSONArray(found.values.map { JSONObject().put("document", it) }.ifEmpty { listOf(JSONObject().put("readTime", "now")) }))
+        }
+        if (path.endsWith(":runAggregationQuery")) {
+            val from = body.getJSONObject("structuredAggregationQuery").getJSONObject("structuredQuery").getJSONArray("from")
+            val collection = path.removePrefix("/store/").removeSuffix(":runAggregationQuery") + "/" + from.getJSONObject(0).getString("collectionId")
+            if (!allowed("$collection/any", reading = true)) return error(403, "no", "PERMISSION_DENIED")
+            val n = JSONObject().put("integerValue", "${documents.keys.count { it.substringBeforeLast("/") == collection }}")
+            return answer(JSONArray().put(JSONObject().put("result", JSONObject().put("aggregateFields", JSONObject().put("n", n)))))
         }
         if (path.endsWith(":batchGet")) {
             val names = body.getJSONArray("documents").let { a -> List(a.length(), a::getString) }

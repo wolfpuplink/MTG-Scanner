@@ -197,6 +197,15 @@ class FirebaseClient(private val project: FirebaseProject) {
         return (0 until answers.length()).mapNotNull { answers.getJSONObject(it).optJSONObject("document")?.let(::parse) }
     }
 
+    /** How many documents [collection] has. For the free limit, a thousand of them count as one that's read. */
+    suspend fun count(login: Login, collection: String): Int {
+        val query = JSONObject().put("structuredQuery", JSONObject().put("from", JSONArray().put(JSONObject().put("collectionId", collection.substringAfterLast("/")))))
+            .put("aggregations", JSONArray().put(JSONObject().put("alias", "n").put("count", JSONObject())))
+        val (code, text) = post("${project.store}/$documents/${collection.substringBeforeLast("/")}:runAggregationQuery", JSONObject().put("structuredAggregationQuery", query), token(login))
+        if (code !in 200..299) throw storeError(code, text)
+        return JSONArray(text).getJSONObject(0).getJSONObject("result").getJSONObject("aggregateFields").getJSONObject("n").getString("integerValue").toInt()
+    }
+
     /** All or nothing. */
     suspend fun write(login: Login, writes: List<Write>) {
         if (writes.isEmpty()) return

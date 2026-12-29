@@ -83,6 +83,10 @@ import com.mtgscanner.app.BoxesViewModel
 import com.mtgscanner.app.LibraryViewModel
 import com.mtgscanner.app.ScannerViewModel
 import com.mtgscanner.app.ValueAlert
+import com.mtgscanner.app.News
+import com.mtgscanner.app.NewsKind
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private object Routes {
     const val SCAN = "scan"
@@ -186,6 +190,7 @@ private fun ScanButton(selected: Boolean, modifier: Modifier = Modifier) {
 private val SCAN_SIZE = 56.dp
 
 private const val INVITATIONS_MS = 20_000L
+private const val NEWS_MS = 60_000L
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -199,6 +204,9 @@ fun AppNav(
     look: AppLook,
     onCheckUpdates: () -> Unit,
     hasCamera: Boolean,
+    /** Comes from a notification, see [News]. */
+    open: String? = null,
+    onOpened: () -> Unit = {},
     cameraPermissionScreen: @Composable () -> Unit,
 ) {
     val nav = rememberNavController()
@@ -234,6 +242,19 @@ fun AppNav(
     // The life counter and the list of friends look for themselves, and show invitations on the page.
     val elsewhere = account.available && route != Routes.LIFE && route != Routes.FRIENDS
     if (elsewhere) WhileShown("invitations", INVITATIONS_MS, account.friends::refreshTables)
+    if (account.available) WhileShown("news", NEWS_MS, account::checkNews)
+    // What's in view needs no notification.
+    LaunchedEffect(social.tables) { account.news.markSeen(NewsKind.GAMES, social.tables.map { it.id }) }
+    LaunchedEffect(social.requests, route) { if (route == Routes.FRIENDS) account.news.markSeen(NewsKind.REQUESTS, social.requests.map { it.uid }) }
+    LaunchedEffect(open, route != null) {
+        if (open == null || route == null) return@LaunchedEffect
+        val deck = open.removePrefix(News.OPEN_DECK).takeIf { it != open && library.localDeck(it) != null }
+        withContext(Dispatchers.Main) {
+            onOpened()
+            val uid = account.uid
+            if (deck != null && uid != null) nav.navigate(Routes.reviews(uid, deck)) else if (account.available) openTab(Routes.FRIENDS)
+        }
+    }
     var seen by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var joining by remember { mutableStateOf<OpenTable?>(null) }
     val shared by account.game.state.collectAsStateWithLifecycle()
@@ -394,7 +415,7 @@ fun AppNav(
                             )
                         } else cameraPermissionScreen()
                     }
-                    composable(Routes.SETTINGS) { SettingsScreen(valueAlert, look, onBack = { nav.popBackStack() }, onAbout = { nav.navigate(Routes.ABOUT) }) }
+                    composable(Routes.SETTINGS) { SettingsScreen(valueAlert, look, account.takeIf { it.available }, onBack = { nav.popBackStack() }, onAbout = { nav.navigate(Routes.ABOUT) }) }
                     composable(Routes.ABOUT) { AboutScreen(onBack = { nav.popBackStack() }) }
                     composable(Routes.HISTORY) { HistoryScreen(library, onBack = { nav.popBackStack() }, openCard, openSession) }
                     composable(Routes.COLLECTION) {
@@ -413,6 +434,7 @@ fun AppNav(
                         CollectionImportScreen(box, library, onBack = { nav.popBackStack() }, onImported = { nav.popBackStack() })
                     }
                     composable(Routes.REVIEWS) { entry ->
+                        LaunchedEffect(Unit) { if (entry.arguments?.getString("uid") == account.uid) account.news.deckOpened(entry.arguments?.getString("deck").orEmpty()) }
                         ReviewsScreen(
                             entry.arguments?.getString("uid").orEmpty(), entry.arguments?.getString("deck").orEmpty(), account.uid,
                             account.friends.reviews, library, openCard, onBack = { nav.popBackStack() },
