@@ -90,9 +90,8 @@ class FriendsScreenTest {
         return repo to account
     }
 
-    private fun shot(name: String) {
+    private fun shot(name: String, view: android.view.View = compose.activity.window.decorView) {
         compose.waitForIdle()
-        val view = compose.activity.window.decorView
         val bitmap = android.graphics.Bitmap.createBitmap(view.width, view.height, android.graphics.Bitmap.Config.ARGB_8888)
         compose.runOnUiThread { view.draw(android.graphics.Canvas(bitmap)) }
         File("build/screens/$name.png").apply { parentFile!!.mkdirs() }.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
@@ -297,6 +296,25 @@ class FriendsScreenTest {
         compose.waitUntil(10_000) { ann.friends.game.refresh(); ann.friends.game.state.value!!.game!!.players[0].life == 39 }
         ann.friends.game.change { changeLife(1, -7) }
         compose.waitUntilAtLeastOneExists(hasContentDescription("Bo, 33 life"), 15_000)
+
+        // Bo loses. Both see it, and the next game waits for both. In tests, what comes from other phones is drawn on their
+        // threads, where a dialog can't be opened or closed, so it arrives while another page is shown.
+        fun meanwhile(what: () -> Boolean) { shown = "nothing"; compose.waitForIdle(); compose.waitUntil(15_000) { bo.game.refresh(); what() }; shown = "bo plays"; compose.waitForIdle() }
+        fun counted() = compose.waitUntil(10_000) { ann.friends.game.refresh(); ann.friends.game.state.value!!.let { it.game == it.agreed } }
+        counted()
+        ann.friends.game.change { changeDamage(1, 0, 0, 21).changeLife(1, -12).finish(0, startedAt + 34 * 60_000) }
+        meanwhile { bo.game.state.value?.game?.last != null }
+        wait("You lost")
+        wait("34 min")
+        compose.onNodeWithText("Ann won.").assertExists()
+        shot("game-over", org.robolectric.shadows.ShadowDialog.getLatestDialog().window!!.decorView)
+        compose.onNodeWithText("OK").performClick()
+        wait("Waiting for Ann to press OK.")
+        compose.waitUntil(10_000) { ann.friends.game.refresh(); bo.uid in ann.friends.game.state.value!!.game!!.last!!.seen }
+        ann.friends.game.change { seenLast(ann.uid!!, 1) }
+        meanwhile { bo.game.state.value?.game?.last?.seen?.size == 2 }
+        compose.onNodeWithText("Next game").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Bo, 40 life").assertExists()
         compose.onNodeWithContentDescription("Game menu").performClick()
         compose.onNodeWithText("Leave game").performClick()
         wait("Leave Ann's game?")
@@ -387,7 +405,7 @@ class FriendsScreenTest {
         compose.onNodeWithText("Join without a deck").performClick()
         wait("You're in Ann's game")
         phone = ann
-        compose.onNodeWithText("Life").performClick()
+        compose.onNodeWithText("Game").performClick()
         wait("Bo joined.")
 
         // Notifications open what they're about.

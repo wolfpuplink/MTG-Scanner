@@ -19,6 +19,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -81,7 +82,7 @@ class TabletTest {
     @Test fun `tabs are at the side, and a game faces the long sides`() {
         open()
         assertTrue(box("Friends").left.value < 100 && box("Scan").left.value < 100)
-        compose.onNodeWithText("Life").performClick()
+        compose.onNodeWithText("Game").performClick()
         compose.waitUntilAtLeastOneExists(hasText("Start game"), 10_000)
         compose.onNodeWithText("Player 1").performClick()
         compose.onNodeWithText("Player 1").performTextReplacement("Ann")
@@ -145,7 +146,7 @@ class TurningTest {
             scenario.onActivity { first = it }
             scenario.onActivity { assertSame(app, ViewModelProvider(it)[LibraryViewModel::class.java].getApplication<MtgApp>()) }
             fun top(text: String) = compose.onNodeWithText(text, useUnmergedTree = true).getUnclippedBoundsInRoot().top.value
-            compose.onNodeWithText("Life").performClick()
+            compose.onNodeWithText("Game").performClick()
             compose.waitUntilAtLeastOneExists(hasText("Start game"), 10_000)
             compose.onNodeWithText("Player 1").performClick()
         compose.onNodeWithText("Player 1").performTextReplacement("Ann")
@@ -155,6 +156,12 @@ class TurningTest {
             scenario.onActivity { assertSame(first, it) }
             assertTrue("the tabs are at the bottom", top("Scan") > top("Start game"))
             compose.onNodeWithText("Ann").assertExists()
+            compose.onNodeWithText("Start game").performClick()
+            compose.waitUntilAtLeastOneExists(hasContentDescription("Ann, 40 life"), 10_000)
+            // Not back to the game settings, though nothing has been counted yet.
+            RuntimeEnvironment.setQualifiers("sw924dp-w1480dp-h924dp-land-mdpi")
+            compose.waitForIdle()
+            compose.onNodeWithContentDescription("Ann, 40 life").assertExists()
         }
     }
 }

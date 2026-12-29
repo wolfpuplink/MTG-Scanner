@@ -24,6 +24,8 @@ import com.mtgscanner.app.ui.EndGameContent
 import com.mtgscanner.app.ui.GameBoard
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -252,5 +254,46 @@ class LifeGameTest {
         compose.onNodeWithText("Save result and reset").performScrollTo().performClick()
         compose.onNodeWithText("Reset without saving").performClick()
         compose.runOnIdle { assertEquals(listOf(null, 1) to 1, saved to resets) }
+    }
+
+    private val friendly = LifeGame.newGame(listOf(Seat("Ann", deckName = "Elves"), Seat("Bo", friendId = "bo"), Seat("Cy", friendId = "cy")), 40, 0)
+
+    @Test fun `the next game waits until everyone has seen how the last one ended`() {
+        val first = friendly.changeDamage(1, 0, 0, 21).finish(0, 60_000L * 30)
+        assertEquals(List(3) { 40 }, first.players.map { it.life })
+        assertEquals(listOf(null, 1, 2), first.waitingFor("ann"))
+        assertEquals(first, LifeGame.fromJson(first.toJson()))
+        assertEquals(listOf(30, 21, 19), first.last!!.let { listOf(it.minutes, it.damageBy(0), it.game.players[1].life) })
+
+        // Two press OK at once, and an older version of the app drops it all.
+        val both = com.mtgscanner.app.data.mergeGames(first, first.seenLast("ann", 1), first.seenLast("bo", 2))
+        assertEquals(listOf<Int?>(2), both.waitingFor("ann"))
+        assertEquals(both.last, com.mtgscanner.app.data.mergeGames(both, both, both.copy(last = null).changeLife(0, -1)).last)
+        assertEquals(emptyList<Int?>(), both.dontWait().waitingFor("ann"))
+
+        // The wait doesn't count for the next one, and wins add up.
+        val ready = both.seenLast("cy", 60_000L * 40)
+        val second = ready.finish(0, 60_000L * 50).last!!
+        assertEquals(10 to listOf(2, 0, 0), second.minutes to second.wins)
+        assertEquals(listOf(2, 1, 0), ready.finish(0, 60_000L * 50).finish(1, 60_000L * 90).last!!.wins)
+        assertEquals("others play now", listOf(0, 0, 1), ready.withSeats(ready.seats.reversed()).finish(2, 60_000L * 50).last!!.wins)
+    }
+
+    @Test fun `the host sees who won and can start without the others`() {
+        val now = 60_000L * 95
+        var g by androidx.compose.runtime.mutableStateOf(
+            friendly.finish(0, 1).changeDamage(1, 0, 0, 21).changeLife(2, -40).changePoison(1, 3).changeCasts(0, 0, 2).finish(0, now),
+        )
+        compose.setContent {
+            com.mtgscanner.app.ui.AppTheme { com.mtgscanner.app.ui.GameOver(g, "ann", 0, null, { g = g.seenLast("ann", 1) }, {}, onSkip = { g = g.dontWait() }) }
+        }
+        listOf("You won!", "Winner · Elves", "3rd · Commander damage", "2nd · No life left", "1 h 34 min", "You, 21", "You, 2", "Bo, 3", "You 2, Cy 0, Bo 0").forEach { compose.onNodeWithText(it).assertExists(it) }
+        compose.onNodeWithText("OK").performClick()
+        compose.onNodeWithText("Waiting for Bo and Cy to press OK.").assertExists()
+        compose.onNodeWithText("Start without waiting").performClick()
+        compose.onNodeWithText("Next game").assertDoesNotExist()
+        // Those who come later still see it.
+        g = friendly.finish(null, now)
+        compose.onNodeWithText("It's a draw").assertExists()
     }
 }

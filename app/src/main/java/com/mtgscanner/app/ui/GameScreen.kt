@@ -147,6 +147,9 @@ import kotlinx.coroutines.delay
 private const val GUESTS_MS = 4_000L
 private const val TABLES_MS = 10_000L
 private const val SHARED_MS = 3_000L
+private const val IDLE_MS = 3_600_000L
+/** Long enough to take back a wrong tap. */
+private const val END_MS = 3_000L
 
 /** One per seat. */
 internal val SeatColors = FoilColors + listOf(
@@ -169,6 +172,11 @@ fun GameScreen(
     var ending by remember { mutableStateOf(false) }
 
     val shared by account.game.state.collectAsStateWithLifecycle()
+    // Unless there's a game going on, the tab is for setting one up. With friends it may be about to start.
+    remember {
+        val idle = shared?.let { it.mine && System.currentTimeMillis() - it.at > IDLE_MS } ?: true
+        if (idle) game?.takeIf { !it.started }?.let { setupOf = it.startedAt }
+    }
     val theirs = shared?.takeIf { !it.mine }
     // Often enough that everyone sees the same, without using up the free database.
     if (shared != null) WhileShown(shared?.table, SHARED_MS, account.game::refresh)
@@ -226,6 +234,15 @@ fun GameScreen(
         mayColour = { current.seats[it].friendId == null },
         log = log.entries, onUndo = { vm.undone(it); vm.change { it.takeBack(this) } }, cards = vm.cards,
     )
+    val me = account.uid
+    val withFriends = vm.withFriends(current)
+    // Nobody else can win any more, so all that's left is to say so.
+    val left = current.lastStanding
+    LaunchedEffect(current.startedAt, left) { if (left != null && withFriends) { delay(END_MS); ending = true } }
+    if (withFriends && me != null && !ending) GameOver(
+        current, me, mine = current.seats.indices.singleOrNull { current.seats[it].friendId == null }, hostName = null,
+        onOk = { vm.change { seenLast(me, System.currentTimeMillis()) } }, onBack = onBack, onSkip = { vm.change { dontWait() } },
+    )
     if (ending) ModalBottomSheet(onDismissRequest = { ending = false }) {
         val groups = account.friends.groups
         val known by groups.state.collectAsStateWithLifecycle()
@@ -272,7 +289,7 @@ private fun JoinedGame(joined: Shared, vm: GameViewModel, account: AccountManage
         var choosing by remember { mutableStateOf(false) }
         val table = OpenTable(joined.host, joined.table, joined.hostName, joined = true, joined.deckName)
         val social by account.friends.state.collectAsStateWithLifecycle()
-        Scaffold(topBar = { TopAppBar(title = { Text("Life counter") }, navigationIcon = { MenuButton() }) }) { padding ->
+        Scaffold(topBar = { TopAppBar(title = { Text("Game settings") }, navigationIcon = { MenuButton() }) }) { padding ->
             Column(Modifier.padding(padding).fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("You're in ${joined.hostName}'s game", style = MaterialTheme.typography.headlineSmall)
                 Text(joined.deckName?.let { "You're playing $it." } ?: "You haven't chosen a deck.")
@@ -293,6 +310,10 @@ private fun JoinedGame(joined: Shared, vm: GameViewModel, account: AccountManage
             JoinContent(table, decks) { deck -> choosing = false; account.friends.join(table, deck) }
         }
     }
+    if (game != null && me != null && !leaving) GameOver(
+        game, joined.host, mine = game.seats.indexOfFirst { it.friendId == me }.takeIf { it >= 0 }, hostName = joined.hostName,
+        onOk = { account.game.change { seenLast(me, System.currentTimeMillis()) } }, onBack = onBack, onLeave = { leaving = true },
+    )
     if (leaving) ConfirmDialog(
         title = "Leave ${joined.hostName}'s game?",
         body = "It carries on without your phone, and your result still goes on your deck's record. You can't come back to it by yourself.",
