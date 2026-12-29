@@ -1,5 +1,10 @@
 package com.mtgscanner.app
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.mtgscanner.app.ui.FriendsInSetup
+import com.mtgscanner.app.data.db.PlayerSummary
+import com.mtgscanner.app.data.GameRecord
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -142,6 +147,41 @@ class LookTest {
         assertEquals(listOf(7, 1), listOf(colours[0], colours[2]))
         assertEquals("all settled and different", 3, colours.filterNotNull().toSet().size)
         assertNotEquals(1, colours[1])
+    }
+
+    @Test fun `the user is one of the players`() {
+        var started: List<Seat>? = null
+        var name by mutableStateOf<String?>(null)
+        val last = LifeGame.newGame(listOf(Seat("Player 1", partners = true), Seat("Player 2")), 40, 1)
+        compose.setContent {
+            AppTheme {
+                GameSetup(last, emptyList(), listOf(PlayerSummary(5, "Ann", 3, GameRecord(0, 0, 0))), null, { false }, { _, _ -> 0 }, null, {}, { seats, _ -> started = seats },
+                    FriendsInSetup(emptyList(), name, null, null, emptyList(), false, { _, _ -> }, {}, {}, {}, {}))
+            }
+        }
+        // Without an account there's no name to go by.
+        compose.onNodeWithText("Player 1").performClick()
+        compose.onNodeWithText("This is me").performClick()
+        compose.onNodeWithText("Start game").performClick()
+        assertEquals(listOf("Me", "Player 2"), started!!.map { it.name })
+        compose.onNodeWithText("This is me").performClick()
+        compose.onNodeWithContentDescription("Close Player 1").performClick()
+
+        name = "Ann"
+        compose.waitForIdle()
+        compose.onNodeWithText("Start game").performClick()
+        assertEquals("with their record and deck", Seat("Ann", playerId = 5, colour = 3, partners = true), started!![0])
+        compose.onNodeWithText("You · No deck · two commanders").assertExists()
+        // In another seat, which is still at the bottom of the screen.
+        compose.onNodeWithText("Player 2").performClick()
+        compose.waitForIdle()
+        val view = compose.activity.window.decorView
+        val b = android.graphics.Bitmap.createBitmap(view.width, view.height, android.graphics.Bitmap.Config.ARGB_8888)
+        compose.runOnUiThread { view.draw(android.graphics.Canvas(b)) }
+        java.io.File("build/screens/this-is-me.png").apply { parentFile!!.mkdirs() }.outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        compose.onNodeWithText("This is me").performClick()
+        compose.onNodeWithText("Start game").performClick()
+        assertEquals(listOf("Ann" to 5L, "Player 1" to null), started!!.map { it.name to it.playerId })
     }
 
     @Test fun `new colours don't trouble older versions`() {
