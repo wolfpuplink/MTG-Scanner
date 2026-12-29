@@ -25,6 +25,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.mtgscanner.app.data.Card
 import com.mtgscanner.app.data.CardmarketPrice
 import kotlinx.coroutines.flow.Flow
+import java.util.concurrent.Executors
 
 // ---------- Tables ----------
 
@@ -585,14 +586,15 @@ interface MtgDao {
     fun observeSetCards(code: String): Flow<List<SetCard>>
 
     // Folders
+    /** The cards are added up before the cover is looked for. Otherwise that's done again for every card, which takes seconds for a big folder. */
     @Query(
-        """SELECT f.id, f.name, COALESCE(SUM(q.quantity), 0) AS cardCount, $COPIES_VALUE AS value,
-           cover.imageUrls AS coverImages, cover.artist AS coverArtist
-           FROM folders f LEFT JOIN folder_cards q ON q.folderId = f.id LEFT JOIN cards c ON c.id = q.cardId
+        """SELECT t.*, cover.imageUrls AS coverImages, cover.artist AS coverArtist
+           FROM (SELECT f.id, f.name, COALESCE(SUM(q.quantity), 0) AS cardCount, $COPIES_VALUE AS value
+               FROM folders f LEFT JOIN folder_cards q ON q.folderId = f.id LEFT JOIN cards c ON c.id = q.cardId GROUP BY f.id) t
            LEFT JOIN cards cover ON cover.id = (
-               SELECT y.id FROM folder_cards x JOIN cards y ON y.id = x.cardId WHERE x.folderId = f.id
+               SELECT y.id FROM folder_cards x JOIN cards y ON y.id = x.cardId WHERE x.folderId = t.id
                ORDER BY CAST(COALESCE(y.priceEur, y.priceEurFoil) AS REAL) DESC, y.name LIMIT 1)
-           GROUP BY f.id ORDER BY f.name COLLATE NOCASE"""
+           ORDER BY t.name COLLATE NOCASE"""
     )
     fun observeFolders(): Flow<List<FolderSummary>>
 
@@ -690,19 +692,20 @@ interface MtgDao {
     suspend fun findSessionCard(cardId: String, foil: Boolean, folderId: Long?, deckId: Long?): SessionCard?
 
     // Decks
+    /** Added up before the rest is looked for, as for folders. */
     @Query(
-        """SELECT d.id, d.name, d.createdAt, d.format, d.bracket, d.bracketAt, d.tags, COALESCE(SUM(dc.quantity), 0) AS cardCount,
-           COALESCE(SUM(dc.wanted), 0) AS wanted, cover.imageUrls AS coverImages, cover.artist AS coverArtist,
+        """SELECT d.*, cover.imageUrls AS coverImages, cover.artist AS coverArtist,
            (SELECT GROUP_CONCAT(c.colorIdentity, '') FROM deck_cards x JOIN cards c ON c.id = x.cardId WHERE x.deckId = d.id
                AND x.commander = (SELECT MAX(y.commander) FROM deck_cards y WHERE y.deckId = d.id)) AS identities,
            (SELECT COUNT(*) FROM played_games r WHERE r.deckId = d.id AND r.result = 'WIN') AS wins,
            (SELECT COUNT(*) FROM played_games r WHERE r.deckId = d.id AND r.result = 'LOSS') AS losses,
            (SELECT COUNT(*) FROM played_games r WHERE r.deckId = d.id AND r.result = 'DRAW') AS draws
-           FROM decks d LEFT JOIN deck_cards dc ON dc.deckId = d.id
+           FROM (SELECT e.id, e.name, e.createdAt, e.format, e.bracket, e.bracketAt, e.tags, COALESCE(SUM(dc.quantity), 0) AS cardCount,
+               COALESCE(SUM(dc.wanted), 0) AS wanted FROM decks e LEFT JOIN deck_cards dc ON dc.deckId = e.id GROUP BY e.id) d
            LEFT JOIN cards cover ON cover.id = (
                SELECT c.id FROM deck_cards x JOIN cards c ON c.id = x.cardId WHERE x.deckId = d.id
                ORDER BY x.commander DESC, CAST(COALESCE(c.priceEur, c.priceEurFoil) AS REAL) DESC, c.name LIMIT 1)
-           GROUP BY d.id ORDER BY d.createdAt DESC"""
+           ORDER BY d.createdAt DESC"""
     )
     fun observeDecks(): Flow<List<DeckSummary>>
 
@@ -900,6 +903,9 @@ abstract class MtgDatabase : RoomDatabase() {
                     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
                     MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13,
                 )
+                // Room shares four threads for everything. With one of its own, saving never waits for lists being read.
+                .setTransactionExecutor(Executors.newSingleThreadExecutor())
+                .setQueryExecutor(Executors.newFixedThreadPool(4))
                 .build()
 
         const val NAME = "mtg.db"

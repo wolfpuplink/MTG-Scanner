@@ -69,10 +69,10 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
     fun observeCard(id: String) = dao.observeCard(id)
 
     /** Stores the card and returns it with Cardmarket's own prices where the price guide has them. */
-    suspend fun recordScan(card: Card): Card {
+    suspend fun recordScan(card: Card): Card = db.withTransaction {
         saveCard(card)
         dao.insertHistory(HistoryEntry(cardId = card.id, scannedAt = System.currentTimeMillis()))
-        return dao.getCard(card.id) ?: card
+        dao.getCard(card.id) ?: card
     }
 
     private suspend fun saveCard(card: Card) = db.withTransaction {
