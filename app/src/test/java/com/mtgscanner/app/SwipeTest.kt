@@ -117,7 +117,7 @@ class SwipeTest {
         swipe(left = true)
         on("Scan")
         swipe(left = true)
-        on("Life")
+        on("Game")
 
         // Back where it was left, with tapping still doing the same.
         tap("Collection")

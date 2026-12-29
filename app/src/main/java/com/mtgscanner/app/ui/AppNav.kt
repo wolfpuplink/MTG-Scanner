@@ -161,7 +161,7 @@ private val tabs = listOf(
     Tab(Routes.COLLECTION, "Collection", Icons.Filled.Inventory2),
     Tab(Routes.DECKS, "Decks", Icons.Filled.Style),
     Tab(Routes.SCAN, "Scan", Icons.Filled.CameraAlt),
-    Tab(Routes.LIFE, "Life", Icons.Filled.Favorite),
+    Tab(Routes.LIFE, "Game", Icons.Filled.Favorite),
     Tab(Routes.FRIENDS, "Friends", Icons.Filled.Diversity3),
 )
 
@@ -262,7 +262,7 @@ fun AppNav(
         AlertDialog(
             onDismissRequest = { seen = seen + table.id },
             title = { Text(invitation(table)) },
-            text = { Text("You can also answer later, under Friends or in the life counter.") },
+            text = { Text("You can also answer later, under Friends or Game.") },
             confirmButton = { TextButton(onClick = { seen = seen + table.id; joining = table }) { Text("Join") } },
             dismissButton = { TextButton(onClick = { account.friends.decline(table) }) { Text("Decline") } },
         )

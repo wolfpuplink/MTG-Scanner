@@ -78,6 +78,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         _game.value?.let(friends::startGame)
     }
 
+    /** Whether friends follow this game on their own phones. */
+    fun withFriends(game: LifeGame) = friends.game.state.value?.mine == true && game.seats.any { it.friendId != null }
+
     fun reset() = change { reset(System.currentTimeMillis()) }
 
     /** Adds the result to the record of every deck that played, then starts over. No [winner] means a draw. */
@@ -86,7 +89,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         if (countFor != null) friends.groups.count(countFor, game, winner)
         val outcomes = game.outcomes(winner)
         friends.sendResults(game.friendOutcomes(winner))
-        reset()
+        // Everyone who plays from their own phone gets to see how it ended.
+        if (withFriends(game)) change { finish(winner, System.currentTimeMillis()) } else reset()
         viewModelScope.launch { repo.addResults(outcomes) }
     }
 }

@@ -12,6 +12,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
@@ -105,22 +106,28 @@ class MenuTest {
 
     @Test fun `a game fills the screen, and is there again from the tab`() {
         compose.onNodeWithText("Decks").performClick()
-        compose.onNodeWithText("Life").performClick()
+        compose.onNodeWithText("Game").performClick()
         compose.waitUntilAtLeastOneExists(hasText("Game settings"), 10_000)
         compose.waitUntilAtLeastOneExists(hasText("Start game"), 10_000)
         compose.onNodeWithText("Start game").performClick()
         compose.waitUntilAtLeastOneExists(hasContentDescription("Player 1, lose life"), 10_000)
         compose.onNodeWithText("Collection").assertDoesNotExist()
+        // Nothing has been counted, so there's no game to go back to.
+        back()
+        compose.onNodeWithText("Game").performClick()
+        compose.waitUntilAtLeastOneExists(hasText("Start game"), 10_000)
+        compose.onNodeWithText("Start game").performClick()
+        compose.waitUntilAtLeastOneExists(hasContentDescription("Player 1, lose life"), 10_000)
         compose.onNodeWithContentDescription("Player 1, lose life").performClick()
         back()
         compose.onNodeWithContentDescription("New deck", useUnmergedTree = true).assertExists()
-        compose.onNodeWithText("Life").performClick()
+        compose.onNodeWithText("Game").performClick()
         compose.waitUntilAtLeastOneExists(hasContentDescription("Player 1, 39 life"), 10_000)
     }
 
     @Test fun `a saved player is picked for a game and gets its result`() {
         val ann = runBlocking { app.repository.createPlayer("Ann", 4) }
-        compose.onNodeWithText("Life").performClick()
+        compose.onNodeWithText("Game").performClick()
         compose.waitUntilAtLeastOneExists(hasText("Start game"), 10_000)
         compose.onNodeWithText("Player 1").performClick()
         compose.onNodeWithContentDescription("Choose a saved player for Player 1").performClick()
@@ -141,7 +148,7 @@ class MenuTest {
     }
 
     @Test fun `the keyboard leaves no gap above it`() {
-        compose.onNodeWithText("Life").performClick()
+        compose.onNodeWithText("Game").performClick()
         compose.waitUntilAtLeastOneExists(hasText("Start game"), 10_000)
         val keyboard = 700 // pixels, at 2 to the dp
         val insets = WindowInsetsCompat.Builder()
