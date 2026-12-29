@@ -166,16 +166,19 @@ class ScanTargetTest {
                     else Box(Modifier.background(Color.Black).padding(16.dp)) {
                         ScanControls(
                             autoScan = true, onAutoScan = {}, target = target, decks = decks, folders = emptyList(),
-                            onPickTarget = vm::setAddTarget, onNewDeck = {}, onNewFolder = {}, onOpenSettings = { settings = true },
+                            onPickTarget = vm::setAddTarget, onNewDeck = {}, onNewFolder = {}, onOpenSettings = { settings = true }, onChoosing = { vm.covered = it },
                         )
                     }
                 }
             }
         }
+        assertTrue(vm.wantsFrames())
         compose.onNodeWithText("To: Session").performClick()
         compose.waitUntilAtLeastOneExists(hasText("New deck…"), 10_000)
+        assertEquals("nothing is scanned while choosing", false, vm.wantsFrames())
         compose.onNodeWithText("Atraxa, Praetors' Voice superfriends").performClick()
         compose.waitUntilAtLeastOneExists(hasText("To: Atraxa, Praetors' Voice superfriends"), 10_000)
+        assertTrue(vm.wantsFrames())
         shot("6-scan")
         compose.onNodeWithText("To: Atraxa, Praetors' Voice superfriends").performClick()
         compose.waitUntilAtLeastOneExists(hasText("Sort later"), 10_000)
