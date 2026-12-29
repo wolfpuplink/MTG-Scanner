@@ -415,7 +415,7 @@ fun AppNav(
                     composable(Routes.REVIEWS) { entry ->
                         ReviewsScreen(
                             entry.arguments?.getString("uid").orEmpty(), entry.arguments?.getString("deck").orEmpty(), account.uid,
-                            account.friends.reviews, onBack = { nav.popBackStack() },
+                            account.friends.reviews, library, openCard, onBack = { nav.popBackStack() },
                         )
                     }
                     composable(Routes.PILE) { entry ->

@@ -76,22 +76,34 @@ service cloud.firestore {
           && request.resource.data.name == get(/databases/$(database)/documents/profiles/$(me())).data.name
           && request.resource.data.deck is string && request.resource.data.deck.size() <= 40;
       }
+      function points(field) { return request.resource.data.get(field, '1') in ['1', '2', '3', '4', '5']; }
+      function short(field) { return request.resource.data.get(field, '') is string && request.resource.data.get(field, '').size() <= 40; }
       function mayDelete() { return isMe(uid) || (request.auth != null && me() in resource.data.users); }
       match /ratings/{id} {
         allow read: if sees() || me() in resource.data.users;
         allow create, update: if sees() && !isMe(uid) && signed()
           && id == request.resource.data.deck + '_' + me()
-          && request.resource.data.keys().hasOnly(['users', 'name', 'deck', 'stars'])
-          && request.resource.data.stars in ['1', '2', '3', '4', '5'];
+          && request.resource.data.keys().hasOnly(['users', 'name', 'deck', 'stars', 'salt', 'power', 'complex'])
+          && request.resource.data.keys().hasAny(['stars', 'salt', 'power', 'complex'])
+          && points('stars') && points('salt') && points('power') && points('complex');
         allow delete: if mayDelete();
       }
       match /comments/{id} {
         allow read: if sees() || me() in resource.data.users;
         allow create: if sees() && signed()
-          && request.resource.data.keys().hasOnly(['users', 'name', 'deck', 'text', 'at'])
+          && request.resource.data.keys().hasOnly(['users', 'name', 'deck', 'text', 'at', 'reply', 'card'])
+          && short('reply') && short('card')
           && request.resource.data.text is string && request.resource.data.text.size() > 0
           && request.resource.data.text.size() <= 500
           && request.resource.data.at is string && request.resource.data.at.size() <= 20;
+        allow delete: if mayDelete();
+      }
+      // One for each person and comment.
+      match /likes/{id} {
+        allow read: if sees() || me() in resource.data.users;
+        allow create, update: if sees() && signed()
+          && request.resource.data.keys().hasOnly(['users', 'name', 'deck', 'comment']) && short('comment')
+          && id == request.resource.data.comment + '_' + me();
         allow delete: if mayDelete();
       }
     }

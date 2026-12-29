@@ -315,6 +315,38 @@ class FriendsTest {
         assertEquals("1 comment" to null, seen.of("d2").summary to seen.of("d3").summary)
         assertEquals(setOf("Bo" to "Nice elves", "Ann" to "Thanks"), seen.of("d1").comments.map { it.name to it.text }.toSet())
 
+        // Moods, with or without stars.
+        bo.friends.reviews.rate(uid, "d1", 5, mapOf(Mood.SALT to 5, Mood.POWER to 3))
+        cy.friends.reviews.rate(uid, "d1", 4, mapOf(Mood.SALT to 4))
+        cy.friends.reviews.rate(uid, "d2", null, mapOf(Mood.COMPLEX to 1))
+        ann.friends.reviews.of(uid)!!.let { r ->
+            assertEquals(listOf(4.5, 3.0, null), Mood.entries.map { r.of("d1").average(it) })
+            assertEquals("Very salty" to "Very simple", r.of("d1").moods to r.of("d2").moods)
+            assertEquals("1 rating · 1 comment", r.of("d2").summary)
+        }
+        cy.friends.reviews.rate(uid, "d2", null)
+
+        // Likes, answers and a suggestion.
+        val nice = seen.of("d1").comments.single { it.name == "Bo" }
+        cy.friends.reviews.like(uid, nice, true)
+        ann.friends.reviews.like(uid, nice, true)
+        ann.friends.reviews.like(uid, nice, false)
+        cy.friends.reviews.comment(uid, "d1", "Agreed", replyTo = nice.id, card = "c1")
+        cy.friends.reviews.of(uid)!!.of("d1").let { r ->
+            val (first, answers) = r.threads.single { it.first.id == nice.id }
+            assertEquals(setOf(cy.account.uid), first.likes)
+            assertEquals(listOf("Agreed" to "c1"), answers.map { it.text to it.card })
+            assertEquals(2, r.threads.size)
+            // Gone along with its likes, as it's the owner who deletes it. The answer stays.
+            ann.friends.reviews.delete(uid, first)
+        }
+        ann.friends.reviews.of(uid)!!.of("d1").let { r ->
+            assertEquals(setOf("Agreed", "Thanks"), r.threads.map { it.first.text }.toSet())
+            ann.friends.reviews.delete(uid, r.comments.single { it.text == "Agreed" })
+        }
+        bo.friends.reviews.comment(uid, "d1", "Nice elves")
+        bo.friends.reviews.like(uid, ann.friends.reviews.of(uid)!!.comments.single { it.text == "Thanks" }, true)
+
         cy.friends.reviews.rate(uid, "d1", null)
         // The owner may delete anything, and others their own.
         ann.friends.reviews.delete(uid, seen.of("d2").comments.single())
@@ -324,7 +356,7 @@ class FriendsTest {
         ann.share(bo, Share.DECKS, false)
         assertNull("no longer shared", bo.friends.reviews.of(uid))
         bo.act { remove(uid) }
-        assertEquals("gone along with the friendship", listOf("Thanks"), ann.friends.reviews.of(uid)!!.let { r -> r.ratings.map { it.name } + r.comments.map { it.text } })
+        assertEquals("gone along with the friendship", listOf("Thanks"), ann.friends.reviews.of(uid)!!.let { r -> r.ratings.map { it.name } + r.comments.map { it.text } + r.comments.flatMap { it.likes } })
     }
 
     @Test fun `friends from before carry on seeing what they did`() = runBlocking {
@@ -562,6 +594,22 @@ class FriendsTest {
         fun comment(by: Login, text: String = "Hi", id: String = "c1", name: String = "Bo") =
             Write("reviews/${a.uid}/comments/$id", mapOf("users" to listOf(by.uid), "name" to name, "deck" to "d", "text" to text, "at" to "1"))
         client.write(b, listOf(rating(b), comment(b)))
+        fun more(write: Write, vararg extra: Pair<String, Any>, without: String = "") = Write(write.path, write.fields!! - without + extra)
+        client.write(b, listOf(more(rating(b), "salt" to "5", "power" to "1", without = "stars"), more(comment(b, id = "c4"), "reply" to "c1", "card" to "x")))
+        refused("too much salt", b, more(rating(b), "salt" to "6"))
+        refused("a rating of nothing", b, more(rating(b), without = "stars"))
+        refused("a rating with something else in it", b, more(rating(b), "other" to "1"))
+        refused("an endless card", b, more(comment(b, id = "c5"), "card" to "x".repeat(41)))
+        fun like(by: Login, name: String = "Bo", id: String = "c1_${by.uid}") =
+            Write("reviews/${a.uid}/likes/$id", mapOf("users" to listOf(by.uid), "name" to name, "deck" to "d", "comment" to "c1"))
+        client.write(a, listOf(like(a, "n0")))
+        client.write(b, listOf(like(b)))
+        refused("liking twice", b, like(b, id = "c1_x"))
+        refused("a like for someone else", b, like(a, "n0"))
+        refused("a stranger's like", c, like(c, "n2"))
+        refused("taking back someone else's like", b, Write("reviews/${a.uid}/likes/c1_${a.uid}", null))
+        client.write(a, listOf(Write("reviews/${a.uid}/likes/c1_${b.uid}", null), Write("reviews/${a.uid}/comments/c4", null)))
+        client.write(b, listOf(rating(b)))
         refused("a sixth star", b, rating(b, "6"))
         refused("a second rating", b, rating(b, id = "x"))
         refused("a rating under another name", b, rating(b, name = "Ann"))
