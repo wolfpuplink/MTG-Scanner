@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Person
 import com.mtgscanner.app.Friend
 import com.mtgscanner.app.Hosting
 import androidx.compose.ui.draw.clip
@@ -191,6 +192,15 @@ internal fun GameSetup(
         val needed = maxOf(MIN_PLAYERS, 1 + seats.drop(1).count { it.friendId != null })
         count = if (choseCount) maxOf(count, needed) else needed
     }
+    fun edit(i: Int, change: (Seat) -> Seat) { seats = seats.mapIndexed { n, s -> if (n == i) change(s) else s } }
+    // As friends know them, or just that for someone without an account.
+    val myName = friends?.myName ?: "Me"
+    fun Seat.isMe() = friendId == null && name.trim().equals(myName, ignoreCase = true)
+    fun Seat.asMe() = players.find { it.name.equals(myName, ignoreCase = true) }?.let { with(it) } ?: copy(name = myName, playerId = null)
+    LaunchedEffect(friends?.myName) {
+        // Whoever holds the phone most likely plays, unless someone else took that seat last time.
+        if (friends?.myName != null && !inProgress && seats.none { it.isMe() } && seats[0].let { it.playerId == null && it.name.trim().matches(UNNAMED) }) edit(0) { it.asMe() }
+    }
     val guests = friends?.guests
     var seated by remember { mutableStateOf(emptyList<Guest>()) }
     LaunchedEffect(guests) {
@@ -208,13 +218,9 @@ internal fun GameSetup(
             seats = with
             seated = guests
             if (inProgress) count = size
-            else if (changed) {
-                arrange()
-                if (guests.isNotEmpty() && friends.myName != null && seats[0].isFree()) seats = listOf(seats[0].copy(name = friends.myName)) + seats.drop(1)
-            }
+            else if (changed) arrange()
         }
     }
-    fun edit(i: Int, change: (Seat) -> Seat) { seats = seats.mapIndexed { n, s -> if (n == i) change(s) else s } }
     fun pick(i: Int, deck: DeckSummary?) {
         edit(i) { it.copy(deckId = deck?.id, deckName = deck?.name, partners = false) }
         if (deck != null) scope.launch {
@@ -246,7 +252,8 @@ internal fun GameSetup(
                     modifier = Modifier.padding(bottom = 8.dp),
                 )
                 Button(
-                    onClick = { if (restarts) onStart(playing, life) else onKeep(playing) },
+                    // Of two players, the first is at the bottom of the screen.
+                    onClick = { if (restarts) onStart(playing.sortedByDescending { it.isMe() }, life) else onKeep(playing) },
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text(if (!inProgress) "Start game" else if (restarts) "Start new game" else "Save and carry on") }
             }
@@ -310,7 +317,7 @@ internal fun GameSetup(
                             )
                             Text(
                                 listOfNotNull(
-                                    if (seat.friendId != null) "Friend" else null, seat.deckName ?: "No deck", if (seat.partners) "two commanders" else null,
+                                    if (seat.friendId != null) "Friend" else if (seat.isMe()) "You" else null, seat.deckName ?: "No deck", if (seat.partners) "two commanders" else null,
                                 ).joinToString(" · "),
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
@@ -341,6 +348,17 @@ internal fun GameSetup(
                                 )
                             },
                             modifier = Modifier.fillMaxWidth(),
+                        )
+                        if (seat.friendId == null) FilterChip(
+                            seat.isMe(), label = { Text("This is me") },
+                            leadingIcon = { Icon(if (seat.isMe()) Icons.Filled.Check else Icons.Filled.Person, contentDescription = null, Modifier.size(18.dp)) },
+                            onClick = {
+                                val was = seat.isMe()
+                                // Nobody has two seats.
+                                seats = seats.mapIndexed { n, s ->
+                                    if (n == i && !was) s.asMe() else if (s.isMe()) s.with(null).copy(name = "Player ${n + 1}") else s
+                                }
+                            },
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             val taken = seats.take(count).filterIndexed { n, _ -> n != i }.mapNotNull { it.deckId }
