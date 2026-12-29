@@ -99,6 +99,10 @@ import kotlinx.coroutines.delay
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicReference
 
+/** The sizes to try, best first: the longest that isn't slow to read, whatever its shape. The card fills the height. */
+internal fun sharpEnough(sizes: List<android.util.Size>): List<android.util.Size> =
+    sizes.filter { it.width * it.height <= 3_200_000 }.sortedByDescending { maxOf(it.width, it.height) }.ifEmpty { sizes }
+
 @Composable
 fun ScannerScreen(
     vm: ScannerViewModel,
@@ -140,8 +144,8 @@ fun ScannerScreen(
                             ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
                         )
                     )
-                    // Pictures are 4:3 unless told otherwise, and on some phones the next size up from this is huge.
-                    .setResolutionFilter { sizes, _ -> sizes.filter { it.width * it.height <= 3_200_000 }.ifEmpty { sizes } }
+                    // Pictures are 4:3 unless told otherwise, and on some phones that's either huge or too small for the small print.
+                    .setResolutionFilter { sizes, _ -> sharpEnough(sizes) }
                     .build()
             )
             setImageAnalysisOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)

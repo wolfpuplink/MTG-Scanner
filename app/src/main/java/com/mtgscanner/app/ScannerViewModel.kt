@@ -333,7 +333,8 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
             val started = early ?: startEarly(parsed.nameCandidates.first()).also { early = it }
             val clear = started.found?.let { scanner.isClear(it, combined, started.expectedSet) } == true
             // Look a little longer before settling for less.
-            val enough = pendingFrames >= MAX_FRAMES || (pendingFrames >= MIN_FRAMES && now - pendingSince >= MAX_READ_MS)
+            val looked = now - pendingSince
+            val enough = (pendingFrames >= MAX_FRAMES && looked >= MIN_READ_MS) || (pendingFrames >= MIN_FRAMES && looked >= MAX_READ_MS)
             if (!clear && !enough) return
         }
 
@@ -429,8 +430,9 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private companion object {
-        /** Most frames to read before settling for the version that fits best. */
+        /** Frames to read, over at least this long, before settling for the version that fits best. Quick phones fit in more. */
         const val MAX_FRAMES = 5
+        const val MIN_READ_MS = 1_200L
         /** The same for slow phones: this long, and at least so many frames. */
         const val MAX_READ_MS = 1_500L
         const val MIN_FRAMES = 3

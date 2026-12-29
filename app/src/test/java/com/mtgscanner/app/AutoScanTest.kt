@@ -100,9 +100,12 @@ class AutoScanTest {
         throw AssertionError(what)
     }
 
+    private fun tick() = SystemClock.setCurrentTimeMillis(SystemClock.elapsedRealtime() + 300)
+
     /** Shows frames until the card is settled, and says how many that took. */
     private fun ScannerViewModel.show(vararg info: String, name: String = "Bear"): Int {
         repeat(9) {
+            tick()
             onFrame(ParsedCard(listOf(name), info.toList()))
             if (state.value != UiState.Idle && state.value !is UiState.Added) return it + 1
             if (it > 0) shadowOf(Looper.getMainLooper()).idle()
@@ -182,7 +185,7 @@ class AutoScanTest {
 
     @Test fun `one misread name doesn't start it over, but another card does`() {
         val vm = scanning(Cards(listOf(version("Bear", "bbb", "9"), version("Bear", "bbb", "200"))))
-        fun frame(name: String) = vm.onFrame(ParsedCard(listOf(name), emptyList()))
+        fun frame(name: String) { tick(); vm.onFrame(ParsedCard(listOf(name), emptyList())) }
         repeat(4) { frame("Bear") }
         frame("Qxzvw kjh")
         assertEquals(UiState.Idle, vm.state.value)
@@ -190,10 +193,10 @@ class AutoScanTest {
         assertEquals("the fifth to agree", UiState.Working, vm.state.value)
 
         val swapped = scanning(Cards(listOf(version("Oxen", "bbb", "9"), version("Oxen", "bbb", "200"))))
-        repeat(4) { swapped.onFrame(ParsedCard(listOf("Bear"), listOf("AAA • EN"))) }
-        repeat(5) { swapped.onFrame(ParsedCard(listOf("Oxen"), emptyList())) }
+        repeat(4) { tick(); swapped.onFrame(ParsedCard(listOf("Bear"), listOf("AAA • EN"))) }
+        repeat(5) { tick(); swapped.onFrame(ParsedCard(listOf("Oxen"), emptyList())) }
         assertEquals("counted from the second Oxen", UiState.Idle, swapped.state.value)
-        swapped.onFrame(ParsedCard(listOf("Oxen"), emptyList()))
+        tick(); swapped.onFrame(ParsedCard(listOf("Oxen"), emptyList()))
         assertEquals(UiState.Working, swapped.state.value)
     }
 
@@ -223,5 +226,42 @@ class AutoScanTest {
         timed.show(); timed.added()
         assertTrue(timed.times.value!!, timed.times.value!!.contains("2 pictures"))
         assertEquals("1.8s in all · 3 pictures, 0.4s each (1920×1440) · lookup 0.5s · saving 0.1s", ScanTimes.describe(1800, 3, 400, "1920×1440", 500, 60))
+    }
+
+    @Test fun `a quick phone reads for longer than five pictures`() {
+        val vm = scanning(Cards(listOf(version("Bear", "bbb", "9"), version("Bear", "bbb", "200"))))
+        fun frame() { SystemClock.setCurrentTimeMillis(SystemClock.elapsedRealtime() + 150); vm.onFrame(ParsedCard(listOf("Bear"), emptyList())) }
+        repeat(8) { frame() }
+        assertEquals(UiState.Idle, vm.state.value)
+        frame()
+        assertEquals(UiState.Working, vm.state.value)
+    }
+
+    @Test fun `pictures are as sharp as can be without being huge`() {
+        fun size(w: Int, h: Int) = android.util.Size(w, h)
+        val galaxy = listOf(size(4000, 3000), size(1440, 1080), size(1920, 1080), size(1440, 1440), size(640, 480))
+        assertEquals(size(1920, 1080), com.mtgscanner.app.ui.sharpEnough(galaxy).first())
+        assertEquals("nothing else to choose", listOf(size(4000, 3000)), com.mtgscanner.app.ui.sharpEnough(listOf(size(4000, 3000))))
+    }
+
+    @Test fun `a scan is saved while prices are still coming in`() = kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+        val repo = app.repository
+        fun price(id: Int, trend: Double) = com.mtgscanner.app.data.CardmarketPrice(id, null, trend, null, null, null, null)
+        fun card(id: Int) = version("Bear", "aaa", "$id").card.copy(cardmarketId = id)
+        repo.importPrices(sequenceOf(price(1, 1.0), price(99_999, 5.0)))
+        repo.recordScan(card(1))
+        val saved = java.util.concurrent.CompletableFuture<String?>()
+        repo.importPrices(sequence {
+            for (id in 1..5_000) {
+                // Halfway through, someone scans a card. Before, this waited for the import, and so for ever here.
+                if (id == 2_500) java.util.concurrent.Executors.newSingleThreadExecutor().submit {
+                    kotlinx.coroutines.runBlocking { saved.complete(repo.recordScan(card(2)).priceEur) }
+                }.get(10, java.util.concurrent.TimeUnit.SECONDS)
+                yield(price(id, 2.0))
+            }
+        })
+        assertEquals("with the price that had arrived", "2.00", saved.get())
+        assertEquals("known cards are repriced", "2.00", repo.recordScan(card(1)).priceEur)
+        assertEquals("a price that's no longer listed goes", null, repo.recordScan(card(99_999)).priceEur)
     }
 }
