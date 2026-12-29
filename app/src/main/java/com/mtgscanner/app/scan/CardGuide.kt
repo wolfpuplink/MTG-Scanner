@@ -64,14 +64,19 @@ fun ImageProxy.toCardBitmap(viewW: Int, viewH: Int, turn: Int = 0): Bitmap {
     } else raw
 
     val rotation = (imageInfo.rotationDegrees + turn).mod(360)
-    val upright = if (rotation != 0) {
-        Bitmap.createBitmap(
-            cropped, 0, 0, cropped.width, cropped.height,
-            Matrix().apply { postRotate(rotation.toFloat()) }, true
-        )
-    } else cropped
+    val onSide = rotation % 180 != 0
+    val uprightW = if (onSide) cropped.height else cropped.width
+    val uprightH = if (onSide) cropped.width else cropped.height
+    val card = if (viewW <= 0 || viewH <= 0) Rect(0, 0, uprightW, uprightH) else CardGuide.cropRectInImage(viewW, viewH, uprightW, uprightH)
+    // Only the card is turned. Turning the whole picture first takes several times as long.
+    val r = beforeTurn(card, rotation, cropped.width, cropped.height)
+    return Bitmap.createBitmap(cropped, r.left, r.top, r.width(), r.height(), Matrix().apply { postRotate(rotation.toFloat()) }, true)
+}
 
-    if (viewW <= 0 || viewH <= 0) return upright
-    val r = CardGuide.cropRectInImage(viewW, viewH, upright.width, upright.height)
-    return Bitmap.createBitmap(upright, r.left, r.top, r.width(), r.height())
+/** Where [r], a part of a picture that was turned clockwise by [rotation], was in the picture of [w] by [h] before that. */
+internal fun beforeTurn(r: Rect, rotation: Int, w: Int, h: Int): Rect = when (rotation) {
+    90 -> Rect(r.top, h - r.right, r.bottom, h - r.left)
+    180 -> Rect(w - r.right, h - r.bottom, w - r.left, h - r.top)
+    270 -> Rect(w - r.bottom, r.left, w - r.top, r.right)
+    else -> r
 }

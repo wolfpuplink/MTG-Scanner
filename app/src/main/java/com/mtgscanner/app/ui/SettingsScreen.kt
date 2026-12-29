@@ -7,6 +7,10 @@ import androidx.compose.material3.Card
 import com.mtgscanner.app.BuildConfig
 import androidx.compose.runtime.remember
 import com.mtgscanner.app.AppLook
+import com.mtgscanner.app.ScanTimes
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import com.mtgscanner.app.Brightness
 import com.mtgscanner.app.Look
 import androidx.compose.material3.FilterChip
@@ -59,6 +63,11 @@ fun SettingsScreen(alert: ValueAlert, look: AppLook, onBack: () -> Unit, onAbout
         ) {
             Section { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { LookSettings(look) } }
             Section("Scan sounds") { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { SoundSettings(alert) } }
+            Section("Scan speed") {
+                val context = LocalContext.current
+                var on by remember { mutableStateOf(ScanTimes.shown(context)) }
+                Toggle("Show scan times", "Under the scan buttons, for finding out what's slow", on) { on = it; ScanTimes.show(context, it) }
+            }
             Card(onClick = onAbout, modifier = Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {

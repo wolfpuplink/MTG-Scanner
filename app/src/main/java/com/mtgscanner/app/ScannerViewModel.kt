@@ -227,6 +227,10 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
     private var pendingInfo = emptyList<String>()
     private var pendingFrames = 0
     private var pendingSince = 0L
+    /** The last frame had another name. */
+    private var strayed = false
+    private var firstReadMs = 0L
+    private var readTotalMs = 0L
     /** Looked up by name while the small print is still being read. */
     private var early: Early? = null
 
@@ -266,7 +270,18 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
             (s is UiState.Idle || s is UiState.Added || s is UiState.Hint)
     }
 
-    fun readBlocking(bitmap: Bitmap): ParsedCard = scanner.readBlocking(bitmap)
+    /** Reads a picture that came at [startedAt]. The small print only matters once there's a name. */
+    fun readFrame(bitmap: Bitmap, size: String, startedAt: Long): ParsedCard {
+        pictureSize = size
+        return scanner.readFrame(bitmap, withInfo = pendingName != null).also { readMs = SystemClock.elapsedRealtime() - startedAt }
+    }
+
+    @Volatile private var pictureSize = ""
+    /** How long the last picture took, from the camera to its text. */
+    @Volatile private var readMs = 0L
+    private val _times = MutableStateFlow<String?>(null)
+    /** How long the last card took, if that's to be shown. */
+    val times = _times.asStateFlow()
 
     @Synchronized
     fun onFrame(parsed: ParsedCard) {
@@ -290,15 +305,26 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
         // Only act once two consecutive frames agree, which filters out blurry misreads.
         val previous = pendingName
         pendingName = name
+        if (previous != null && similarity(previous, name) < 0.8 && !strayed && pendingFrames >= 2) {
+            // One misread doesn't undo what's been read already.
+            strayed = true
+            pendingName = previous
+            return
+        }
         if (previous == null || similarity(previous, name) < 0.8) {
+            strayed = false
+            readTotalMs = readMs
             pendingInfo = parsed.info
             pendingFrames = 1
             pendingSince = now
+            firstReadMs = readMs
             // A name that was misread, or a card that's gone.
             early?.job?.cancel()
-            early = null
+            early = startEarly(parsed.nameCandidates.first())
             return
         }
+        strayed = false
+        readTotalMs += readMs
         // Different frames catch different bits of the small print, so put them together.
         val combined = parsed.withInfo(pendingInfo)
         pendingInfo = combined.info
@@ -315,8 +341,16 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
         lastAutoLookupAt = now
         lastHandledName = name
         pendingName = null
-        val begun = early
+        var begun = early
         early = null
+        // The set and number find the card by themselves, sooner than what's still being looked up.
+        if (combined.setCode != null && combined.collectorNumber != null && begun?.found == null) {
+            begun?.job?.cancel()
+            begun = null
+        }
+        val frames = pendingFrames
+        val reading = readTotalMs
+        val seenAt = pendingSince - firstReadMs
 
         _state.value = UiState.Working
         launchLookup { pack ->
@@ -324,7 +358,11 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
             when (val r = scanner.lookup(combined, pack?.setCode, begun?.found)) {
                 is ScanOutcome.Found -> {
                     lastHandledName = normaliseName(r.card.name)
-                    handleFound(r.card, pack, r.sure)
+                    val foundAt = SystemClock.elapsedRealtime()
+                    handleFound(r.card, pack, r.sure).also {
+                        _times.value = if (!ScanTimes.shown(getApplication())) null else
+                            ScanTimes.describe(SystemClock.elapsedRealtime() - seenAt, frames, reading / frames, pictureSize, foundAt - now, SystemClock.elapsedRealtime() - foundAt)
+                    }
                 }
                 is ScanOutcome.NotFound ->
                     UiState.Hint("Couldn't match “${parsed.nameCandidates.first()}”. Hold steady, or use search.")
