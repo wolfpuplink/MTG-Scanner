@@ -34,9 +34,21 @@ class CardScanner(private val client: CardLookup) {
         val parsed = CardTextParser.parse(read(bitmap), bitmap.height)
         if (parsed.nameCandidates.isEmpty() || (parsed.setCode != null && parsed.collectorNumber != null)) return parsed
         // The small print is often too small to read at this size, so look again at just that part, enlarged.
-        val strip = read(enlargeBottom(bitmap))
-        return parsed.withInfo(strip.textBlocks.flatMap { it.lines }.map { it.text.uppercase() })
+        return parsed.withInfo(readInfo(bitmap))
     }
+
+    /**
+     * Reads only the name, and the small print if [withInfo]. Much quicker than [readBlocking], as most of a card's text
+     * is in between. Falls back on the whole card if there's no name at the top. Blocks the calling thread too.
+     */
+    fun readFrame(bitmap: Bitmap, withInfo: Boolean): ParsedCard {
+        val top = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, (bitmap.height * NAME_PART).toInt().coerceAtLeast(1))
+        val name = CardTextParser.parse(read(top), bitmap.height)
+        if (name.nameCandidates.isEmpty()) return readBlocking(bitmap)
+        return if (withInfo) name.withInfo(readInfo(bitmap)) else name
+    }
+
+    private fun readInfo(bitmap: Bitmap) = read(enlargeBottom(bitmap)).textBlocks.flatMap { it.lines }.map { it.text.uppercase() }
 
     private fun read(bitmap: Bitmap) = Tasks.await(recognizer.process(InputImage.fromBitmap(bitmap, 0)))
 
@@ -109,5 +121,7 @@ class CardScanner(private val client: CardLookup) {
     private companion object {
         /** Wide enough for the small print to be a comfortable size to read. */
         const val STRIP_WIDTH = 2_000f
+        /** A little more than the parser takes names from, so that letters aren't cut through. */
+        const val NAME_PART = 0.22f
     }
 }

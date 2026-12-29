@@ -266,6 +266,8 @@ class ScanTargetTest {
         fun deck(name: String) = AddTarget.InDeck(decks.first { it.name == name }.id, name)
         val bulk = folders.first { it.name == "Bulk" }.let { AddTarget.InFolder(it.id, it.name) }
         listOf(deck("Walls"), bulk, deck("Zombies"), AddTarget.Collection, deck("Walls")).forEach(vm::setAddTarget)
+        // The tab it opens at depends on these, and they come from the database.
+        waitFor { vm.addTarget.value == deck("Walls") && vm.recent.value.size == 3 }
         var asked: String? = null
         compose.setContent {
             val target by vm.addTarget.collectAsState()

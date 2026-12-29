@@ -118,7 +118,7 @@ internal fun SoundSettings(alert: ValueAlert) {
 }
 
 @Composable
-private fun Toggle(title: String, detail: String?, on: Boolean, onChange: (Boolean) -> Unit) = Row(
+internal fun Toggle(title: String, detail: String?, on: Boolean, onChange: (Boolean) -> Unit) = Row(
     Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = onChange), verticalAlignment = Alignment.CenterVertically,
 ) {
     Column(Modifier.weight(1f).padding(end = 16.dp)) {

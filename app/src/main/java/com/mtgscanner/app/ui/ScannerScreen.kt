@@ -140,6 +140,8 @@ fun ScannerScreen(
                             ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
                         )
                     )
+                    // Pictures are 4:3 unless told otherwise, and on some phones the next size up from this is huge.
+                    .setResolutionFilter { sizes, _ -> sizes.filter { it.width * it.height <= 3_200_000 }.ifEmpty { sizes } }
                     .build()
             )
             setImageAnalysisOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
@@ -169,7 +171,7 @@ fun ScannerScreen(
                 turn.set(cameraTurn.of(screen, held))
                 if (vm.wantsFrames() && now - lastFrameAt >= vm.frameGapMs && size.width > 0) {
                     val bitmap = image.toCardBitmap(size.width, size.height, turn.get())
-                    vm.onFrame(vm.readBlocking(bitmap))
+                    vm.onFrame(vm.readFrame(bitmap, "${image.width}×${image.height}", now))
                     // The gap is a rest between frames, however long reading one takes.
                     lastFrameAt = SystemClock.elapsedRealtime()
                 }
@@ -285,6 +287,8 @@ fun ScannerScreen(
                     Text(hint.message, modifier = Modifier.padding(12.dp))
                 }
             }
+            val times by vm.times.collectAsStateWithLifecycle()
+            times?.let { Text(it, Modifier.padding(top = 8.dp).background(Ink.copy(alpha = 0.72f), RoundedCornerShape(8.dp)).padding(8.dp), color = Color.White, style = MaterialTheme.typography.bodySmall) }
             (state as? UiState.Added)?.let { added ->
                 AddedBanner(
                     added,

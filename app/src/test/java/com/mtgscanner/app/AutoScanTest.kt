@@ -23,6 +23,7 @@ import java.util.concurrent.Executors
 /** Frames are read on the camera's thread, where most of CameraX can't be used. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
+@org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
 class AutoScanTest {
     private val app = ApplicationProvider.getApplicationContext<MtgApp>()
 
@@ -177,5 +178,50 @@ class AutoScanTest {
         val vm = scanning(Cards(emptyList(), fails = true))
         assertEquals(5, vm.show())
         waitUntil("no error shown") { vm.state.value is UiState.Error }
+    }
+
+    @Test fun `one misread name doesn't start it over, but another card does`() {
+        val vm = scanning(Cards(listOf(version("Bear", "bbb", "9"), version("Bear", "bbb", "200"))))
+        fun frame(name: String) = vm.onFrame(ParsedCard(listOf(name), emptyList()))
+        repeat(4) { frame("Bear") }
+        frame("Qxzvw kjh")
+        assertEquals(UiState.Idle, vm.state.value)
+        frame("Bear")
+        assertEquals("the fifth to agree", UiState.Working, vm.state.value)
+
+        val swapped = scanning(Cards(listOf(version("Oxen", "bbb", "9"), version("Oxen", "bbb", "200"))))
+        repeat(4) { swapped.onFrame(ParsedCard(listOf("Bear"), listOf("AAA • EN"))) }
+        repeat(5) { swapped.onFrame(ParsedCard(listOf("Oxen"), emptyList())) }
+        assertEquals("counted from the second Oxen", UiState.Idle, swapped.state.value)
+        swapped.onFrame(ParsedCard(listOf("Oxen"), emptyList()))
+        assertEquals(UiState.Working, swapped.state.value)
+    }
+
+    @Test fun `the card is cut out the same as by turning the whole picture first`() {
+        val w = 40; val h = 30
+        val picture = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        for (x in 0 until w) for (y in 0 until h) picture.setPixel(x, y, android.graphics.Color.rgb(x * 6, y * 8, 99))
+        fun turned(b: android.graphics.Bitmap, r: android.graphics.Rect, by: Int) = android.graphics.Bitmap.createBitmap(
+            b, r.left, r.top, r.width(), r.height(), android.graphics.Matrix().apply { postRotate(by.toFloat()) }, true,
+        )
+        for (by in listOf(0, 90, 180, 270)) {
+            val whole = turned(picture, android.graphics.Rect(0, 0, w, h), by)
+            val part = android.graphics.Rect(4, 7, 17, 26)
+            val expected = android.graphics.Bitmap.createBitmap(whole, part.left, part.top, part.width(), part.height())
+            val got = turned(picture, com.mtgscanner.app.scan.beforeTurn(part, by, w, h), by)
+            assertEquals("$by°", expected.width to expected.height, got.width to got.height)
+            for (x in 0 until got.width) for (y in 0 until got.height) assertEquals("$by° at $x,$y", expected.getPixel(x, y), got.getPixel(x, y))
+        }
+    }
+
+    @Test fun `times are shown only when asked for`() {
+        val vm = scanning(Cards(listOf(version("Bear", "aaa", "7"))))
+        vm.show(); vm.added()
+        assertEquals(null, vm.times.value)
+        ScanTimes.show(app, true)
+        val timed = scanning(Cards(listOf(version("Bear", "aaa", "7"))))
+        timed.show(); timed.added()
+        assertTrue(timed.times.value!!, timed.times.value!!.contains("2 pictures"))
+        assertEquals("1.8s in all · 3 pictures, 0.4s each (1920×1440) · lookup 0.5s · saving 0.1s", ScanTimes.describe(1800, 3, 400, "1920×1440", 500, 60))
     }
 }
