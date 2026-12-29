@@ -1,5 +1,6 @@
 package com.mtgscanner.app
 
+import android.content.Context
 import com.mtgscanner.app.data.db.Filing
 import kotlinx.coroutines.flow.map
 import android.app.Application
@@ -106,16 +107,37 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setAddTarget(target: AddTarget) {
         _addTarget.value = target
+        remember(target)
+    }
+
+    private val prefs = app.getSharedPreferences("scan", Context.MODE_PRIVATE)
+    /** Such as "d12" for a deck and "f3" for a box, the last one used first. */
+    private val _recent = MutableStateFlow(prefs.getString("recent", null).orEmpty().split(",").filter { it.length > 1 })
+
+    /** The boxes and decks chosen lately, as far as they still exist. */
+    val recent: StateFlow<List<AddTarget>> = combine(_recent, repo.decks, repo.folders) { keys, decks, folders ->
+        val there = decks.associate { "d${it.id}" to AddTarget.InDeck(it.id, it.name) } + folders.associate { "f${it.id}" to AddTarget.InFolder(it.id, it.name) }
+        keys.mapNotNull { there[it] }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private fun remember(target: AddTarget) {
+        val key = when (target) {
+            is AddTarget.InDeck -> "d${target.id}"
+            is AddTarget.InFolder -> "f${target.id}"
+            else -> return
+        }
+        _recent.value = (listOf(key) + (_recent.value - key)).take(MAX_RECENT)
+        prefs.edit().putString("recent", _recent.value.joinToString(",")).apply()
     }
 
     fun addToNewDeck(name: String) {
         if (name.isBlank()) return
-        viewModelScope.launch { _addTarget.value = AddTarget.InDeck(repo.createDeck(name), name.trim()) }
+        viewModelScope.launch { setAddTarget(AddTarget.InDeck(repo.createDeck(name), name.trim())) }
     }
 
     fun addToNewFolder(name: String) {
         if (name.isBlank()) return
-        viewModelScope.launch { _addTarget.value = AddTarget.InFolder(repo.createFolder(name), name.trim()) }
+        viewModelScope.launch { setAddTarget(AddTarget.InFolder(repo.createFolder(name), name.trim())) }
     }
 
     // ---------- Pack mode ----------
@@ -326,5 +348,6 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
     private companion object {
         /** Most frames to read before looking a card up. They're about a third of a second apart. */
         const val MAX_FRAMES = 5
+        const val MAX_RECENT = 8
     }
 }

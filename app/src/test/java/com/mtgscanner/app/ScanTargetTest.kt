@@ -18,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
@@ -30,6 +31,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import com.mtgscanner.app.data.Card
 import com.mtgscanner.app.data.parseCard
+import com.mtgscanner.app.ui.PlaceContent
 import com.mtgscanner.app.ui.ScanControls
 import com.mtgscanner.app.ui.SettingsScreen
 import kotlinx.coroutines.flow.first
@@ -175,6 +177,12 @@ class ScanTargetTest {
         compose.onNodeWithText("Atraxa, Praetors' Voice superfriends").performClick()
         compose.waitUntilAtLeastOneExists(hasText("To: Atraxa, Praetors' Voice superfriends"), 10_000)
         shot("6-scan")
+        compose.onNodeWithText("To: Atraxa, Praetors' Voice superfriends").performClick()
+        compose.waitUntilAtLeastOneExists(hasText("Sort later"), 10_000)
+        shot("place-sheet")
+        compose.onNodeWithText("Just look up").performClick()
+        compose.waitUntilDoesNotExist(hasText("Sort later"), 10_000)
+        assertEquals(AddTarget.None, vm.addTarget.value)
 
         compose.onNodeWithContentDescription("Settings").performClick()
         compose.waitUntilAtLeastOneExists(isToggleable(), 10_000)
@@ -185,6 +193,55 @@ class ScanTargetTest {
         compose.onNodeWithText("Test").performScrollTo().performClick()
         assertEquals(1, played.size)
         shot("7-settings")
+    }
+
+    @Test fun `many boxes and decks are searched, and those used lately come first`() {
+        val boxes = listOf("Bulk", "Trades", "Red folder", "Black binder")
+        val names = listOf("Dragons", "Walls", "Superfriends", "Swamp things", "Warriors", "Sea & Sky", "Zombies", "Artifacts", "Aristocrats", "Landfall", "Lifegain", "Goblins")
+        runBlocking { boxes.forEach { repo.createFolder(it) }; names.forEach { repo.createDeck(it) } }
+        val folders = runBlocking { repo.folders.first() }
+        val decks = runBlocking { repo.decks.first() }
+        fun deck(name: String) = AddTarget.InDeck(decks.first { it.name == name }.id, name)
+        val bulk = folders.first { it.name == "Bulk" }.let { AddTarget.InFolder(it.id, it.name) }
+        listOf(deck("Walls"), bulk, deck("Zombies"), AddTarget.Collection, deck("Walls")).forEach(vm::setAddTarget)
+        var asked: String? = null
+        compose.setContent {
+            val target by vm.addTarget.collectAsState()
+            val recent by vm.recent.collectAsState()
+            AppTheme {
+                Surface {
+                    PlaceContent(
+                        "Where should scans go?", listOf("Sort later" to AddTarget.Session, "Collection" to AddTarget.Collection, "Just look up" to AddTarget.None),
+                        folders, decks, onPick = vm::setAddTarget, onNew = { asked = it }, target, recent,
+                    )
+                }
+            }
+        }
+        assertEquals(listOf(deck("Walls"), deck("Zombies"), bulk), vm.recent.value)
+        compose.onNodeWithText("Decks (12)").assertIsSelected()
+        shot("place-decks")
+        compose.onNodeWithText("Zombies").performClick()
+        compose.waitUntil(10_000) { vm.addTarget.value == deck("Zombies") }
+        compose.onNodeWithText("Boxes (4)").performClick()
+        compose.waitUntilAtLeastOneExists(hasText("Black binder"), 10_000)
+        compose.onNodeWithText("New box…").performClick()
+        assertEquals("box", asked)
+
+        compose.onNode(hasSetTextAction()).performTextReplacement("sw")
+        compose.waitUntilDoesNotExist(hasText("Black binder"), 10_000)
+        compose.onNodeWithText("Used lately").assertDoesNotExist()
+        compose.onNodeWithText("Swamp things").performClick()
+        compose.waitUntil(10_000) { vm.addTarget.value == deck("Swamp things") }
+        compose.onNode(hasSetTextAction()).performTextReplacement("red")
+        compose.onNodeWithText("Red folder").assertExists()
+        shot("place-search")
+        compose.onNode(hasSetTextAction()).performTextReplacement("nope")
+        compose.onNodeWithText("Nothing is called “nope”.").assertExists()
+
+        // A deleted deck is no longer among those used lately, and they're kept when the app closes.
+        runBlocking { repo.deleteDeck(deck("Walls").id) }
+        val next = ScannerViewModel(app)
+        compose.waitUntil(10_000) { shadowOf(Looper.getMainLooper()).idle(); next.recent.value == listOf(deck("Swamp things"), deck("Zombies"), bulk) }
     }
 
     private fun shot(name: String) {

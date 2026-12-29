@@ -4,26 +4,16 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.OutlinedButton
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Inventory2
-import androidx.compose.material.icons.filled.Style
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -41,7 +31,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -237,7 +226,7 @@ fun SessionScreen(sessionId: Long, library: LibraryViewModel, onBack: () -> Unit
 private fun SessionCardItem.whereabouts(): String =
     deckName ?: folderName ?: if (filing.owned) "Collection" else "Not put away"
 
-/** Lists the places cards can go. New folders and decks are named in a second dialog. */
+/** Lists the places cards can be moved to. */
 @Composable
 internal fun DestinationDialog(
     title: String,
@@ -249,52 +238,6 @@ internal fun DestinationDialog(
     onNewFolder: (String) -> Unit,
     onNewDeck: (String) -> Unit = {},
     onDismiss: () -> Unit,
-) {
-    var naming by remember { mutableStateOf<String?>(null) } // "box" or "deck"
-    naming?.let { kind ->
-        NameDialog(
-            title = "New $kind",
-            initial = "",
-            confirmLabel = "Create",
-            onConfirm = { if (kind == "deck") onNewDeck(it) else onNewFolder(it) },
-            onDismiss = { naming = null },
-            fieldLabel = if (kind == "deck") "Deck name" else "Box name",
-        )
-        return
-    }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            Column {
-                LazyColumn(Modifier.weight(1f, fill = false).heightIn(max = 420.dp)) {
-                    if (collection) item { PlaceRow(Icons.Filled.Inventory2, "Collection, unsorted") { onPick(AddTarget.Collection) } }
-                    items(folders, key = { "f${it.id}" }) {
-                        PlaceRow(Icons.Filled.Folder, it.name) { onPick(AddTarget.InFolder(it.id, it.name)) }
-                    }
-                    item { PlaceRow(Icons.Filled.Add, "New box…") { naming = "box" } }
-                    if (decks != null) {
-                        items(decks, key = { "d${it.id}" }) {
-                            PlaceRow(Icons.Filled.Style, it.name) { onPick(AddTarget.InDeck(it.id, it.name)) }
-                        }
-                        item { PlaceRow(Icons.Filled.Add, "New deck…") { naming = "deck" } }
-                    }
-                }
-            }
-        },
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
-}
-
-@Composable
-private fun PlaceRow(icon: ImageVector, label: String, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 13.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.width(14.dp))
-        Text(label, style = MaterialTheme.typography.bodyLarge)
-    }
-}
+) = PlaceSheet(
+    title, if (collection) listOf("Collection, unsorted" to AddTarget.Collection) else emptyList(), folders, decks, onPick, onNewFolder, onNewDeck, onDismiss = onDismiss,
+)
