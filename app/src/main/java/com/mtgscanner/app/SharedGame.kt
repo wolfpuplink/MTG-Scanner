@@ -162,7 +162,7 @@ class SharedGame(
             val arrived = before.sent != null && online?.saves()?.get(login.uid) == before.sent
             val agreed = if (arrived) before.sentGame else before.agreed
             val merged = if (there == null || agreed == null) local else mergeGames(agreed, local, there)
-            val people = (merged.seats.mapNotNull { it.friendId } + host).distinct().sorted()
+            val people = (merged.phones + host).distinct().sorted()
             val listed = !before.mine || online != null && online.fields["players"] == people && online.text("table") == before.table
             if (merged != there || !listed) {
                 val id = newId()

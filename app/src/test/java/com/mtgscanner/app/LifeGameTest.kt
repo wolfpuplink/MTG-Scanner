@@ -246,12 +246,12 @@ class LifeGameTest {
         var g by mutableStateOf(decks)
         val saved = mutableListOf<Int?>()
         var resets = 0
-        compose.setContent { androidx.compose.runtime.key(g) { EndGameContent(g, { w, _ -> saved += w }, { resets++ }) } }
-        compose.onNodeWithText("Save result and reset").performClick()
+        compose.setContent { androidx.compose.runtime.key(g) { EndGameContent(g, { w, _, _ -> saved += w }, { resets++ }) } }
+        compose.onNodeWithText("Save and reset").performClick()
         compose.onNodeWithText("It was a draw").performClick()
-        compose.onNodeWithText("Save result and reset").performClick()
+        compose.onNodeWithText("Save and reset").performClick()
         compose.runOnIdle { g = decks.changeLife(0, -40) }
-        compose.onNodeWithText("Save result and reset").performScrollTo().performClick()
+        compose.onNodeWithText("Save and reset").performScrollTo().performClick()
         compose.onNodeWithText("Reset without saving").performClick()
         compose.runOnIdle { assertEquals(listOf(null, 1) to 1, saved to resets) }
     }
@@ -276,7 +276,7 @@ class LifeGameTest {
         val second = ready.finish(0, 60_000L * 50).last!!
         assertEquals(10 to listOf(2, 0, 0), second.minutes to second.wins)
         assertEquals(listOf(2, 1, 0), ready.finish(0, 60_000L * 50).finish(1, 60_000L * 90).last!!.wins)
-        assertEquals("others play now", listOf(0, 0, 1), ready.withSeats(ready.seats.reversed()).finish(2, 60_000L * 50).last!!.wins)
+        assertEquals("whatever their seats", listOf(0, 0, 2), ready.withSeats(ready.seats.reversed()).finish(2, 60_000L * 50).last!!.wins)
     }
 
     @Test fun `the host sees who won and can start without the others`() {
@@ -285,7 +285,7 @@ class LifeGameTest {
             friendly.finish(0, 1).changeDamage(1, 0, 0, 21).changeLife(2, -40).changePoison(1, 3).changeCasts(0, 0, 2).finish(0, now),
         )
         compose.setContent {
-            com.mtgscanner.app.ui.AppTheme { com.mtgscanner.app.ui.GameOver(g, "ann", 0, null, { g = g.seenLast("ann", 1) }, {}, onSkip = { g = g.dontWait() }) }
+            com.mtgscanner.app.ui.AppTheme { com.mtgscanner.app.ui.GameOver(g, "ann", "ann", null, { g = g.seenLast("ann", 1) }, {}, onSkip = { g = g.dontWait() }) }
         }
         listOf("You won!", "Winner · Elves", "3rd · Commander damage", "2nd · No life left", "1 h 34 min", "You, 21", "You, 2", "Bo, 3", "You 2, Cy 0, Bo 0").forEach { compose.onNodeWithText(it).assertExists(it) }
         compose.onNodeWithText("OK").performClick()
@@ -349,5 +349,46 @@ class LifeGameTest {
         compose.setContent { GameBoard(game(2), {}, {}, {}, {}) }
         fun top(name: String) = compose.onNodeWithContentDescription("$name, 40 life", useUnmergedTree = true).getBoundsInRoot().top
         assertTrue(top("P1") > top("P2"))
+    }
+
+    @Test fun `whoever left isn't in the next game`() {
+        val g = game(5).swapPlaces(0, 4).setGone(1)
+        assertEquals("nothing has been counted", false, g.started)
+        assertEquals(g, LifeGame.fromJson(g.toJson()))
+        val next = g.reset(5)
+        assertEquals(listOf("P1", "P3", "P4", "P5"), next.seats.map { it.name })
+        assertEquals(listOf(0, 1, 2, 3), next.table.sorted())
+        // Around the table it's the same order as before, without them.
+        fun LifeGame.around() = turnOrder().map { seats[it].name }.let { n -> val at = n.indexOf("P1"); n.drop(at) + n.take(at) }
+        assertEquals(g.around() - "P2", next.around())
+        assertEquals(listOf("P1", "Player 1"), game(2).setGone(1).reset(5).seats.map { it.name })
+
+        // They still get their result, but their phone is done.
+        val over = friendly.setGone(2).finish(0, 60_000, stop = true)
+        assertEquals(listOf("Ann", "Bo") to listOf("bo"), over.seats.map { it.name } to over.phones)
+        assertEquals(3, over.last!!.game.players.size)
+        assertEquals("chosen by the host", listOf("cy", "bo"), friendly.finish(0, 60_000, staying = listOf(0, 2)).phones)
+        assertEquals(true to false, over.last!!.stopped to over.carryOn().last!!.stopped)
+        assertEquals(false, mergeGames(over, over.carryOn(), over.seenLast("bo", 3)).last!!.stopped)
+        assertEquals(true, mergeGames(friendly, friendly.changeLife(0, -1), friendly.setGone(1)).players[1].gone)
+    }
+
+    @Test fun `the end of a game can lead back to the players`() {
+        val g = game(3).withSeats(listOf(Seat("A", 1, "Elves"), Seat("B"), Seat("C"))).setGone(2)
+        val chosen = mutableListOf<Any?>()
+        compose.setContent { com.mtgscanner.app.ui.AppTheme { androidx.compose.material3.Surface { EndGameContent(g, { w, _, n -> chosen += w; chosen += n }, { chosen += it }) } } }
+        fun next(again: Boolean, vararg seats: Int) = com.mtgscanner.app.ui.NextGame(again, seats.toList())
+        compose.onNodeWithText("A · Elves").performClick()
+        compose.waitForIdle()
+        val view = compose.activity.window.decorView
+        val b = android.graphics.Bitmap.createBitmap(view.width, view.height, android.graphics.Bitmap.Config.ARGB_8888)
+        compose.runOnUiThread { view.draw(android.graphics.Canvas(b)) }
+        java.io.File("build/screens/end-game.png").apply { parentFile!!.mkdirs() }.outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        compose.onNodeWithText("Save and reset").performScrollTo().performClick()
+        compose.onNodeWithText("Save and return to players").performScrollTo().performClick()
+        compose.onNodeWithText("C (left)").performScrollTo().performClick()
+        compose.onNodeWithText("Reset without saving").performScrollTo().performClick()
+        compose.onNodeWithText("C (left)").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(listOf<Any?>(0, next(true, 0, 1), 0, next(false, 0, 1), next(true, 0, 1, 2)), chosen) }
     }
 }
