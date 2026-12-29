@@ -11,6 +11,7 @@ import com.mtgscanner.app.sync.FirebaseProject
 import com.mtgscanner.app.sync.FirstSync
 import com.mtgscanner.app.sync.LoggedOutException
 import com.mtgscanner.app.sync.Login
+import com.mtgscanner.app.sync.Write
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -25,6 +26,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.io.IOException
+import java.security.MessageDigest
 
 data class AccountState(
     /** Null when logged out. */
@@ -45,6 +47,8 @@ class AccountManager(
     private val repo: Repository,
     folder: File,
     project: FirebaseProject = FirebaseProject.LIVE,
+    /** Where the server can reach this phone, if it can. */
+    private val phoneToken: suspend () -> String? = { null },
 ) {
     /** False until there's a Firebase project to keep accounts in. */
     val available = project.id.isNotEmpty()
@@ -59,6 +63,8 @@ class AccountManager(
     val news = News(context, repo, firebase, friends) { login }
     fun checkNews() { if (available) scope.launch { news.check() } }
     val uid get() = login?.uid
+    /** Whose phone the server knows this as, and whether it's to be woken. */
+    @Volatile private var registered: Pair<String, Boolean>? = null
     /** The game that friends count along with, on either side. */
     val game get() = friends.game
 
@@ -101,6 +107,7 @@ class AccountManager(
             prefs.edit { putLong("savedAt", now) }
             _state.update { it.copy(savedAt = now, choosing = false) }
             friends.afterSync()
+            register()
             repo.downloadMissingCards { left -> _state.update { it.copy(cardsToGet = left) } }
         } catch (e: CancellationException) {
             throw e
@@ -135,6 +142,23 @@ class AccountManager(
         start(firebase.signUp(email.trim(), password).also { friends.setFirstName(it.uid, name) })
     }
 
+    /** Called for a new token too. */
+    fun registerPhone() { registered = null; if (available) scope.launch { register() } }
+
+    /** Tells the server where to reach this phone, or no longer to. Without it, the phone still looks for news now and then. */
+    private suspend fun register(wanted: Boolean = news.wanted()) {
+        val current = login ?: return
+        if (registered == current.uid to wanted) return
+        try {
+            val token = phoneToken() ?: return
+            val id = MessageDigest.getInstance("SHA-256").digest(token.toByteArray()).joinToString("") { "%02x".format(it) }.take(32)
+            firebase.write(current, listOf(Write("devices/${current.uid}/phones/$id", if (wanted) mapOf("token" to token) else null)))
+            registered = current.uid to wanted
+        } catch (e: IOException) {
+            // Tried again after the next sync.
+        }
+    }
+
     private suspend fun start(new: Login) {
         // Whoever was logged in before keeps their own.
         sync.switchTo(new)
@@ -158,6 +182,7 @@ class AccountManager(
         login?.takeIf { !_state.value.choosing }?.let {
             try { sync.sync(it) } catch (e: IOException) { } catch (e: ChoiceNeededException) { }
         }
+        register(wanted = false)
         clearLogin()
         friends.forget()
         _state.value = AccountState()
@@ -187,6 +212,7 @@ class AccountManager(
 
     private fun clearLogin() {
         login = null
+        registered = null
         prefs.edit { clear() }
         news.clear()
     }

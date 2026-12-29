@@ -104,6 +104,9 @@ dependencies {
     implementation("com.squareup.moshi:moshi:1.15.1") // streaming JSON for the price guide
     implementation("io.coil-kt:coil-compose:2.7.0")
 
+    // Being woken when there's news from friends
+    implementation("com.google.firebase:firebase-messaging:24.1.0")
+
     // Navigation
     implementation("androidx.navigation:navigation-compose:2.8.5")
 

@@ -63,7 +63,7 @@ class FriendsTest {
         val account = AccountManager(
             object : ContextWrapper(context) {
                 override fun getSharedPreferences(file: String, mode: Int) = super.getSharedPreferences("$phone-$file", mode)
-            }, repo, File(context.cacheDir, phone), project,
+            }, repo, File(context.cacheDir, phone), project, phoneToken = { "token of $phone" },
         )
         val friends get() = account.friends
         val state get() = friends.state.value
@@ -370,6 +370,28 @@ class FriendsTest {
         until("closed") { bo.state.hosting == null }; bo.profile()
         ann.look()
         assertEquals("the game is gone", emptySet<Any>(), told())
+    }
+
+    @Test fun `the server knows the phone until logging out`() {
+        fun phones() = fake?.paths().orEmpty().filter { it.startsWith("devices/") }
+        val ann = Person("Ann")
+        until("registered") { fake == null || phones().size == 1 }
+        ann.account.logOut()
+        until("logged out") { ann.account.uid == null && !ann.account.state.value.working }
+        assertEquals(emptyList<String>(), phones())
+        // Deleting the account leaves nothing either.
+        val bo = Person("Bo")
+        until("registered") { fake == null || phones().size == 1 }
+        bo.account.deleteAccount("password1")
+        until("deleted") { bo.account.uid == null && !bo.account.state.value.working }
+        assertEquals(emptyList<String>(), phones())
+        // Once the server has woken the phone, it looks for itself less often.
+        val jobs = context.getSystemService(android.app.job.JobScheduler::class.java)
+        NewsJob.start(context, true)
+        val often = jobs.getPendingJob(NewsJob.REGULAR)!!.intervalMillis
+        NewsJob.start(context, true, pushed = true)
+        assertEquals(listOf(NewsJob.REGULAR), jobs.allPendingJobs.map { it.id })
+        assertTrue(jobs.getPendingJob(NewsJob.REGULAR)!!.intervalMillis > often)
     }
 
     @Test fun `the phone keeps looking after the app is left`() {
@@ -701,6 +723,13 @@ class FriendsTest {
         client.write(b, listOf(like(b)))
         refused("liking twice", b, like(b, id = "c1_x"))
         refused("a like for someone else", b, like(a, "n0"))
+        fun device(of: Login, token: String = "t") = Write("devices/${of.uid}/phones/p", mapOf("token" to token))
+        client.write(a, listOf(device(a)))
+        assertEquals("t", client.find(a, "devices/${a.uid}/phones").single().text("token"))
+        refused("a phone for someone else", b, device(a))
+        refused("an endless token", a, device(a, "x".repeat(1001)))
+        assertTrue(runCatching { client.find(b, "devices/${a.uid}/phones") }.exceptionOrNull() is NotAllowedException)
+        client.write(a, listOf(Write("devices/${a.uid}/phones/p", null)))
         refused("a stranger's like", c, like(c, "n2"))
         refused("taking back someone else's like", b, Write("reviews/${a.uid}/likes/c1_${a.uid}", null))
         client.write(a, listOf(Write("reviews/${a.uid}/likes/c1_${b.uid}", null), Write("reviews/${a.uid}/comments/c4", null)))

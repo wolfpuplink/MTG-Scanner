@@ -27,8 +27,8 @@ enum class NewsKind(val id: String, val label: String, /** What the keys start w
 }
 
 /**
- * Notifications of what friends do. There's no server that could send them, so the phone looks for itself: now and then
- * while the app is open, and through [NewsJob] when it isn't. Everything is told once.
+ * Notifications of what friends do. The server only says that there's something, through [NewsPush]. In case it doesn't,
+ * the phone looks now and then too: while the app is open, and through [NewsJob] when it isn't. Everything is told once.
  */
 class News(
     private val context: Context, private val repo: Repository, private val firebase: FirebaseClient, private val friends: FriendsManager,
@@ -41,6 +41,11 @@ class News(
     private val lock = Mutex()
     private val _on = MutableStateFlow(NewsKind.entries.filter { prefs.getBoolean(it.id, true) }.toSet())
     val on = _on.asStateFlow()
+
+    /** Whether the server has ever woken this phone. Then there's less need to look. */
+    var pushed: Boolean
+        get() = prefs.getBoolean("pushed", false)
+        set(value) = prefs.edit { putBoolean("pushed", value) }
 
     /** While the app is in view it shows invitations itself. */
     @Volatile var appShown = false

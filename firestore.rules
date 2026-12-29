@@ -175,6 +175,13 @@ service cloud.firestore {
       allow delete: if request.auth != null && get(/databases/$(database)/documents/groups/$(resource.data.group)).data.owner == me();
     }
 
+    // Where to reach someone's phones. Only the server in functions/ sees those of others.
+    match /devices/{uid}/phones/{phone} {
+      allow read, delete: if isMe(uid);
+      allow create, update: if isMe(uid) && request.resource.data.keys().hasOnly(['token'])
+        && request.resource.data.token is string && request.resource.data.token.size() <= 1000;
+    }
+
     // Results of games that were counted on a friend's phone.
     match /inbox/{uid}/results/{result} {
       allow read, delete: if isMe(uid);

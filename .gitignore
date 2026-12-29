@@ -8,3 +8,6 @@
 /captures/
 .externalNativeBuild/
 .cxx/
+node_modules/
+firebase-debug.log
+firestore-debug.log

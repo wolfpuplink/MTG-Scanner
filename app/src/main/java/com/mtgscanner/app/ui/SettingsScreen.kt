@@ -102,7 +102,7 @@ private fun NotificationSettings(account: AccountManager) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (allowed) {
                 NewsKind.entries.forEach { kind -> Toggle(kind.label, null, kind in on) { account.news.set(kind, it) } }
-                Text(
+                if (!account.news.pushed) Text(
                     "While ScryWolf is closed, your phone checks about every 15 minutes, so they can come a little late.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

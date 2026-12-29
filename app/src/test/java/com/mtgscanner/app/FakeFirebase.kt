@@ -84,7 +84,7 @@ class FakeFirebase : Dispatcher() {
         fun allowed(name: String, reading: Boolean = false, write: JSONObject? = null): Boolean {
             val p = name.substringAfter("/documents/").split("/")
             return when (p[0]) {
-                "users" -> p[1] == uid
+                "users", "devices" -> p[1] == uid
                 "profiles" -> p[1] == uid || reading && friendship(p[1]) != null
                 "codes" -> true
                 "friends" -> uid in p[1].split("_")
