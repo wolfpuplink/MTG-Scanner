@@ -93,7 +93,7 @@ private object Routes {
     const val BOX = "box/{id}"
     const val PACK = "pack/{id}"
     const val SCAN_PACK = "pack/{id}/scan"
-    const val CARD = "card/{id}"
+    const val CARD = "card/{id}?scan={scan}"
     const val DECK = "deck/{id}"
     const val DECK_IMPORT = "decks/import"
     const val LIFE = "life"
@@ -135,7 +135,8 @@ private object Routes {
     fun box(id: Long) = "box/$id"
     fun pack(id: Long) = "pack/$id"
     fun scanPack(id: Long) = "pack/$id/scan"
-    fun card(id: String) = "card/$id"
+    /** With [scan], the card in a session that it was opened from, choosing another version changes that one. */
+    fun card(id: String, scan: Long = 0) = "card/$id?scan=$scan"
     fun deck(id: Long) = "deck/$id"
     fun set(code: String) = "set/$code"
     fun folder(id: Long) = "folder/$id"
@@ -439,7 +440,7 @@ fun AppNav(
                         AddToFolderScreen(folderId, library, onDone = { nav.popBackStack() }, onAddNew = { nav.navigate(Routes.addToBox(folderId)) })
                     }
                     composable(Routes.SESSION, arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
-                        SessionScreen(entry.arguments?.getLong("id") ?: 0L, library, onBack = { nav.popBackStack() }, openCard)
+                        SessionScreen(entry.arguments?.getLong("id") ?: 0L, library, onBack = { nav.popBackStack() }, onOpenCard = { nav.navigate(Routes.card(it.card.id, it.sessionCardId)) })
                     }
                     composable(Routes.DECKS) { 
                         DecksScreen(
@@ -486,14 +487,19 @@ fun AppNav(
                             onImported = { nav.navigate(Routes.deck(it)) { popUpTo(Routes.DECKS) } },
                         )
                     }
-                    composable(Routes.CARD, arguments = listOf(navArgument("id") { type = NavType.StringType })) { entry ->
+                    composable(
+                        Routes.CARD,
+                        arguments = listOf(navArgument("id") { type = NavType.StringType }, navArgument("scan") { type = NavType.LongType; defaultValue = 0L }),
+                    ) { entry ->
+                        val scan = entry.arguments?.getLong("scan") ?: 0L
                         CardDetailScreen(
                             cardId = entry.arguments?.getString("id").orEmpty(),
                             library = library,
                             onBack = { nav.popBackStack() },
                             onOpenDeck = openDeck,
                             onOpenFolder = openFolder,
-                            onShowVersion = { nav.navigate(Routes.card(it)) { popUpTo(Routes.CARD) { inclusive = true } } },
+                            onShowVersion = { nav.navigate(Routes.card(it, scan)) { popUpTo(Routes.CARD) { inclusive = true } } },
+                            scan = scan.takeIf { it > 0 },
                         )
                     }
                     composable(Routes.DECK, arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->

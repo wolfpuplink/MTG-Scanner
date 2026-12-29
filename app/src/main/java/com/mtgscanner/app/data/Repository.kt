@@ -269,14 +269,26 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
         }
     }
 
+    /** Turns a scanned card into [version], wherever it has been put. Returns whether it's still there to be changed. */
+    suspend fun setScanVersion(sessionCardId: Long, version: Printing): Boolean = db.withTransaction {
+        val scanned = dao.getSessionCard(sessionCardId) ?: return@withTransaction false
+        saveCard(version.card)
+        replaceCopy(Place.InSession(sessionCardId), scanned.cardId, scanned.foil, version.card.id, version.finish(scanned.foil))
+        if (scanned.cardId != version.card.id) dao.correctHistory(scanned.cardId, version.card.id)
+        true
+    }
+
     private suspend fun replaceOne(place: Place, oldId: String, oldFoil: Boolean, newId: String, newFoil: Boolean) {
         db.withTransaction {
             if (place is Place.InSession) {
                 val scanned = dao.getSessionCard(place.sessionCardId) ?: return@withTransaction
                 val filing = scanned.filing
+                // It may have been moved by hand since, in which case it's found through the collection.
                 when {
-                    filing.deckId != null -> replaceAt(Place.InDeck(filing.deckId), oldId, oldFoil, newId, newFoil)
-                    filing.folderId != null -> replaceAt(Place.InFolder(filing.folderId), oldId, oldFoil, newId, newFoil)
+                    filing.deckId != null && dao.getDeckCards(filing.deckId, oldId).any { it.foil == oldFoil } ->
+                        replaceAt(Place.InDeck(filing.deckId), oldId, oldFoil, newId, newFoil)
+                    filing.folderId != null && dao.getFolderCards(oldId, oldFoil).any { it.folderId == filing.folderId } ->
+                        replaceAt(Place.InFolder(filing.folderId), oldId, oldFoil, newId, newFoil)
                     filing.owned -> replaceAt(Place.Collection, oldId, oldFoil, newId, newFoil)
                 }
                 dao.updateSessionCard(scanned.copy(cardId = newId, foil = newFoil))
@@ -338,7 +350,7 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
         folders.forEach { adjustFolder(it, newId, newFoil, 1) }
     }
 
-    /** Everywhere a copy of the card is kept. Copies in packs, folders and decks are also owned, so they're only listed once. */
+    /** Everywhere a copy of the card is kept, scans included. Copies in packs, folders and decks are also owned, so they're only listed once. */
     suspend fun copies(cardId: String): List<Copy> {
         val packs = dao.getPackPlaces(cardId)
         val folders = dao.observeFoldersForCard(cardId).first()
@@ -353,7 +365,8 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
             val pack = (if (it.pack.topper) "Box topper " else "Pack ") + it.pack.number
             Copy(Place.InPack(it.packCardId), "$pack, ${it.boxName}", it.foil)
         } + folders.map { Copy(Place.InFolder(it.folderId), it.name, it.foil) } + loose.filter { it.quantity > 0 }.map { Copy(Place.Collection, "Collection", it.foil) } +
-            decks.map { Copy(Place.InDeck(it.deckId), it.name, it.foil) }
+            decks.map { Copy(Place.InDeck(it.deckId), it.name, it.foil) } +
+            dao.getUnfiled(cardId).map { Copy(Place.InSession(it.id), "Scanned, not put away", it.foil) }
     }
 
     /** Re-fetches a card from Scryfall (mainly to update prices). Returns false if it couldn't. */
