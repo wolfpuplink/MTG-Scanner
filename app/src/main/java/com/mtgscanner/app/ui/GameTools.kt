@@ -122,7 +122,7 @@ internal enum class GameTool(val label: String, val icon: ImageVector) {
 /** One of the tools, over the whole board. */
 @Composable
 internal fun ToolPage(
-    tool: GameTool, game: LifeGame, colours: List<Color>, change: (LifeGame.() -> LifeGame) -> Unit, sideways: Boolean,
+    tool: GameTool, game: LifeGame, colours: List<Color>, change: (LifeGame.() -> LifeGame) -> Unit,
     log: List<LogEntry>, onUndo: (LogEntry) -> Unit, cards: GameCards?, onClose: () -> Unit,
 ) {
     BackHandler(onBack = onClose)
@@ -135,7 +135,7 @@ internal fun ToolPage(
             }
             when (tool) {
                 GameTool.FIRST -> Unit
-                GameTool.TIMER -> Page { TurnTimer(game, colours, change, sideways) }
+                GameTool.TIMER -> Page { TurnTimer(game, colours, change) }
                 GameTool.DICE -> Page { Dice() }
                 GameTool.LOG -> Log(game, colours, log, onUndo)
                 GameTool.CARDS -> if (cards != null) CardLookup(cards)
@@ -164,13 +164,13 @@ internal fun ticking(running: Boolean): Long {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TurnTimer(game: LifeGame, colours: List<Color>, change: (LifeGame.() -> LifeGame) -> Unit, sideways: Boolean) {
+private fun TurnTimer(game: LifeGame, colours: List<Color>, change: (LifeGame.() -> LifeGame) -> Unit) {
     val turn = game.extras?.turn
     if (turn == null) {
         var first by rememberSaveable { mutableIntStateOf(0) }
         Text("Who takes the first turn?", style = MaterialTheme.typography.titleMedium)
         Choices(game.seats.map { it.name }, first) { first = it }
-        Button(onClick = { change { startTurns(first, System.currentTimeMillis(), reversed = sideways) } }) { Text("Start turn 1") }
+        Button(onClick = { change { startTurns(first, System.currentTimeMillis()) } }) { Text("Start turn 1") }
         Quiet("A clock shows next to the name of whoever's turn it is. Tap it to pass the turn, clockwise around the phone. Players who are out are skipped.")
         return
     }
@@ -203,7 +203,7 @@ private fun TurnTimer(game: LifeGame, colours: List<Color>, change: (LifeGame.()
     }
     Quiet("Tap a player if it's really their turn.")
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TextButton(onClick = { change { reverseTurns() } }) { Text(if (turn.reversed != sideways) "Go clockwise" else "Go anticlockwise") }
+        TextButton(onClick = { change { reverseTurns() } }) { Text(if (turn.reversed) "Go clockwise" else "Go anticlockwise") }
         TextButton(onClick = { change { stopTurns() } }) { Text("Stop the timer") }
     }
 }

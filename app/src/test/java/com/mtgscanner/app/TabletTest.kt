@@ -30,8 +30,10 @@ import androidx.compose.ui.test.waitUntilAtLeastOneExists
 import com.mtgscanner.app.scan.turnToScreen
 import com.mtgscanner.app.ui.AppNav
 import com.mtgscanner.app.ui.AppTheme
-import com.mtgscanner.app.ui.seatRotation
-import com.mtgscanner.app.ui.seatRows
+import com.mtgscanner.app.data.turnOrder
+import com.mtgscanner.app.ui.placeRotation
+import com.mtgscanner.app.ui.placeRows
+import com.mtgscanner.app.ui.rowsFrom
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -88,17 +90,36 @@ class TabletTest {
         compose.onNodeWithText("Player 1").performTextReplacement("Ann")
         assertTrue("${box("Start game")}", box("Ann").let { it.left.value > 300 && it.right.value < 1200 })
         compose.onNodeWithText("Start game").performClick()
-        compose.waitUntilAtLeastOneExists(hasText("Ann"), 10_000)
+        compose.waitUntilAtLeastOneExists(hasText("Where's everyone sitting?"), 10_000)
+        compose.onNodeWithText("Done").performClick()
         fun top(player: String) = compose.onNodeWithContentDescription("$player, 40 life").getUnclippedBoundsInRoot().top.value < 462
-        assertEquals(listOf(true, false, true, false), listOf("Ann", "Player 2", "Player 3", "Player 4").map(::top))
+        assertEquals(listOf(false, true, false, true), listOf("Ann", "Player 2", "Player 3", "Player 4").map(::top))
     }
 
     @Test fun `everyone has the same neighbours whichever way the tablet is held`() {
-        assertEquals(listOf(listOf(0, 2, 4), listOf(1, 3)), seatRows(5, null, sideways = true))
-        assertEquals(listOf(listOf(0), listOf(1)), seatRows(2, null, sideways = true))
-        assertEquals("one's own seat is at the bottom", listOf(listOf(0, 2, 3), listOf(1)), seatRows(4, 1, sideways = true))
-        assertEquals(listOf(180, 0, 180, 0), (0..3).map { seatRotation(4, it, sideways = true) })
-        assertEquals(listOf(90, 270, 90, 270), (0..3).map { seatRotation(4, it) })
+        assertEquals(listOf(listOf(1, 3), listOf(0, 2, 4)), placeRows(5, sideways = true))
+        // Of two, the first is at the bottom.
+        listOf(true, false).forEach { assertEquals(listOf(listOf(1), listOf(0)), placeRows(2, it)); assertEquals(listOf(0, 180), (0..1).map { p -> placeRotation(2, p, it) }) }
+        assertEquals(listOf(0, 180, 0, 180), (0..3).map { placeRotation(4, it, sideways = true) })
+        assertEquals(listOf(90, 270, 90, 270), (0..3).map { placeRotation(4, it) })
+        // The table clockwise from the top left, whichever way it's held.
+        for (n in 3..6) for (sideways in listOf(true, false)) {
+            val rows = placeRows(n, sideways)
+            val around = if (sideways) rows[0] + rows[1].reversed() else rows.mapNotNull { it.getOrNull(1) } + rows.map { it[0] }.reversed()
+            assertEquals("$n $sideways", turnOrder(n), around)
+        }
+    }
+
+    @Test fun `on your own phone the others sit around you`() {
+        fun rows(n: Int, sideways: Boolean = false) = rowsFrom(0, (0 until n).toList(), sideways)
+        assertEquals(listOf(listOf(1), listOf(0)), rows(2))
+        assertEquals(listOf(listOf(1, 2), listOf(0)), rows(3))
+        assertEquals(listOf(listOf(2), listOf(1, 3), listOf(0)), rows(4))
+        assertEquals(listOf(listOf(2, 3), listOf(1, 4), listOf(0)), rows(5))
+        assertEquals(listOf(listOf(3), listOf(2, 4), listOf(1, 5), listOf(0)), rows(6))
+        assertEquals(listOf(listOf(1, 2, 3), listOf(0)), rows(4, true))
+        assertEquals(listOf(listOf(2, 3, 4), listOf(1, 5), listOf(0)), rows(6, true))
+        assertEquals("from the middle", listOf(listOf(3), listOf(2, 0), listOf(1)), rowsFrom(1, listOf(0, 1, 2, 3)))
     }
 
     @Test fun `pictures are turned to match the screen`() {
@@ -157,6 +178,8 @@ class TurningTest {
             assertTrue("the tabs are at the bottom", top("Scan") > top("Start game"))
             compose.onNodeWithText("Ann").assertExists()
             compose.onNodeWithText("Start game").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Done"), 10_000)
+            compose.onNodeWithText("Done").performClick()
             compose.waitUntilAtLeastOneExists(hasContentDescription("Ann, 40 life"), 10_000)
             // Not back to the game settings, though nothing has been counted yet.
             RuntimeEnvironment.setQualifiers("sw924dp-w1480dp-h924dp-land-mdpi")

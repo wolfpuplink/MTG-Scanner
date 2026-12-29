@@ -296,4 +296,58 @@ class LifeGameTest {
         g = friendly.finish(null, now)
         compose.onNodeWithText("It's a draw").assertExists()
     }
+
+    @Test fun `places are swapped, kept for the next game and shared`() {
+        val g = game(4).swapPlaces(0, 3)
+        assertEquals(listOf(3, 1, 2, 0), g.table)
+        assertEquals("clockwise from the top right", listOf(1, 0, 2, 3), g.turnOrder())
+        assertEquals(0, g.startTurns(1, 0).passTurn(1).extras!!.turn!!.seat)
+        assertEquals(g, LifeGame.fromJson(g.toJson()))
+        assertEquals(g.table, g.reset(5).table)
+        assertEquals(g.table, g.finish(0, 5).table)
+        assertEquals("the same people", listOf("P4", "P2", "P3", "P1"), LifeGame.newGame(g.seats.reversed(), 40, 9).placedLike(g).let { n -> n.table.map { n.seats[it].name } })
+        assertEquals("others", null, game(3).placedLike(g).places)
+        assertEquals("not with someone missing", listOf(0, 1, 2), game(3).copy(places = g.places).table)
+
+        val moved = g.swapPlaces(1, 2)
+        assertEquals(moved.table to 39, mergeGames(g, moved, g.changeLife(0, -1)).let { it.table to it.players[0].life })
+        assertEquals("back to how it was", listOf(0, 1, 2, 3), mergeGames(g, g.swapPlaces(0, 3), g).table)
+        assertEquals("an older version of the app drops them", g.table, mergeGames(g, g, g.copy(places = null)).table)
+    }
+
+    @Test fun `everyone picks their place`() {
+        var g by mutableStateOf(game(4))
+        var placed by mutableStateOf(0)
+        compose.setContent { com.mtgscanner.app.ui.AppTheme { GameBoard(g, { g = g.it() }, {}, {}, {}, askPlaces = placed == 0, onPlaced = { placed++ }) } }
+        fun shot(name: String) {
+            compose.waitForIdle()
+            val view = compose.activity.window.decorView
+            val b = android.graphics.Bitmap.createBitmap(view.width, view.height, android.graphics.Bitmap.Config.ARGB_8888)
+            compose.runOnUiThread { view.draw(android.graphics.Canvas(b)) }
+            java.io.File("build/screens/places-$name.png").apply { parentFile!!.mkdirs() }.outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        shot("ask")
+        compose.onNodeWithText("P1").performClick()
+        compose.onNodeWithText("Tap where P1 sits.").assertExists()
+        shot("moving")
+        compose.onNodeWithText("P4").performClick()
+        compose.onNodeWithText("Done").performClick()
+        compose.runOnIdle { assertEquals(listOf(listOf(3, 1, 2, 0), 1, false), listOf(g.table, placed, g.started)) }
+        val one = compose.onNodeWithContentDescription("P1, 40 life", useUnmergedTree = true).getBoundsInRoot()
+        val four = compose.onNodeWithContentDescription("P4, 40 life", useUnmergedTree = true).getBoundsInRoot()
+        assertTrue(one.left > four.right && one.top > four.bottom)
+        shot("after")
+        // And later on.
+        compose.runOnIdle { g = game(6) }
+        compose.onNodeWithText("Where's everyone sitting?").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Game menu").performClick()
+        compose.onNodeWithText("Change places").performClick()
+        shot("six")
+    }
+
+    @Test fun `of two players the first is at the bottom`() {
+        compose.setContent { GameBoard(game(2), {}, {}, {}, {}) }
+        fun top(name: String) = compose.onNodeWithContentDescription("$name, 40 life", useUnmergedTree = true).getBoundsInRoot().top
+        assertTrue(top("P1") > top("P2"))
+    }
 }

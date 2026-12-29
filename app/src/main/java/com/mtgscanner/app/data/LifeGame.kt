@@ -107,7 +107,20 @@ data class LifeGame(
     val extras: Extras? = null,
     /** The game before this one, if friends played it from their own phones. */
     val last: FinishedGame? = null,
+    /** The seat at each place around the phone, once someone has moved. See [table]. */
+    val places: List<Int>? = null,
 ) {
+    /** The seat at each place: odd ones down the right side of the phone, even ones down the left. */
+    val table: List<Int> get() = places?.takeIf { it.sorted() == players.indices.toList() } ?: players.indices.toList()
+
+    fun swapPlaces(one: Int, other: Int) = copy(places = table.map { when (it) { one -> other; other -> one; else -> it } })
+
+    /** Everyone sits where they did in [before], if it's the same people. */
+    fun placedLike(before: LifeGame?): LifeGame {
+        val names = seats.map { it.name }
+        val then = before?.table?.map { names.indexOf(before.seats[it].name) } ?: return this
+        return if (then.sorted() == players.indices.toList()) copy(places = then) else this
+    }
 
     val seats get() = players.map { it.seat }
     /** Whether anything has been counted yet. */
@@ -147,7 +160,7 @@ data class LifeGame(
     /** New names and decks for a game that carries on. */
     fun withSeats(seats: List<Seat>) = copy(players = players.zip(seats) { p, s -> p.copy(seat = s) })
 
-    fun reset(now: Long) = newGame(seats, startingLife, now)
+    fun reset(now: Long) = newGame(seats, startingLife, now).copy(places = places)
 
     /** The next game, which knows how this one ended. It starts once everyone has seen that. */
     fun finish(winner: Int?, now: Long): LifeGame {
@@ -198,7 +211,7 @@ data class LifeGame(
                 .put("life", it.life).put("poison", it.poison).put("experience", it.experience).put("casts", JSONArray(it.casts))
                 .put("damage", JSONArray(it.damage)).put("left", it.left).put("cantLose", it.cantLose).put("outAt", it.outAt)
         }))
-        .put("extras", extras?.toJson()).put("last", last?.toJson()).toString()
+        .put("extras", extras?.toJson()).put("last", last?.toJson()).put("places", places?.let(::JSONArray)).toString()
 
     companion object {
         fun newGame(seats: List<Seat>, startingLife: Int, now: Long) =
@@ -225,7 +238,7 @@ data class LifeGame(
                     )
                 },
                 o.getLong("startedAt"), o.optJSONObject("extras")?.let(Extras::fromJson),
-                o.optJSONObject("last")?.let(FinishedGame::fromJson),
+                o.optJSONObject("last")?.let(FinishedGame::fromJson), o.optJSONArray("places")?.let(::ints),
             )
         }
     }
@@ -249,7 +262,10 @@ fun mergeGames(agreed: LifeGame, local: LifeGame, online: LifeGame): LifeGame {
             // Older versions of the app leave it out.
             pick(a.outAt, l.outAt, o.outAt) ?: o.outAt ?: l.outAt,
         )
-    }, extras = mergeExtras(agreed.extras, local.extras, online.extras), last = mergeLast(local.last, online.last)).settled()
+    }, extras = mergeExtras(agreed.extras, local.extras, online.extras), last = mergeLast(local.last, online.last),
+        // Older versions of the app leave it out.
+        places = pick(agreed.places, local.places, online.places) ?: local.places,
+    ).settled()
 }
 
 /** How a game with friends ended, for everyone to see on their own phone. */
