@@ -31,20 +31,25 @@ import com.mtgscanner.app.data.seatColours
 
 /**
  * Pops up on everyone's phone when a game with friends has ended, until they've seen it. The next game is held back
- * until all of them have. [mine] is the seat of whoever holds this phone. [hostName] is null on the host's.
+ * until all of them have. [me] is the account of whoever holds this phone. [hostName] is null on the host's.
  */
 @Composable
 internal fun GameOver(
-    game: LifeGame, host: String, mine: Int?, hostName: String?, onOk: () -> Unit, onBack: () -> Unit,
+    game: LifeGame, me: String, host: String, hostName: String?, onOk: () -> Unit, onBack: () -> Unit,
     /** Only the host can. */
     onSkip: (() -> Unit)? = null,
     onLeave: (() -> Unit)? = null,
 ) {
     val last = game.last ?: return
     // Seeing it is up to everyone themselves, also when the host doesn't wait for it.
-    val saw = if (hostName == null) host in last.seen else mine?.let { game.seats[it].friendId in last.seen } ?: true
+    val mine = last.game.seats.let { all -> if (hostName == null) all.indices.singleOrNull { all[it].friendId == null } else all.indices.find { all[it].friendId == me } }
+    val saw = me in last.seen || hostName != null && mine == null
+    // On the host's phone that's another page.
+    val choosing = last.stopped && hostName != null
     val waiting = game.waitingFor(host)
-    if (saw && waiting.isEmpty()) return
+    // Nor is there anything to wait for without a seat in the next game.
+    val playing = if (hostName == null) !last.stopped else game.seats.any { it.friendId == me }
+    if (saw && (!playing || waiting.isEmpty() && !choosing)) return
     val still = DialogProperties(dismissOnClickOutside = false)
     if (!saw) AlertDialog(
         onDismissRequest = onBack, properties = still,
@@ -56,7 +61,7 @@ internal fun GameOver(
         title = { Text("Next game") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text("Waiting for ${names(waiting.map { i -> if (i == null) hostName.orEmpty() else game.seats[i].name })} to press OK.")
+                Text(if (choosing) "$hostName is choosing who plays next." else "Waiting for ${names(waiting.map { i -> if (i == null) hostName.orEmpty() else game.seats[i].name })} to press OK.")
                 LinearProgressIndicator(Modifier.fillMaxWidth())
             }
         },

@@ -393,7 +393,12 @@ class FriendsManager(
     }
 
     fun leave(host: String) = act {
-        if (game.state.value?.let { g -> !g.mine && g.host == host } == true) game.leave()
+        if (game.state.value?.let { g -> !g.mine && g.host == host } == true) {
+            // The others go on without them, but only in the next game.
+            val seat = game.state.value?.game?.seats?.indexOfFirst { s -> s.friendId == it.uid } ?: -1
+            if (seat >= 0) { game.change { setGone(seat) }; game.sync() }
+            game.leave()
+        }
         firebase.write(it, listOf(Write("tables/$host/seats/${it.uid}", null)))
         load(it)
     }

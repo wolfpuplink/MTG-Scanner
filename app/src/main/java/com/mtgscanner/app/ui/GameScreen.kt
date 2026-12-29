@@ -192,10 +192,16 @@ fun GameScreen(
     // Someone was invited from the list of friends, so that's what the user comes here for.
     val table = remember { account.friends.state }.collectAsStateWithLifecycle().value.hosting?.id
     LaunchedEffect(table) { if (table != null) setupOf = game?.startedAt }
-    if (current == null || current.startedAt == setupOf) {
+    val me = account.uid
+    val choosing by vm.choosing.collectAsStateWithLifecycle()
+    val last = current?.last
+    // Once the user has seen how the last one ended.
+    val choose = current != null && (choosing == current.startedAt || last?.stopped == true) && (last == null || me == null || me in last.seen)
+    if (current == null || current.startedAt == setupOf || choose) {
+        fun toBoard() { setupOf = null; vm.carryOn() }
         // Going back from a change of players returns to the game, unless the deck's page asked for it.
         val toGame = current != null && deckId == null
-        BackHandler(toGame) { setupOf = null }
+        BackHandler(toGame) { toBoard() }
         val list = decks
         val people = players
         val friends = account.friends
@@ -207,8 +213,8 @@ fun GameScreen(
             list == null || people == null -> Loading()
             else -> GameSetup(
                 current, list, people, deckId, library::hasTwoCommanders, library::createPlayer,
-                onBack = if (toGame) ({ setupOf = null }) else onBack.takeIf { deckId != null },
-                onKeep = { seats -> vm.changeSeats(seats); setupOf = null },
+                onBack = if (toGame) ::toBoard else onBack.takeIf { deckId != null },
+                onKeep = { seats -> vm.changeSeats(seats); toBoard() },
                 onStart = { seats, life ->
                     vm.start(seats, life)
                     setupOf = null
@@ -243,13 +249,12 @@ fun GameScreen(
         log = log.entries, onUndo = { vm.undone(it); vm.change { it.takeBack(this) } }, cards = vm.cards,
         askPlaces = placing == current.startedAt, onPlaced = { placing = null },
     )
-    val me = account.uid
     val withFriends = vm.withFriends(current)
     // Nobody else can win any more, so all that's left is to say so.
     val left = current.lastStanding
     LaunchedEffect(current.startedAt, left) { if (left != null && withFriends) { delay(END_MS); ending = true } }
-    if (withFriends && me != null && !ending) GameOver(
-        current, me, mine = current.seats.indices.singleOrNull { current.seats[it].friendId == null }, hostName = null,
+    if (me != null && !ending) GameOver(
+        current, me, host = me, hostName = null,
         onOk = { vm.change { seenLast(me, System.currentTimeMillis()) } }, onBack = onBack, onSkip = { vm.change { dontWait() } },
     )
     if (ending) ModalBottomSheet(onDismissRequest = { ending = false }) {
@@ -258,8 +263,8 @@ fun GameScreen(
         LaunchedEffect(Unit) { groups.refresh() }
         EndGameContent(
             current,
-            onSave = { winner, countFor -> vm.finish(winner, countFor); ending = false },
-            onReset = { vm.reset(); ending = false },
+            onSave = { winner, countFor, next -> vm.finish(winner, countFor, next.again, next.staying); ending = false },
+            onReset = { next -> vm.reset(next.again, next.staying); ending = false },
             groups = known.groups.orEmpty(), likely = CountFor(groups.likelyGroup(current), groups.mySeat(current)),
         )
     }
@@ -320,12 +325,15 @@ private fun JoinedGame(joined: Shared, vm: GameViewModel, account: AccountManage
         }
     }
     if (game != null && me != null && !leaving) GameOver(
-        game, joined.host, mine = game.seats.indexOfFirst { it.friendId == me }.takeIf { it >= 0 }, hostName = joined.hostName,
+        game, me, joined.host, hostName = joined.hostName,
         onOk = { account.game.change { seenLast(me, System.currentTimeMillis()) } }, onBack = onBack, onLeave = { leaving = true },
     )
+    // The host went on without them, which they get to see first.
+    val over = game != null && game.seats.none { it.friendId == me } && game.last?.let { l -> me in l.seen || l.game.seats.none { it.friendId == me } } != false
+    LaunchedEffect(over) { if (over) account.friends.leave(joined.host) }
     if (leaving) ConfirmDialog(
         title = "Leave ${joined.hostName}'s game?",
-        body = "It carries on without your phone, and your result still goes on your deck's record. You can't come back to it by yourself.",
+        body = "It carries on without your phone, and your result still goes on your deck's record. You won't be in the next one, and you can't come back to it by yourself.",
         confirmLabel = "Leave", onConfirm = { leaving = false; account.friends.leave(joined.host) }, onDismiss = { leaving = false },
     )
 }

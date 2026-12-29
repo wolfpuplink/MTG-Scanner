@@ -11,6 +11,9 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material.icons.filled.Check
 import com.mtgscanner.app.Friend
 import com.mtgscanner.app.Hosting
 import androidx.compose.ui.draw.clip
@@ -521,9 +524,13 @@ private fun DeckPicker(name: String?, decks: List<DeckSummary>, modifier: Modifi
 
 private const val DRAW = -1
 
+/** What comes after a game: another one straight away or not, and the seats that are in it. */
+internal data class NextGame(val again: Boolean, val staying: List<Int>)
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun EndGameContent(
-    game: LifeGame, onSave: (winner: Int?, CountFor?) -> Unit, onReset: () -> Unit,
+    game: LifeGame, onSave: (winner: Int?, CountFor?, NextGame) -> Unit, onReset: (NextGame) -> Unit,
     /** The user's playgroups, and what they'd most likely choose. */
     groups: List<Playgroup> = emptyList(), likely: CountFor = CountFor(null, null),
 ) {
@@ -533,6 +540,10 @@ internal fun EndGameContent(
     var saidSeat by remember { mutableStateOf(false) }
     val knowsSeat = saidSeat || countFor.mySeat != null
     var choice by remember { mutableStateOf(game.lastStanding) }
+    // Those who left are out already, whenever that was.
+    var changed by remember { mutableStateOf(emptySet<Int>()) }
+    val staying = game.players.indices.filter { !game.players[it].gone != it in changed }
+    val enough = staying.size >= MIN_PLAYERS
     val saves = groups.isNotEmpty() || game.seats.any { it.playerId != null || it.friendId != null || it.deckName != null }
     val recorded = game.seats.flatMap { listOfNotNull(it.name.takeIf { _ -> it.playerId != null || it.friendId != null }, it.deckName) }
     Column(
@@ -569,13 +580,26 @@ internal fun EndGameContent(
                     }
                 }
             }
-            Button(
-                onClick = { onSave(choice?.takeIf { it != DRAW }, countFor.takeIf { groups.isNotEmpty() }) }, enabled = choice != null && if (countFor.group == null) recorded.isNotEmpty() else knowsSeat,
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("Save result and reset") }
         }
-        OutlinedButton(onClick = onReset, modifier = Modifier.fillMaxWidth()) {
-            Text(if (!saves) "Reset" else "Reset without saving")
+        if (game.players.size > MIN_PLAYERS || staying.size < game.players.size) {
+            Text("Who's in the next game?", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                game.seats.forEachIndexed { i, s ->
+                    FilterChip(
+                        i in staying, onClick = { changed = if (i in changed) changed - i else changed + i },
+                        label = { Text(s.name + if (game.players[i].gone) " (left)" else "") },
+                        leadingIcon = if (i in staying) ({ Icon(Icons.Filled.Check, contentDescription = null, Modifier.size(18.dp)) }) else null,
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        val ready = !saves || choice != null && if (countFor.group == null) recorded.isNotEmpty() else knowsSeat
+        fun go(again: Boolean) = NextGame(again, staying).let { if (saves) onSave(choice?.takeIf { c -> c != DRAW }, countFor.takeIf { groups.isNotEmpty() }, it) else onReset(it) }
+        Button(onClick = { go(true) }, Modifier.fillMaxWidth(), enabled = ready && enough) { Text(if (saves) "Save and reset" else "Reset") }
+        OutlinedButton(onClick = { go(false) }, Modifier.fillMaxWidth(), enabled = ready) { Text(if (saves) "Save and return to players" else "Return to players") }
+        if (saves) TextButton(onClick = { onReset(NextGame(enough, staying)) }, Modifier.fillMaxWidth()) {
+            Text(if (enough) "Reset without saving" else "Return to players without saving")
         }
     }
 }

@@ -320,6 +320,8 @@ class FriendsScreenTest {
         wait("Leave Ann's game?")
         compose.onNodeWithText("Leave").performClick()
         wait("Starting life")
+        // The host's phone hears of it.
+        compose.waitUntil(10_000) { ann.friends.game.refresh(); ann.friends.game.state.value!!.game!!.stayed == listOf(0) }
     }
 
     @Test fun `friends are at the bottom, with a search once there are many`() {

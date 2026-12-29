@@ -57,6 +57,8 @@ data class Player(
     val cantLose: Boolean = false,
     /** Counts up with everyone who goes out, to tell who came where. Null while they're in. */
     val outAt: Int? = null,
+    /** They've left the table, so they aren't in the next game. This one still counts for them. */
+    val gone: Boolean = false,
 ) {
     fun damageFrom(seat: Int, commander: Int) = damage[seat * 2 + commander]
 
@@ -124,7 +126,7 @@ data class LifeGame(
 
     val seats get() = players.map { it.seat }
     /** Whether anything has been counted yet. */
-    val started get() = players != newGame(seats, startingLife, startedAt).players
+    val started get() = players.map { it.copy(gone = false) } != newGame(seats, startingLife, startedAt).players
     /** The only player still in, if it has come to that. */
     val lastStanding: Int? get() = players.indices.singleOrNull { players[it].outBecause == null }
 
@@ -149,6 +151,7 @@ data class LifeGame(
     fun changeCasts(seat: Int, commander: Int, by: Int) = change(seat) { it.copy(casts = it.casts.add(commander, by)) }
     fun setColour(seat: Int, colour: Int) = change(seat) { it.copy(seat = it.seat.copy(colour = colour)) }
     fun setCantLose(seat: Int, on: Boolean) = change(seat) { it.copy(cantLose = on) }
+    fun setGone(seat: Int) = change(seat) { it.copy(gone = true) }
     fun setLeft(seat: Int, left: Boolean) = change(seat) { it.copy(left = left) }
 
     /** Commander damage costs life too. Taking some back returns it. */
@@ -160,16 +163,43 @@ data class LifeGame(
     /** New names and decks for a game that carries on. */
     fun withSeats(seats: List<Seat>) = copy(players = players.zip(seats) { p, s -> p.copy(seat = s) })
 
-    fun reset(now: Long) = newGame(seats, startingLife, now).copy(places = places)
+    /** Who's still at the table. */
+    val stayed: List<Int> get() = players.indices.filter { !players[it].gone }
 
-    /** The next game, which knows how this one ended. It starts once everyone has seen that. */
-    fun finish(winner: Int?, now: Long): LifeGame {
-        val before = last?.takeIf { l -> l.game.seats.map { it.name } == seats.map { it.name } }
-        val wins = (before?.wins ?: seats.map { 0 }).mapIndexed { i, n -> if (i == winner) n + 1 else n }
+    /** The next game, for the seats in [staying]. */
+    fun reset(now: Long, staying: List<Int> = stayed): LifeGame {
+        if (staying.size == players.size) return newGame(seats, startingLife, now).copy(places = places)
+        val kept = staying.map { seats[it] }
+        // Until someone takes the place, as nobody plays alone.
+        val filled = kept + (1..MIN_PLAYERS).map { "Player $it" }.filter { name -> kept.none { it.name == name } }.take((MIN_PLAYERS - kept.size).coerceAtLeast(0)).map { Seat(it) }
+        val next = newGame(filled, startingLife, now)
+        if (places == null || kept.size <= 2) return next
+        // The others stay in the same order around the table.
+        val around = turnOrder().filter { it in staying }.map(staying::indexOf)
+        return next.copy(places = turnOrder(kept.size).zip(around).sortedBy { it.first }.map { it.second })
+    }
+
+    /**
+     * The next game, which knows how this one ended. It starts once everyone has seen that. [stop] is for when the
+     * host wants to change who plays first.
+     */
+    fun finish(winner: Int?, now: Long, staying: List<Int> = stayed, stop: Boolean = false): LifeGame {
+        val wins = seats.mapIndexed { i, s ->
+            val before = last?.let { l -> l.wins.getOrNull(l.game.seats.indexOfFirst { it.name == s.name }) } ?: 0
+            if (i == winner) before + 1 else before
+        }
         // The wait for everyone to be ready isn't part of the game.
         val began = maxOf(startedAt, last?.seen?.values?.maxOrNull() ?: 0)
-        return reset(now).copy(last = FinishedGame(copy(extras = null, last = null), winner, began, now, wins))
+        return reset(now, staying).copy(last = FinishedGame(copy(extras = null, last = null), winner, began, now, wins, stopped = stop))
     }
+
+    /** Someone has left before anything was counted, so it goes on without them. */
+    fun withoutGone(now: Long) = reset(now).copy(last = last)
+    /** The host has finished changing who plays, or doesn't want to after all. */
+    fun carryOn() = copy(last = last?.copy(stopped = false))
+
+    /** Friends who follow this on their own phones. Those who only played the last game still get to see how it ended. */
+    val phones: List<String> get() = (seats + last?.let { l -> l.game.players.filter { !it.gone }.map { it.seat } }.orEmpty()).mapNotNull { it.friendId }.distinct()
 
     /** [who] has seen how the last game ended. */
     fun seenLast(who: String, now: Long) = copy(last = last?.let { it.copy(seen = it.seen + (who to now)) })
@@ -209,7 +239,7 @@ data class LifeGame(
                 .put("partners", it.seat.partners)
                 .put("friendId", it.seat.friendId).put("friendDeck", it.seat.friendDeck)
                 .put("life", it.life).put("poison", it.poison).put("experience", it.experience).put("casts", JSONArray(it.casts))
-                .put("damage", JSONArray(it.damage)).put("left", it.left).put("cantLose", it.cantLose).put("outAt", it.outAt)
+                .put("damage", JSONArray(it.damage)).put("left", it.left).put("cantLose", it.cantLose).put("outAt", it.outAt).put("gone", it.gone)
         }))
         .put("extras", extras?.toJson()).put("last", last?.toJson()).put("places", places?.let(::JSONArray)).toString()
 
@@ -234,7 +264,7 @@ data class LifeGame(
                         ),
                         p.getInt("life"), p.getInt("poison"), p.getInt("experience"),
                         ints(p.getJSONArray("casts")), ints(p.getJSONArray("damage")), p.getBoolean("left"), p.optBoolean("cantLose"),
-                        if (p.has("outAt")) p.getInt("outAt") else null,
+                        if (p.has("outAt")) p.getInt("outAt") else null, p.optBoolean("gone"),
                     )
                 },
                 o.getLong("startedAt"), o.optJSONObject("extras")?.let(Extras::fromJson),
@@ -261,8 +291,9 @@ fun mergeGames(agreed: LifeGame, local: LifeGame, online: LifeGame): LifeGame {
             pick(a.left, l.left, o.left), pick(a.cantLose, l.cantLose, o.cantLose),
             // Older versions of the app leave it out.
             pick(a.outAt, l.outAt, o.outAt) ?: o.outAt ?: l.outAt,
+            pick(a.gone, l.gone, o.gone),
         )
-    }, extras = mergeExtras(agreed.extras, local.extras, online.extras), last = mergeLast(local.last, online.last),
+    }, extras = mergeExtras(agreed.extras, local.extras, online.extras), last = mergeLast(agreed.last, local.last, online.last),
         // Older versions of the app leave it out.
         places = pick(agreed.places, local.places, online.places) ?: local.places,
     ).settled()
@@ -280,29 +311,31 @@ data class FinishedGame(
     val seen: Map<String, Long> = emptyMap(),
     /** The host didn't want to wait for the others. */
     val skipped: Boolean = false,
+    /** The host is changing who plays, so there's no next game yet. */
+    val stopped: Boolean = false,
 ) {
     val minutes: Int get() = ((ended - began).coerceAtLeast(0) / 60_000).toInt()
     /** Commander damage that [seat] did to the others. */
     fun damageBy(seat: Int) = game.players.sumOf { it.damageFrom(seat, 0) + it.damageFrom(seat, 1) }
 
     fun toJson(): JSONObject = JSONObject().put("game", JSONObject(game.toJson())).put("winner", winner).put("began", began).put("ended", ended)
-        .put("wins", JSONArray(wins)).put("seen", JSONObject(seen)).put("skipped", skipped)
+        .put("wins", JSONArray(wins)).put("seen", JSONObject(seen)).put("skipped", skipped).put("stopped", stopped)
 
     companion object {
         fun fromJson(o: JSONObject): FinishedGame {
             val seen = o.getJSONObject("seen")
             return FinishedGame(
                 LifeGame.fromJson(o.getJSONObject("game").toString()), if (o.has("winner")) o.getInt("winner") else null, o.getLong("began"), o.getLong("ended"),
-                o.getJSONArray("wins").let { a -> List(a.length(), a::getInt) }, seen.keys().asSequence().associateWith(seen::getLong), o.getBoolean("skipped"),
+                o.getJSONArray("wins").let { a -> List(a.length(), a::getInt) }, seen.keys().asSequence().associateWith(seen::getLong), o.getBoolean("skipped"), o.optBoolean("stopped"),
             )
         }
     }
 }
 
 /** What's seen stays seen. Versions of the app that don't know of it leave it out. */
-private fun mergeLast(local: FinishedGame?, online: FinishedGame?): FinishedGame? =
+private fun mergeLast(agreed: FinishedGame?, local: FinishedGame?, online: FinishedGame?): FinishedGame? =
     if (local == null || online == null || local.ended != online.ended) online ?: local
-    else online.copy(seen = local.seen + online.seen, skipped = local.skipped || online.skipped)
+    else online.copy(seen = local.seen + online.seen, skipped = local.skipped || online.skipped, stopped = if (local.stopped != agreed?.stopped) local.stopped else online.stopped)
 
 private fun List<Int>.add(index: Int, by: Int) = mapIndexed { i, n -> if (i == index) (n + by).coerceAtLeast(0) else n }
 

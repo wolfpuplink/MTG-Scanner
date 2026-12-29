@@ -187,33 +187,33 @@ class GroupScreenTest {
         val groups = listOf("g1" to "Friday", "g2" to "Work").map { (id, name) -> Playgroup(id, name, "a", listOf("a", "b"), "", "") }
         val saved = ArrayList<Pair<Int?, CountFor?>>()
         var likely by mutableStateOf(CountFor("g1", null))
-        compose.setContent { AppTheme { Surface { EndGameContent(game, { w, c -> saved += w to c }, {}, groups, likely) } } }
+        compose.setContent { AppTheme { Surface { EndGameContent(game, { w, c, _ -> saved += w to c }, {}, groups, likely) } } }
         press("Cy")
-        compose.onNodeWithText("Save result and reset").assertIsNotEnabled()
+        compose.onNodeWithText("Save and reset").assertIsNotEnabled()
         press("I didn't play")
-        press("Save result and reset")
+        press("Save and reset")
         press("Ann")
         compose.waitForIdle()
         save("group-end")
         compose.onAllNodesWithText("Ann")[1].performScrollTo().performClick()
         press("Work")
-        press("Save result and reset")
+        press("Save and reset")
         press("None")
-        press("Save result and reset")
+        press("Save and reset")
         assertEquals(listOf(2 to CountFor("g1", null), 0 to CountFor("g2", 0), 0 to CountFor(null, 0)), saved)
     }
 
     @Test fun `without players or groups there is nothing to save`() {
         val game = LifeGame.newGame(listOf(Seat("Ann"), Seat("Cy")), 40, 1)
         var groups by mutableStateOf(emptyList<Playgroup>())
-        compose.setContent { AppTheme { Surface { EndGameContent(game, { _, _ -> }, {}, groups) } } }
-        compose.onNodeWithText("Save result and reset").assertDoesNotExist()
+        compose.setContent { AppTheme { Surface { EndGameContent(game, { _, _, _ -> }, {}, groups) } } }
+        compose.onNodeWithText("Save and reset").assertDoesNotExist()
         compose.runOnIdle { groups = listOf(Playgroup("g", "Friday", "a", listOf("a"), "", "")) }
         press("Ann")
-        compose.onNodeWithText("Save result and reset").assertIsNotEnabled()
+        compose.onNodeWithText("Save and reset").assertIsNotEnabled()
         press("Friday")
         press("I didn't play")
-        compose.waitUntilAtLeastOneExists(hasText("Save result and reset") and isEnabled())
+        compose.waitUntilAtLeastOneExists(hasText("Save and reset") and isEnabled())
     }
 
     @Test fun `the QR code can be read`() {

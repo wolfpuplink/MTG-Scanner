@@ -144,13 +144,19 @@ class MenuTest {
         compose.runOnUiThread { viewModels(compose.activity)[GameViewModel::class.java].finish(0) }
         compose.waitUntil(10_000) { runBlocking { app.repository.observePlayerGames(ann).first().size == 1 } }
         assertEquals(GameResult.WIN, runBlocking { app.repository.observePlayerGames(ann).first().single().result })
-        back()
+        // Another one, and then back to choose who plays.
+        compose.waitUntilAtLeastOneExists(hasContentDescription("Ann, 40 life"), 10_000)
+        compose.runOnUiThread { viewModels(compose.activity)[GameViewModel::class.java].finish(null, again = false, staying = listOf(0, 2, 3)) }
+        compose.waitUntilAtLeastOneExists(hasText("Start game"), 10_000)
+        compose.onNodeWithText("Player 3").assertExists()
+        compose.onNodeWithText("Player 2").assertDoesNotExist()
+        compose.waitUntil(10_000) { runBlocking { app.repository.observePlayerGames(ann).first().size == 2 } }
         compose.onNodeWithText("Collection").performClick()
         compose.onNodeWithContentDescription("Menu").performClick()
         compose.onNodeWithText("Players").performClick()
-        compose.waitUntilAtLeastOneExists(hasText("1–0 record · 100% wins"), 10_000)
+        compose.waitUntilAtLeastOneExists(hasText("1–0–1 record · 50% wins"), 10_000)
         compose.onNodeWithText("Ann").performClick()
-        compose.waitUntilAtLeastOneExists(hasText("1 won, 0 lost"), 10_000)
+        compose.waitUntilAtLeastOneExists(hasText("1 won, 0 lost", substring = true), 10_000)
     }
 
     @Test fun `the keyboard leaves no gap above it`() {

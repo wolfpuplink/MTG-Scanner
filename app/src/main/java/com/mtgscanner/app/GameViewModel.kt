@@ -9,6 +9,7 @@ import com.mtgscanner.app.data.GameCards
 import com.mtgscanner.app.data.GameLog
 import com.mtgscanner.app.data.LifeGame
 import com.mtgscanner.app.data.LogEntry
+import com.mtgscanner.app.data.MIN_PLAYERS
 import com.mtgscanner.app.data.Seat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -49,7 +50,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     init {
         // What friends count on their phones.
         viewModelScope.launch {
-            friends.game.state.collect { s -> if (s?.mine == true && s.game != null && s.game != _game.value) set(s.game) }
+            friends.game.state.collect { s -> if (s?.mine == true && s.game != null && s.game != _game.value) {
+                set(s.game)
+                if (!s.game.started && s.game.stayed.size < s.game.players.size) next(again = true, s.game.stayed) { withoutGone(System.currentTimeMillis()) }
+            } }
         }
     }
 
@@ -67,8 +71,30 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         } else _game.value?.let { set(it.edit()) }
     }
 
+    private val _choosing = MutableStateFlow<Long?>(null)
+    /** The start of a game for which it's still to be chosen who plays. */
+    val choosing = _choosing.asStateFlow()
+
+    fun carryOn() {
+        _choosing.value = null
+        if (_game.value?.last?.stopped == true) change { carryOn() }
+    }
+
+    /** On to another game. Without enough people [staying] for one, others have to be chosen first. */
+    private fun next(again: Boolean, staying: List<Int>, edit: LifeGame.() -> LifeGame) {
+        change(edit)
+        val new = _game.value ?: return
+        if (!again || staying.size < MIN_PLAYERS) _choosing.value = new.startedAt
+        // With nobody left to follow it, it's no longer shared.
+        if (new.phones.isEmpty()) friends.startGame(new)
+    }
+
     fun start(seats: List<Seat>, startingLife: Int) {
-        set(LifeGame.newGame(seats, startingLife, System.currentTimeMillis()).placedLike(_game.value))
+        set(LifeGame.newGame(seats, startingLife, System.currentTimeMillis()).placedLike(_game.value).let { new ->
+            // Friends who haven't seen yet how the last one ended still can, without holding up this one.
+            val last = _game.value?.takeIf { !it.started }?.last
+            if (last == null || new.phones.isEmpty()) new else new.copy(last = last.copy(skipped = true, stopped = false))
+        })
         friends.startGame(_game.value!!)
     }
 
@@ -81,16 +107,21 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     /** Whether friends follow this game on their own phones. */
     fun withFriends(game: LifeGame) = friends.game.state.value?.mine == true && game.seats.any { it.friendId != null }
 
-    fun reset() = change { reset(System.currentTimeMillis()) }
+    /** Starts over with the seats in [staying], or first lets the user choose who plays if it isn't [again]. */
+    fun reset(again: Boolean = true, staying: List<Int>? = null) {
+        val left = staying ?: _game.value?.stayed ?: return
+        next(again, left) { reset(System.currentTimeMillis(), left) }
+    }
 
     /** Adds the result to the record of every deck that played, then starts over. No [winner] means a draw. */
-    fun finish(winner: Int?, countFor: CountFor? = null) {
+    fun finish(winner: Int?, countFor: CountFor? = null, again: Boolean = true, staying: List<Int>? = null) {
         val game = _game.value ?: return
         if (countFor != null) friends.groups.count(countFor, game, winner)
         val outcomes = game.outcomes(winner)
         friends.sendResults(game.friendOutcomes(winner))
         // Everyone who plays from their own phone gets to see how it ended.
-        if (withFriends(game)) change { finish(winner, System.currentTimeMillis()) } else reset()
+        val left = staying ?: game.stayed
+        if (withFriends(game)) next(again, left) { finish(winner, System.currentTimeMillis(), left, stop = !again || left.size < MIN_PLAYERS) } else reset(again, left)
         viewModelScope.launch { repo.addResults(outcomes) }
     }
 }
