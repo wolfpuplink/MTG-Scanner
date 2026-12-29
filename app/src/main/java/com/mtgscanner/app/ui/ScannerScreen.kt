@@ -270,6 +270,8 @@ fun ScannerScreen(
                 onNewFolder = vm::addToNewFolder,
                 onOpenSettings = onOpenSettings,
                 recent = recent,
+                // A card in view would still go to the old place.
+                onChoosing = { vm.covered = it },
             )
             (state as? UiState.Hint)?.let { hint ->
                 Surface(
@@ -554,6 +556,8 @@ internal fun ScanControls(
     onOpenSettings: () -> Unit,
     /** Boxes and decks that scans went to before, the last one first. */
     recent: List<AddTarget> = emptyList(),
+    /** Hears whether the choice of where scans go is open. */
+    onChoosing: (Boolean) -> Unit = {},
 ) {
     // The menu has the settings too, so they only need their own button without it.
     val menu = LocalOpenMenu.current != null
@@ -571,7 +575,7 @@ internal fun ScanControls(
         Switch(checked = autoScan, onCheckedChange = onAutoScan)
         Box(Modifier.weight(1f).padding(start = 12.dp), contentAlignment = Alignment.CenterEnd) {
             if (target != null) {
-                AddToMenu(target, decks, folders, recent, onPick = onPickTarget, onNewDeck = onNewDeck, onNewFolder = onNewFolder)
+                AddToMenu(target, decks, folders, recent, onPick = onPickTarget, onNewDeck = onNewDeck, onNewFolder = onNewFolder, onChoosing = onChoosing)
             }
         }
         if (!menu) IconButton(onClick = onOpenSettings) {
@@ -590,6 +594,7 @@ private fun AddToMenu(
     onPick: (AddTarget) -> Unit,
     onNewDeck: (String) -> Unit,
     onNewFolder: (String) -> Unit,
+    onChoosing: (Boolean) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
     Box {
@@ -609,6 +614,10 @@ private fun AddToMenu(
             )
             Icon(Icons.Filled.ArrowDropDown, contentDescription = null, tint = Color.White)
         }
+    }
+    if (open) DisposableEffect(Unit) {
+        onChoosing(true)
+        onDispose { onChoosing(false) }
     }
     if (open) PlaceSheet(
         "Where should scans go?",

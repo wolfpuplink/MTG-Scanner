@@ -228,10 +228,13 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
     private var framesWithoutName = 0
     private var lastAutoLookupAt = 0L
 
+    /** Set while something covers the camera, such as choosing where scans go. */
+    @Volatile var covered = false
+
     /** True when the camera should bother reading frames. */
     fun wantsFrames(): Boolean {
         val s = _state.value
-        return _autoScan.value && _choosing.value == null &&
+        return _autoScan.value && !covered && _choosing.value == null &&
             (s is UiState.Idle || s is UiState.Added || s is UiState.Hint)
     }
 
