@@ -167,11 +167,11 @@ fun ScannerScreen(
                 val screen = view.display?.rotation ?: android.view.Surface.ROTATION_0
                 val held = image.imageInfo.rotationDegrees
                 turn.set(cameraTurn.of(screen, held))
-                // Read roughly 2–3 frames a second while nothing else is happening.
-                if (vm.wantsFrames() && now - lastFrameAt >= 350 && size.width > 0) {
-                    lastFrameAt = now
+                if (vm.wantsFrames() && now - lastFrameAt >= vm.frameGapMs && size.width > 0) {
                     val bitmap = image.toCardBitmap(size.width, size.height, turn.get())
                     vm.onFrame(vm.readBlocking(bitmap))
+                    // The gap is a rest between frames, however long reading one takes.
+                    lastFrameAt = SystemClock.elapsedRealtime()
                 }
             } catch (e: Exception) {
                 // One bad frame doesn't matter, but if they all fail, auto scan is dead. The log is the only sign of it.
