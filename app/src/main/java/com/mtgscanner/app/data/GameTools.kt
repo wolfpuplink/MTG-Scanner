@@ -15,7 +15,7 @@ data class Turn(
     val spent: List<Long>,
     /** What the player had [spent] before this turn. */
     val before: Long = 0,
-    /** Seats go round the other way, as on a tablet lying on its side. */
+    /** Seats go round the other way. */
     val reversed: Boolean = false,
 ) {
     fun total(seat: Int, now: Long) = spent[seat] + if (seat == this.seat && since != null) (now - since).coerceAtLeast(0) else 0
@@ -58,9 +58,12 @@ data class Extras(
     }
 }
 
-/** Seats from the second one on, clockwise around the phone: down the right side and up the left. The first comes last. */
+/** Places from the second one on, clockwise around the phone: down the right side and up the left. The first comes last. */
 fun turnOrder(players: Int, reversed: Boolean = false): List<Int> =
     ((1 until players step 2) + (0 until players step 2).reversed()).let { if (reversed) it.reversed() else it }
+
+/** Seats in the order their turns come. */
+fun LifeGame.turnOrder(reversed: Boolean = false) = turnOrder(players.size, reversed).map { table[it] }
 
 private fun LifeGame.extra(edit: Extras.() -> Extras) = copy(extras = (extras ?: Extras()).edit())
 
@@ -84,7 +87,7 @@ fun LifeGame.giveTurn(seat: Int, now: Long) = turn { if (it.seat == seat) it els
 
 /** On to the next player who's still in. */
 fun LifeGame.passTurn(now: Long) = turn { t ->
-    val order = turnOrder(players.size, t.reversed)
+    val order = turnOrder(t.reversed)
     val at = order.indexOf(t.seat)
     val following = order.indices.map { order[(at + 1 + it) % order.size] }
     val next = following.indexOfFirst { players[it].outBecause == null }

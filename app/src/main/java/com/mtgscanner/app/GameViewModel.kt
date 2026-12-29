@@ -68,7 +68,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun start(seats: List<Seat>, startingLife: Int) {
-        set(LifeGame.newGame(seats, startingLife, System.currentTimeMillis()))
+        set(LifeGame.newGame(seats, startingLife, System.currentTimeMillis()).placedLike(_game.value))
         friends.startGame(_game.value!!)
     }
 

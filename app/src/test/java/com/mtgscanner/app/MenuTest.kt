@@ -110,6 +110,8 @@ class MenuTest {
         compose.waitUntilAtLeastOneExists(hasText("Game settings"), 10_000)
         compose.waitUntilAtLeastOneExists(hasText("Start game"), 10_000)
         compose.onNodeWithText("Start game").performClick()
+        compose.waitUntilAtLeastOneExists(hasText("Where's everyone sitting?"), 10_000)
+        compose.onNodeWithText("Done").performClick()
         compose.waitUntilAtLeastOneExists(hasContentDescription("Player 1, lose life"), 10_000)
         compose.onNodeWithText("Collection").assertDoesNotExist()
         // Nothing has been counted, so there's no game to go back to.
@@ -117,6 +119,8 @@ class MenuTest {
         compose.onNodeWithText("Game").performClick()
         compose.waitUntilAtLeastOneExists(hasText("Start game"), 10_000)
         compose.onNodeWithText("Start game").performClick()
+        compose.waitUntilAtLeastOneExists(hasText("Where's everyone sitting?"), 10_000)
+        compose.onNodeWithText("Done").performClick()
         compose.waitUntilAtLeastOneExists(hasContentDescription("Player 1, lose life"), 10_000)
         compose.onNodeWithContentDescription("Player 1, lose life").performClick()
         back()
@@ -134,6 +138,8 @@ class MenuTest {
         compose.onNodeWithText("Ann").performClick()
         compose.waitUntilAtLeastOneExists(hasText("Saved player"), 10_000)
         compose.onNodeWithText("Start game").performClick()
+        compose.waitUntilAtLeastOneExists(hasText("Where's everyone sitting?"), 10_000)
+        compose.onNodeWithText("Done").performClick()
         compose.waitUntilAtLeastOneExists(hasContentDescription("Ann, 40 life"), 10_000)
         compose.runOnUiThread { viewModels(compose.activity)[GameViewModel::class.java].finish(0) }
         compose.waitUntil(10_000) { runBlocking { app.repository.observePlayerGames(ann).first().size == 1 } }

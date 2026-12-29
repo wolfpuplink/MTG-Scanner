@@ -58,6 +58,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Warning
 import com.mtgscanner.app.data.seatColours
 import androidx.activity.compose.BackHandler
@@ -170,6 +171,8 @@ fun GameScreen(
     // The game being set up again, by its start. A new one, started here or elsewhere, goes straight to the board.
     var setupOf by rememberSaveable { mutableStateOf(game?.startedAt?.takeIf { deckId != null }) }
     var ending by remember { mutableStateOf(false) }
+    // The game whose players still have to say where they sit, by its start.
+    var placing by rememberSaveable { mutableStateOf<Long?>(null) }
 
     val shared by account.game.state.collectAsStateWithLifecycle()
     // Unless there's a game going on, the tab is for setting one up. With friends it may be about to start.
@@ -206,7 +209,12 @@ fun GameScreen(
                 current, list, people, deckId, library::hasTwoCommanders, library::createPlayer,
                 onBack = if (toGame) ({ setupOf = null }) else onBack.takeIf { deckId != null },
                 onKeep = { seats -> vm.changeSeats(seats); setupOf = null },
-                onStart = { seats, life -> vm.start(seats, life); setupOf = null },
+                onStart = { seats, life ->
+                    vm.start(seats, life)
+                    setupOf = null
+                    // Of two, the user is at the bottom.
+                    placing = vm.game.value?.startedAt?.takeIf { seats.size > 2 }
+                },
                 friends = if (!account.available) null else FriendsInSetup(
                     friends = social.friends.filter { it.accepted }, myName = social.profile?.name, hosting = hosting, error = social.error,
                     tables = if (deckId == null) social.tables else emptyList(), working = social.working, onJoin = friends::join,
@@ -233,6 +241,7 @@ fun GameScreen(
         },
         mayColour = { current.seats[it].friendId == null },
         log = log.entries, onUndo = { vm.undone(it); vm.change { it.takeBack(this) } }, cards = vm.cards,
+        askPlaces = placing == current.startedAt, onPlaced = { placing = null },
     )
     val me = account.uid
     val withFriends = vm.withFriends(current)
@@ -322,21 +331,33 @@ private fun JoinedGame(joined: Shared, vm: GameViewModel, account: AccountManage
 }
 
 /**
- * Seats in rows of two, facing the sides of the phone. An odd player out sits at the bottom.
+ * Places in rows of two, facing the sides of the phone. An odd player out sits at the bottom, and so does the first of two.
  * On a [sideways] tablet there are two rows, facing its long sides, with everyone next to the same players.
  */
-internal fun seatRows(players: Int, mine: Int?, sideways: Boolean = false): List<List<Int>> =
-    if (mine != null) (0 until players).minus(mine).chunked(if (sideways) 3 else 2) + listOf(listOf(mine))
-    else if (sideways) (0 until players).partition { it % 2 == 0 }.toList()
-    else if (players == 2) listOf(listOf(0), listOf(1)) else (0 until players).chunked(2)
+internal fun placeRows(players: Int, sideways: Boolean = false): List<List<Int>> =
+    if (sideways || players == 2) (0 until players).partition { it % 2 == 1 }.toList() else (0 until players).chunked(2)
 
-/** How far a seat's panel is turned so its player can read it. */
-internal fun seatRotation(players: Int, seat: Int, sideways: Boolean = false): Int = when {
-    sideways -> if (seat % 2 == 0) 180 else 0
-    players == 2 -> if (seat == 0) 180 else 0
-    players % 2 == 1 && seat == players - 1 -> 0
-    seat % 2 == 0 -> 90
+/** How far the panel at a place is turned so its player can read it. */
+internal fun placeRotation(players: Int, place: Int, sideways: Boolean = false): Int = when {
+    sideways || players == 2 -> if (place % 2 == 1) 180 else 0
+    players % 2 == 1 && place == players - 1 -> 0
+    place % 2 == 0 -> 90
     else -> 270
+}
+
+/** On a player's own phone they're at the bottom, with the others around them as they sit at the table. */
+internal fun rowsFrom(mine: Int, clockwise: List<Int>, sideways: Boolean = false): List<List<Int>> {
+    val at = clockwise.indexOf(mine)
+    // From their left hand to their right.
+    var others = clockwise.drop(at + 1) + clockwise.take(at)
+    val rows = mutableListOf(listOf(mine))
+    val across = if (sideways) 3 else 2
+    while (others.size > across || !sideways && others.size == 2) {
+        rows.add(0, listOf(others.first(), others.last()))
+        others = others.drop(1).dropLast(1)
+    }
+    if (others.isNotEmpty()) rows.add(0, others)
+    return rows
 }
 
 /** Lays content out as if the space were turned by [degrees], so turned text still fits. */
@@ -367,7 +388,13 @@ internal fun GameBoard(
     log: List<LogEntry> = emptyList(),
     onUndo: (LogEntry) -> Unit = {},
     cards: GameCards? = null,
+    /** Everyone picks their place first. */
+    askPlaces: Boolean = false,
+    onPlaced: () -> Unit = {},
 ) {
+    var changing by rememberSaveable { mutableStateOf(false) }
+    val placing = askPlaces || changing
+    var moving by remember(placing) { mutableStateOf<Int?>(null) }
     val count = game.players.size
     var counting by rememberSaveable { mutableStateOf<Int?>(null) }
     var menu by rememberSaveable { mutableStateOf(false) }
@@ -379,8 +406,8 @@ internal fun GameBoard(
     val colours = seatColours(game.seats).map { SeatPalette[it] }
     BoxWithConstraints(Modifier.fillMaxSize().then(if (LocalFantasy.current == null) Modifier.background(Ink) else Modifier.backdrop()).safeDrawingPadding()) {
         val sideways = maxWidth > maxHeight
-        fun turn(players: Int, seat: Int) = if (mine != null) 0 else seatRotation(players, seat, sideways)
-        val rows = seatRows(count, mine, sideways)
+        fun turn(players: Int, seat: Int) = if (mine != null) 0 else placeRotation(players, game.table.indexOf(seat), sideways)
+        val rows = if (mine != null) rowsFrom(mine, game.turnOrder(), sideways) else placeRows(count, sideways).map { row -> row.map { game.table[it] } }
         // Between two rows, where it covers no one's buttons.
         val gap = maxHeight * (if (mine != null) rows.lastIndex else 1) / rows.size
         Column(Modifier.fillMaxSize().padding(4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -390,7 +417,12 @@ internal fun GameBoard(
                         // A new game starts without the last one's running totals.
                         key(game.startedAt, seat) {
                             Box(Modifier.weight(1f).fillMaxHeight().clip(MaterialTheme.shapes.medium).turned(turn(count, seat))) {
-                                LifePanel(
+                                // On their own phone someone is always at the bottom.
+                                if (placing) PlacePanel(game.seats[seat].name, colours[seat], chosen = moving == seat, waiting = moving != null, fixed = seat == mine) {
+                                    val first = moving
+                                    if (first != null && first != seat) change { swapPlaces(first, seat) }
+                                    moving = if (first == null) seat else null
+                                } else LifePanel(
                                     game, seat, colours, change, onTracker = { counting = seat }, onName = { naming = seat },
                                 )
                                 if (pick != null && pick?.seat != seat) Box(Modifier.fillMaxSize().background(Ink.copy(alpha = 0.7f)))
@@ -420,7 +452,20 @@ internal fun GameBoard(
                 modifier = Modifier.background(Ink, CircleShape).padding(4.dp).size(14.dp),
             )
         }
-        MenuHandle(Modifier.align(Alignment.TopEnd).offset(y = gap - HANDLE / 2), onOpen = { menu = true })
+        if (placing) {
+            val done = { changing = false; onPlaced() }
+            BackHandler(onBack = done)
+            Surface(Modifier.align(Alignment.Center).widthIn(max = 232.dp), shape = RoundedCornerShape(20.dp), shadowElevation = 8.dp) {
+                Column(Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("Where's everyone sitting?", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                    Text(
+                        moving?.let { "Tap where ${game.seats[it].name} sits." } ?: "Tap two names to swap them.", Modifier.padding(top = 2.dp, bottom = 8.dp),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+                    )
+                    Button(onClick = done) { Text("Done") }
+                }
+            }
+        } else MenuHandle(Modifier.align(Alignment.TopEnd).offset(y = gap - HANDLE / 2), onOpen = { menu = true })
         counting?.takeIf { it < count }?.let { seat ->
             BackHandler { counting = null }
             Box(Modifier.fillMaxSize().turned(turn(count, seat))) {
@@ -438,21 +483,33 @@ internal fun GameBoard(
         }
         tool?.let {
             ToolPage(
-                it, game, colours, change, sideways && mine == null, log, onUndo, cards, onClose = { tool = null },
+                it, game, colours, change, log, onUndo, cards, onClose = { tool = null },
             )
         }
         pick?.let { p ->
             FirstPick(
-                game, p, sideways && mine == null, onPick = { pick = it },
-                onTimer = { change { startTurns(p.seat, System.currentTimeMillis(), reversed = sideways && mine == null) }; pick = null },
+                game, p, onPick = { pick = it },
+                onTimer = { change { startTurns(p.seat, System.currentTimeMillis()) }; pick = null },
                 onDone = { pick = null },
             )
         }
         GameMenu(
-            menu, onClose = { menu = false }, onBack, onPlayers, onEnd, game.extras?.night, onNight = { change { setNight(it) } }, tools = GameTool.entries.filter { cards != null || it != GameTool.CARDS && it != GameTool.PLANES },
+            menu, onClose = { menu = false }, onBack, onPlayers, onEnd, onPlaces = if (count > 2 || mine == null) ({ changing = true }) else null, game.extras?.night, onNight = { change { setNight(it) } }, tools = GameTool.entries.filter { cards != null || it != GameTool.CARDS && it != GameTool.PLANES },
             onTool = { if (it == GameTool.FIRST) pick = Pick(0) else tool = it },
         )
     }
+}
+
+/** Stands in for a player's panel while they choose their place. */
+@Composable
+private fun PlacePanel(name: String, colour: Color, chosen: Boolean, waiting: Boolean, fixed: Boolean, onTap: () -> Unit) = Column(
+    Modifier.fillMaxSize().background(colour).then(if (chosen) Modifier.border(6.dp, PanelInk, MaterialTheme.shapes.medium) else Modifier)
+        .clickable(enabled = !fixed, onClickLabel = if (waiting) "Swap" else "Move", role = Role.Button, onClick = onTap).padding(16.dp),
+    // At the player's side, clear of the box in the middle of the table.
+    verticalArrangement = Arrangement.Bottom, horizontalAlignment = Alignment.CenterHorizontally,
+) {
+    Text(name, style = MaterialTheme.typography.headlineSmall, color = PanelInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(if (fixed) "You" else if (chosen) "Moving" else if (waiting) "Sit here" else "Tap to move", style = MaterialTheme.typography.bodyMedium, color = PanelInk)
 }
 
 private val SunYellow = Color(0xFFFFD54F)
@@ -462,11 +519,11 @@ private data class Pick(val seat: Int, val settled: Boolean = false)
 
 /** The light goes round the table, slower and slower, and stops at someone at random. */
 @Composable
-private fun BoxScope.FirstPick(game: LifeGame, pick: Pick, reversed: Boolean, onPick: (Pick) -> Unit, onTimer: () -> Unit, onDone: () -> Unit) {
+private fun BoxScope.FirstPick(game: LifeGame, pick: Pick, onPick: (Pick) -> Unit, onTimer: () -> Unit, onDone: () -> Unit) {
     var attempt by remember { mutableIntStateOf(0) }
     BackHandler(onBack = onDone)
     LaunchedEffect(attempt) {
-        val inOrder = turnOrder(game.players.size, reversed).filter { game.players[it].outBecause == null }.ifEmpty { game.players.indices.toList() }
+        val inOrder = game.turnOrder().filter { game.players[it].outBecause == null }.ifEmpty { game.players.indices.toList() }
         val steps = inOrder.size * 2 + inOrder.indices.random()
         for (i in 0..steps) {
             onPick(Pick(inOrder[i % inOrder.size]))
@@ -511,7 +568,7 @@ private fun MenuHandle(modifier: Modifier, onOpen: () -> Unit) = Box(
 /** Slides in from the right, over the board. */
 @Composable
 private fun BoxScope.GameMenu(
-    open: Boolean, onClose: () -> Unit, onBack: () -> Unit, onPlayers: (() -> Unit)?, onEnd: () -> Unit,
+    open: Boolean, onClose: () -> Unit, onBack: () -> Unit, onPlayers: (() -> Unit)?, onEnd: () -> Unit, onPlaces: (() -> Unit)?,
     night: Boolean?, onNight: (Boolean?) -> Unit, tools: List<GameTool>, onTool: (GameTool) -> Unit,
 ) {
     if (open) BackHandler(onBack = onClose)
@@ -549,6 +606,7 @@ private fun BoxScope.GameMenu(
                         label = { Text(label) }, selected = false, onClick = { onClose(); action() }, icon = { Icon(icon, contentDescription = null) },
                     )
                     if (onPlayers != null) Item(Icons.Filled.Group, "Players and decks", onPlayers)
+                    if (onPlaces != null) Item(Icons.Filled.SwapHoriz, "Change places", onPlaces)
                     Text("Day and night", Modifier.padding(start = 16.dp, top = 16.dp), style = MaterialTheme.typography.titleLarge)
                     Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("Neither" to null, "Day" to false, "Night" to true).forEach { (label, value) ->
