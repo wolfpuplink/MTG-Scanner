@@ -127,27 +127,35 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
     // Cardmarket prices
     fun observePrice(productId: Int) = dao.observePrice(productId)
 
-    /** Replaces the stored price guide with [file] and reprices every known card. All or nothing. */
+    /** Replaces the stored price guide with [file] and reprices every known card. */
     suspend fun importPriceGuide(file: File) {
         withContext(Dispatchers.IO) {
             // Cards saved by older versions of the app don't have a Cardmarket id yet.
             val missing = dao.cardsWithoutCardmarketId()
             val refreshed = if (missing.isEmpty()) emptyList() else runCatchingIo { scryfall.byIds(missing) }.orEmpty()
 
-            db.withTransaction {
-                dao.upsertCards(refreshed)
-                dao.clearPrices()
-                var count = 0
-                file.source().buffer().use { source ->
-                    readPriceGuide(source).chunked(1_000).forEach { batch ->
-                        dao.insertPrices(batch)
-                        count += batch.size
-                    }
-                }
-                if (count == 0) throw IOException("Cardmarket's price guide was empty")
-                dao.applyPrices()
-            }
+            refreshed.chunked(BATCH).forEach { dao.upsertCards(it) }
+            // Read to the end first, as a download that was cut short mustn't change anything.
+            file.source().buffer().use { source -> readPriceGuide(source).forEach { _ -> } }
+            file.source().buffer().use { importPrices(readPriceGuide(it)) }
         }
+    }
+
+    /**
+     * There are over 100,000 prices. Each batch is saved by itself, because nothing else can be saved meanwhile, and a scan
+     * would wait for all of them. If it stops halfway, some prices are just older than others.
+     */
+    internal suspend fun importPrices(prices: Sequence<CardmarketPrice>) {
+        val gone = dao.priceIds().toHashSet()
+        var count = 0
+        prices.chunked(BATCH).forEach { batch ->
+            dao.insertPrices(batch)
+            batch.forEach { gone -= it.productId }
+            count += batch.size
+        }
+        if (count == 0) throw IOException("Cardmarket's price guide was empty")
+        gone.chunked(BATCH_IDS).forEach { dao.deletePrices(it) }
+        dao.cardIds().chunked(BATCH_IDS).forEach { dao.applyPrices(it) }
     }
 
     // Card tags
@@ -165,12 +173,22 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
         if (tags.isEmpty()) throw IOException("Scryfall's tag file was empty")
         // Cards saved by older versions of the app can't be matched to their tags yet.
         val refreshed = scryfall.byIds(dao.cardsWithoutOracleId())
-        db.withTransaction {
-            dao.upsertCards(refreshed)
-            if (refreshed.isNotEmpty()) dao.applyPrices()
-            dao.clearTags()
-            tags.entries.chunked(1_000).forEach { batch -> dao.insertTags(batch.map { CardTags(it.key, it.value) }) }
+        // In batches, so that scans needn't wait for all of it.
+        refreshed.chunked(BATCH_IDS).forEach { batch ->
+            db.withTransaction {
+                dao.upsertCards(batch)
+                dao.applyPrices(batch.map { it.id })
+            }
         }
+        val gone = dao.tagIds() - tags.keys
+        tags.entries.chunked(BATCH).forEach { batch -> dao.insertTags(batch.map { CardTags(it.key, it.value) }) }
+        gone.chunked(BATCH_IDS).forEach { dao.deleteTags(it) }
+    }
+
+    private companion object {
+        const val BATCH = 1_000
+        /** Older versions of Android allow 999 values in a query. */
+        const val BATCH_IDS = 500
     }
 
     private suspend fun <T> runCatchingIo(block: suspend () -> T): T? =

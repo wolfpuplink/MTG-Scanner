@@ -446,8 +446,11 @@ interface MtgDao {
 
     // Cardmarket prices
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertPrices(prices: List<CardmarketPrice>)
-    @Query("DELETE FROM cardmarket_prices") suspend fun clearPrices()
+    @Query("SELECT productId FROM cardmarket_prices") suspend fun priceIds(): List<Int>
+    @Query("DELETE FROM cardmarket_prices WHERE productId IN (:ids)") suspend fun deletePrices(ids: List<Int>)
+    @Query("SELECT id FROM cards") suspend fun cardIds(): List<String>
     @Query(APPLY_PRICES) suspend fun applyPrices()
+    @Query("$APPLY_PRICES AND id IN (:cardIds)") suspend fun applyPrices(cardIds: List<String>)
     @Query("$APPLY_PRICES AND id = :cardId") suspend fun applyPrices(cardId: String)
 
     @Query("SELECT * FROM cardmarket_prices WHERE productId = :productId")
@@ -815,7 +818,8 @@ interface MtgDao {
     // Card tags
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertTags(tags: List<CardTags>)
     @Query("SELECT EXISTS (SELECT 1 FROM card_tags)") suspend fun hasTags(): Boolean
-    @Query("DELETE FROM card_tags") suspend fun clearTags()
+    @Query("SELECT oracleId FROM card_tags") suspend fun tagIds(): List<String>
+    @Query("DELETE FROM card_tags WHERE oracleId IN (:ids)") suspend fun deleteTags(ids: List<String>)
 
     @Query(
         """SELECT c.id AS cardId, t.tags FROM cards c JOIN card_tags t ON t.oracleId = c.oracleId
