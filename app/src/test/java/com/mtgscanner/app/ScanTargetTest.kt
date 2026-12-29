@@ -2,6 +2,8 @@ package com.mtgscanner.app
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.content.Context
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Looper
 import androidx.activity.ComponentActivity
@@ -18,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -34,6 +37,7 @@ import com.mtgscanner.app.data.parseCard
 import com.mtgscanner.app.ui.PlaceContent
 import com.mtgscanner.app.ui.ScanControls
 import com.mtgscanner.app.ui.SettingsScreen
+import com.mtgscanner.app.ui.SoundContent
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -127,24 +131,71 @@ class ScanTargetTest {
         waitFor { (vm.addTarget.value as? AddTarget.InDeck)?.name == "Fresh" }
     }
 
-    @Test fun `sound plays from the set amount up`() {
-        scan(card("Mox", "500"))
-        assertEquals("off until switched on", 0, played.size)
+    private val beep = ScanSound.BEEP.uri
+    private fun heard() = played.toList().also { played.clear() }
 
-        val sound = Uri.parse("content://sounds/1")
-        app.valueAlert.update(AlertSettings(enabled = true, minimumEur = 10.0, sound = sound))
-        scan(card("Cheap", "9.99"))
-        scan(card("Unpriced", null))
-        assertEquals(0, played.size)
-        scan(card("Exact", "10.00"))
-        assertEquals(listOf(sound), played)
+    @Test fun `every scan beeps, and dearer cards have sounds of their own`() {
+        val alert = app.valueAlert
+        scan(card("Bear")); scan(card("Unpriced", null)); scan(card("Mox", "500"))
+        assertEquals("a beep each to begin with", listOf(beep, beep, beep), heard())
 
-        app.valueAlert.onCorrected(2.0, 30.0)
-        assertEquals(2, played.size)
-        app.valueAlert.onCorrected(10.0, 30.0)
-        assertEquals("it already played when scanned", 2, played.size)
+        val chime = Uri.parse("content://sounds/1")
+        val low = SoundLevel(10.0, chime)
+        val high = SoundLevel(50.0, ScanSound.FANFARE.uri)
+        alert.update(alert.settings.value.with(null, high).with(null, low))
+        listOf("9.99", "10.00", "49.99", "50.00", "500").forEach { scan(card("Card $it", it)) }
+        assertEquals(listOf(beep, chime, chime, high.sound, high.sound), heard())
 
-        assertEquals("kept after a restart", app.valueAlert.settings.value, ValueAlert(app).settings.value)
+        // Being a foil can take it to a higher amount, but never plays the same one again.
+        alert.onCorrected(2.0, 30.0); alert.onCorrected(30.0, 60.0); alert.onCorrected(10.0, 30.0); alert.onCorrected(60.0, 20.0); alert.onCorrected(1.0, 2.0)
+        assertEquals(listOf(chime, high.sound), heard())
+
+        // Typing a name isn't scanning, but a dear card is still worth hearing about.
+        runBlocking { vm.handleFound(card("Bear"), null, sure = false, camera = false); vm.handleFound(card("Mox", "500"), null, sure = false, camera = false) }
+        assertEquals(listOf(high.sound), heard())
+
+        alert.update(alert.settings.value.copy(beep = false))
+        scan(card("Bear")); scan(card("Gem", "12"))
+        assertEquals(listOf(chime), heard())
+        assertEquals("kept after a restart", alert.settings.value, ValueAlert(app).settings.value)
+        assertEquals("each amount is there once", listOf(SoundLevel(10.0, beep), high), alert.settings.value.with(high, high).with(null, SoundLevel(10.0, beep)).levels)
+        assertEquals(listOf(high), alert.settings.value.with(low, null).levels)
+    }
+
+    @Test fun `a phone on silent stays quiet unless told otherwise`() {
+        val audio = app.getSystemService(AudioManager::class.java)
+        listOf(AudioManager.RINGER_MODE_SILENT, AudioManager.RINGER_MODE_VIBRATE).forEach { audio.ringerMode = it; scan(card("Bear")) }
+        assertEquals(emptyList<Uri>(), heard())
+        app.valueAlert.update(AlertSettings(whenSilent = true))
+        scan(card("Bear"))
+        assertEquals(listOf(beep), heard())
+    }
+
+    @Test fun `the amount and sound from before are kept`() {
+        val prefs = app.getSharedPreferences("alert", Context.MODE_PRIVATE)
+        prefs.edit().clear().putBoolean("enabled", true).putString("minimumEur", "7.5").putString("sound", "content://sounds/1").commit()
+        assertEquals(AlertSettings(levels = listOf(SoundLevel(7.5, Uri.parse("content://sounds/1")))), ValueAlert(app).settings.value)
+        prefs.edit().putBoolean("enabled", false).commit()
+        assertEquals(AlertSettings(), ValueAlert(app).settings.value)
+    }
+
+    @Test fun `the app's own sounds can be opened`() = ScanSound.entries.forEach { sound ->
+        val bytes = app.resources.openRawResource(sound.res).use { it.readBytes() }
+        assertEquals("RIFF", String(bytes, 0, 4))
+        assertEquals(sound, ScanSound.of(Uri.parse(sound.uri.toString())))
+    }
+
+    @Test fun `an amount gets a sound`() {
+        var saved: Pair<Double?, Uri>? = null
+        compose.setContent { AppTheme { Surface { SoundContent(5.0, ScanSound.CHIME.uri, isNew = true, app.valueAlert::play, onRemove = null) { amount, sound -> saved = amount to sound } } } }
+        compose.onNode(hasSetTextAction()).performTextReplacement("")
+        compose.onNodeWithText("Save").assertIsNotEnabled()
+        compose.onNode(hasSetTextAction()).performTextReplacement("7,50")
+        compose.onNodeWithText("Coins").performClick()
+        assertEquals("it's heard when picked", listOf(ScanSound.COINS.uri), heard())
+        shot("sound-amount")
+        compose.onNodeWithText("Save").performClick()
+        assertEquals(7.5 to ScanSound.COINS.uri, saved)
     }
 
     @Test fun `amounts are read with a point or a comma`() {
@@ -189,13 +240,21 @@ class ScanTargetTest {
 
         compose.onNodeWithContentDescription("Settings").performClick()
         compose.waitUntilAtLeastOneExists(isToggleable(), 10_000)
-        compose.onNode(isToggleable()).performClick()
-        compose.waitUntilAtLeastOneExists(hasSetTextAction(), 10_000)
-        compose.onNode(hasSetTextAction()).performTextReplacement("7,50")
-        compose.waitUntil(10_000) { app.valueAlert.settings.value.let { it.enabled && it.minimumEur == 7.5 } }
-        compose.onNodeWithText("Test").performScrollTo().performClick()
-        assertEquals(1, played.size)
+        app.valueAlert.update(AlertSettings().with(null, SoundLevel(5.0, ScanSound.CHIME.uri)).with(null, SoundLevel(50.0, ScanSound.FANFARE.uri)))
+        compose.onNodeWithContentDescription("Play the sound for €50.00 or more").performScrollTo().performClick()
+        assertEquals(listOf(ScanSound.FANFARE.uri), heard())
+        compose.onNodeWithText("Play when the phone is on silent").performScrollTo().performClick()
+        assertTrue(app.valueAlert.settings.value.whenSilent)
         shot("7-settings")
+        // The usual sound has no amount to type.
+        compose.onNodeWithText("Every scan").performScrollTo().performClick()
+        compose.waitUntilAtLeastOneExists(hasText("Sound for every scan"), 10_000)
+        compose.onNodeWithText("Double beep").performClick()
+        compose.onNodeWithText("Save").performScrollTo().performClick()
+        compose.waitUntil(10_000) { app.valueAlert.settings.value.beepSound == ScanSound.DOUBLE.uri }
+        compose.waitUntilDoesNotExist(hasText("Sound for every scan"), 10_000)
+        compose.onNodeWithText("Beep on every scan").performScrollTo().performClick()
+        assertEquals(false, app.valueAlert.settings.value.beep)
     }
 
     @Test fun `many boxes and decks are searched, and those used lately come first`() {

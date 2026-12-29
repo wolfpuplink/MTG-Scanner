@@ -297,14 +297,14 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
         _state.value = UiState.Working
         launchLookup { pack ->
             val card = pack?.setCode?.let { repo.scryfall.named(name.trim(), it) } ?: repo.scryfall.named(name.trim())
-            card?.let { handleFound(it, pack, sure = false) }
+            card?.let { handleFound(it, pack, sure = false, camera = false) }
                 ?: UiState.NotFound(listOf(name.trim()))
         }
     }
 
-    internal suspend fun handleFound(found: Card, pack: PackTarget?, sure: Boolean): UiState {
+    internal suspend fun handleFound(found: Card, pack: PackTarget?, sure: Boolean, camera: Boolean = true): UiState {
         val card = repo.recordScan(found)
-        alert.onScanned(card)
+        alert.onScanned(card, camera)
         if (pack != null) {
             return UiState.Added(card, Place.InPack(repo.addToPack(pack.packId, card)), null, null, sure = sure)
         }
