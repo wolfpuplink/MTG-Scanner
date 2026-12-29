@@ -101,7 +101,8 @@ fun FriendScreen(
     }) { padding ->
         Column(Modifier.padding(padding)) {
             if (deck != null) {
-                ReviewsLine(reviews?.of(deck.id)?.summary?.let { "$it · Rate or comment" } ?: "Rate or comment") { onReviews(uid, deck.id) }
+                val said = reviews?.of(deck.id)
+                ReviewsLine(said?.summary?.let { "$it · Rate or comment" } ?: "Rate or comment", said?.moods) { onReviews(uid, deck.id) }
                 FriendDeck(deck, friends, onOpenCard)
                 return@Column
             }

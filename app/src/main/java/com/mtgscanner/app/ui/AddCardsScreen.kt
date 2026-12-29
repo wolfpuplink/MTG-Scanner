@@ -74,7 +74,7 @@ import com.mtgscanner.app.data.eurValue
 import com.mtgscanner.app.data.totalCount
 import kotlinx.coroutines.delay
 
-private const val TYPING_MS = 450L
+internal const val TYPING_MS = 450L
 
 /** Finds any card there is by name, and puts it in a deck, a box or the collection. */
 @OptIn(ExperimentalMaterial3Api::class)

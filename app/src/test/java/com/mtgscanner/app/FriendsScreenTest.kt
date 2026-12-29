@@ -28,6 +28,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import kotlinx.coroutines.flow.first
 import androidx.room.Room
 import com.mtgscanner.app.data.LifeGame
 import com.mtgscanner.app.data.Repository
@@ -86,6 +90,14 @@ class FriendsScreenTest {
         return repo to account
     }
 
+    private fun shot(name: String) {
+        compose.waitForIdle()
+        val view = compose.activity.window.decorView
+        val bitmap = android.graphics.Bitmap.createBitmap(view.width, view.height, android.graphics.Bitmap.Config.ARGB_8888)
+        compose.runOnUiThread { view.draw(android.graphics.Canvas(bitmap)) }
+        File("build/screens/$name.png").apply { parentFile!!.mkdirs() }.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
     /** Buttons can't be used until the last thing is done. */
     private fun press(text: String) {
         compose.waitUntilAtLeastOneExists(hasText(text) and isEnabled(), 10_000)
@@ -117,6 +129,9 @@ class FriendsScreenTest {
         var opened by mutableStateOf("")
         var review = "" to ""
         val library = LibraryViewModel(compose.activity.application)
+        val boLibrary = LibraryViewModel(compose.activity.application, boRepo)
+        val ring = parseCard(JSONObject("""{"id":"ring","name":"Sol Ring","type_line":"Artifact","set":"cmm","set_name":"Masters","collector_number":"9","rarity":"uncommon","prices":{"eur":"1.20"}}"""))
+        runBlocking { boRepo.saveVersion(ring) }
         var started: List<Seat>? = null
         // Someone else was in seat 2 last time, and there were four.
         val last = LifeGame.newGame(listOf("Player 1", "Zed", "Player 3", "Yan").map { Seat(it) }, 40, 1)
@@ -130,7 +145,11 @@ class FriendsScreenTest {
                         "bo" -> FriendsScreen(bo, boDecks, {}, { opened = it; shown = "friend of bo" }, { shown = "bo plays" })
                         "bo plays" -> GameScreen(GameViewModel(compose.activity.application), library, bo, null, {}, {})
                         "friend" -> FriendScreen(opened, ann.friends, library, {}, {}, { o, d -> review = o to d; shown = "review" })
-                        "review" -> ReviewsScreen(review.first, review.second, ann.uid, ann.friends.reviews) { shown = "friend" }
+                        "review" -> ReviewsScreen(
+                            review.first, review.second, ann.uid, ann.friends.reviews, library, {},
+                            search = { _, _ -> com.mtgscanner.app.data.FoundCards(listOf(ring), 1) },
+                        ) { shown = "friend" }
+                        "review of bo" -> ReviewsScreen(review.first, review.second, bo.uid, bo.friends.reviews, boLibrary, {}) { shown = "bo" }
                         "friend of bo" -> FriendScreen(opened, bo.friends, library, {}, {}, { _, _ -> })
                         "life" -> GameSetup(
                             last, emptyList(), emptyList(), null, { false }, { _, _ -> 0 }, null, {}, { seats, _ -> started = seats },
@@ -201,6 +220,44 @@ class FriendsScreenTest {
         compose.waitUntilAtLeastOneExists(hasContentDescription("Send comment") and isEnabled(), 10_000)
         compose.onNodeWithContentDescription("Send comment").performClick()
         wait("Hot stuff")
+        fun tap(label: String) {
+            compose.waitUntilAtLeastOneExists(hasContentDescription(label) and isEnabled(), 10_000)
+            compose.onAllNodesWithContentDescription(label).onFirst().performClick()
+        }
+        tap("Friendly to salty: 5 of 5")
+        wait("Very salty (1)")
+        tap("Casual to cutthroat: 2 of 5")
+        wait("Casual (1)")
+        tap("Suggest a card")
+        compose.onNode(hasSetTextAction()).performTextInput("sol")
+        wait("Sol Ring")
+        compose.onNodeWithText("Sol Ring").performClick()
+        wait("Suggesting Sol Ring")
+        shot("reviews-writing")
+        tap("Send comment")
+        wait("How about Sol Ring?")
+        wait("4.0 out of 5 from 1 friend")
+
+        shown = "review of bo"
+        wait("How about Sol Ring?")
+        press("Add to maybe pile")
+        wait("In your maybe pile")
+        assertEquals(listOf("Sol Ring"), runBlocking { boRepo.observeSideCards(boRepo.decks.first().single().id).first().map { it.card.name } })
+        tap("Like")
+        compose.waitUntilAtLeastOneExists(hasContentDescription("Take back your like"), 10_000)
+        compose.waitUntilAtLeastOneExists(hasText("Reply") and isEnabled(), 10_000)
+        compose.onAllNodesWithText("Reply").onFirst().performClick()
+        wait("Replying to Ann")
+        compose.onNode(hasSetTextAction()).performTextInput("Good idea")
+        tap("Send comment")
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Replying to Ann").fetchSemanticsNodes().isEmpty() }
+        wait("Good idea")
+        compose.waitUntilAtLeastOneExists(hasContentDescription("Suggest a card") and isEnabled(), 10_000)
+        shot("reviews-owner")
+        shown = "review"
+        wait("Good idea")
+        wait("€1.20")
+        shot("reviews-friend")
 
         shown = "life"
         press("Invite")

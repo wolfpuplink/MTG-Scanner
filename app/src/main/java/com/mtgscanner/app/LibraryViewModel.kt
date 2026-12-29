@@ -45,20 +45,22 @@ import com.mtgscanner.app.data.DeckCheck
 import com.mtgscanner.app.data.DeckFormat
 import com.mtgscanner.app.data.Place
 import com.mtgscanner.app.data.Printing
+import com.mtgscanner.app.data.Repository
 import com.mtgscanner.app.data.db.CardWithQuantity
 import com.mtgscanner.app.data.db.DeckSummary
 import com.mtgscanner.app.data.db.HistoryItem
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.IOException
 
 /** Scan history, collection and decks. Shared by all the non-camera screens. */
-class LibraryViewModel(app: Application) : AndroidViewModel(app) {
-
-    private val repo = (app as MtgApp).repository
+class LibraryViewModel internal constructor(app: Application, private val repo: Repository) : AndroidViewModel(app) {
+    constructor(app: Application) : this(app, (app as MtgApp).repository)
 
     val history: StateFlow<List<HistoryItem>?> =
         repo.history.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -328,6 +330,11 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         repo.importCollection(cards, newBox?.let { repo.createFolder(it) } ?: folderId)
 
     /** What the deck is known by online, or null if it hasn't been saved there. */
+    /** The deck with this id in the account, on this phone. */
+    suspend fun localDeck(id: String): Long? = repo.syncStore.localId(Kind.DECK, id)
+    /** What's known of these cards, and then the rest if it can be downloaded. */
+    fun cardDetails(ids: Collection<String>): Flow<Map<String, Card>> = repo.cardDetails(ids).catch { if (it !is IOException) throw it }
+    suspend fun keep(card: Card) { repo.saveVersion(card) }
     suspend fun onlineId(deckId: Long): String? = repo.syncStore.idOf(Kind.DECK, deckId)
 
     suspend fun importDeck(name: String, format: DeckFormat?, cards: List<ImportCard>, ownAll: Boolean, ownBasics: Boolean, test: Boolean = false, beside: List<ImportCard> = emptyList()): Long =
