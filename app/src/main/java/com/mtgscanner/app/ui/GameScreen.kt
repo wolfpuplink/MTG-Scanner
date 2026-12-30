@@ -164,6 +164,7 @@ fun GameScreen(
     vm: GameViewModel, library: LibraryViewModel, account: AccountManager, deckId: Long?, onFriends: () -> Unit, onBack: () -> Unit,
     onPlaying: (Boolean) -> Unit = {},
     onPlayers: (() -> Unit)? = null,
+    onHistory: (() -> Unit)? = null,
 ) {
     val players by library.players.collectAsStateWithLifecycle()
     val game by vm.game.collectAsStateWithLifecycle()
@@ -227,7 +228,7 @@ fun GameScreen(
                     onDecline = friends::decline, onInvite = friends::invite, onUninvite = friends::uninvite, onFriends = onFriends,
                 ),
                 saveColour = { p, colour -> library.updatePlayer(p.id, p.name, colour) },
-                onPlayers = onPlayers,
+                onPlayers = onPlayers, onHistory = onHistory,
             )
         }
         return

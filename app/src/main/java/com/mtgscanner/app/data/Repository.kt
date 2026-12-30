@@ -995,8 +995,14 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
     // Results
     val gamesWithOthers get() = dao.observeGamesWithOthers()
     fun observeResults(deckId: Long) = dao.observeResults(deckId)
-    suspend fun addResults(outcomes: List<GameOutcome>) = db.withTransaction {
-        val now = System.currentTimeMillis()
+    val gameHistory: Flow<List<HistoryGame>> = combine(dao.observePastGames(), dao.observeGamesWithOthers(), ::gameHistory).flowOn(Dispatchers.Default)
+    suspend fun keepGame(over: FinishedGame, me: Int?) = dao.insertPastGame(PastGame.of(over, me))
+    /** Along with the results it gave. */
+    suspend fun deleteGame(at: Long) = db.withTransaction {
+        dao.deletePastGame(at)
+        dao.deleteResultsBetween(at - SAME_GAME_MS, at + SAME_GAME_MS)
+    }
+    suspend fun addResults(outcomes: List<GameOutcome>, now: Long = System.currentTimeMillis()) = db.withTransaction {
         outcomes.forEach {
             // Either can be deleted while the game is still going.
             val deck = it.deckId?.let { id -> observeDeck(id).first() }

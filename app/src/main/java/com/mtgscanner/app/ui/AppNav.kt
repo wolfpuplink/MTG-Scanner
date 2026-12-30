@@ -110,6 +110,7 @@ private object Routes {
     const val JOIN_GROUP = "groups/join"
     fun group(id: String) = "group/$id"
     const val PLAYERS = "players"
+    const val GAMES = "games"
     const val PLAYER = "player/{id}"
     const val GAME = "game/{deck}"
     const val DECK_IDEAS = "deck/{id}/ideas"
@@ -288,6 +289,7 @@ fun AppNav(
                 account = account,
                 onAccount = fromMenu { nav.navigate(Routes.ACCOUNT) },
                 onHistory = fromMenu { nav.navigate(Routes.HISTORY) },
+                onGames = fromMenu { nav.navigate(Routes.GAMES) },
                 onPlayers = fromMenu { nav.navigate(Routes.PLAYERS) },
                 onRules = fromMenu { nav.navigate(Routes.RULES) },
                 onSettings = fromMenu(openSettings),
@@ -472,7 +474,7 @@ fun AppNav(
                         )
                     }
                     composable(Routes.LIFE) {
-                        GameScreen(game, library, account, deckId = null, onFriends = { openTab(Routes.FRIENDS) }, onBack = { openTab(lastTab) }, onPlaying = { playing = it }, onPlayers = { nav.navigate(Routes.PLAYERS) })
+                        GameScreen(game, library, account, deckId = null, onFriends = { openTab(Routes.FRIENDS) }, onBack = { openTab(lastTab) }, onPlaying = { playing = it }, onPlayers = { nav.navigate(Routes.PLAYERS) }, onHistory = { nav.navigate(Routes.GAMES) })
                     }
                     composable(Routes.GAME, arguments = listOf(navArgument("deck") { type = NavType.LongType })) { entry ->
                         GameScreen(game, library, account, entry.arguments?.getLong("deck"), onFriends = { openTab(Routes.FRIENDS) }, onBack = { nav.popBackStack() })
@@ -496,6 +498,7 @@ fun AppNav(
                     composable(Routes.FRIEND) { entry ->
                         FriendScreen(entry.arguments?.getString("uid").orEmpty(), account.friends, library, onBack = { nav.popBackStack() }, openCard, onReviews = openReviews)
                     }
+                    composable(Routes.GAMES) { GameHistoryScreen(library, onBack = { nav.popBackStack() }) }
                     composable(Routes.PLAYERS) {
                         PlayersScreen(library, onBack = { nav.popBackStack() }, onOpenPlayer = { nav.navigate(Routes.player(it)) })
                     }

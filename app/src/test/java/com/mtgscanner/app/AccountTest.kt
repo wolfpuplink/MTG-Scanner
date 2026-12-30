@@ -5,6 +5,8 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.mtgscanner.app.data.DeckFormat
 import com.mtgscanner.app.data.GameOutcome
+import com.mtgscanner.app.data.Seat
+import com.mtgscanner.app.data.LifeGame
 import com.mtgscanner.app.data.GameRecord
 import com.mtgscanner.app.data.GameResult
 import com.mtgscanner.app.data.Repository
@@ -111,6 +113,8 @@ class AccountTest {
             p.repo.addToSession(card("a"), Filing(owned = true, folderId = folder))
             val ann = p.repo.createPlayer("Ann", 3)
             p.repo.addResults(listOf(GameOutcome(GameResult.WIN, deck, ann, "Bo"), GameOutcome(GameResult.LOSS, playerId = ann)))
+            p.repo.keepGame(LifeGame.newGame(listOf(Seat("Ann", 1, "Elves"), Seat("Bo \"é\"")), 40, 1).finish(1, 60_000).last!!, 0)
+            p.repo.keepGame(LifeGame.newGame(listOf(Seat("Cy"), Seat("Dee")), 20, 1).finish(null, 90_000).last!!, null)
         }
         assertEquals(a.contents(), b.contents())
         assertFalse(b.account.hasChanges())
@@ -125,6 +129,13 @@ class AccountTest {
         assertEquals(listOf("Binder", "Elves é"), b.repo.observeSessionCards(b.repo.sessions.first().single().session.id).first().map { it.folderName ?: it.deckName })
         assertEquals("Ann" to GameRecord(1, 1, 0), b.repo.players.first().single().let { it.name to it.record })
         assertEquals(1, b.repo.history.first().size)
+        assertEquals(
+            listOf(Triple(90_000L, null, null), Triple(60_000L, 0, 1)),
+            b.repo.gameHistory.first().filter { it.over != null }.map { Triple(it.at, it.me, it.over!!.winner) },
+        )
+        b.repo.deleteGame(90_000)
+        b.sync(); a.sync()
+        assertEquals("removed on both", listOf(60_000L), a.repo.gameHistory.first().mapNotNull { it.over?.ended })
 
         val saves = fake?.saves
         a.sync(); b.sync(); a.sync()

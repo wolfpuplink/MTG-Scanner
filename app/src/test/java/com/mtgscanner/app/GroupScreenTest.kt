@@ -203,15 +203,20 @@ class GroupScreenTest {
         assertEquals(listOf(2 to CountFor("g1", null), 0 to CountFor("g2", 0), 0 to CountFor(null, 0)), saved)
     }
 
-    @Test fun `without players or groups there is nothing to save`() {
+    @Test fun `a game without saved players goes in the history`() {
         val game = LifeGame.newGame(listOf(Seat("Ann"), Seat("Cy")), 40, 1)
+        val saved = ArrayList<Int?>()
         var groups by mutableStateOf(emptyList<Playgroup>())
-        compose.setContent { AppTheme { Surface { EndGameContent(game, { _, _, _ -> }, {}, groups) } } }
-        compose.onNodeWithText("Save and reset").assertDoesNotExist()
-        compose.runOnIdle { groups = listOf(Playgroup("g", "Friday", "a", listOf("a"), "", "")) }
-        press("Ann")
+        compose.setContent { AppTheme { Surface { EndGameContent(game, { w, _, _ -> saved += w }, {}, groups) } } }
+        compose.onNodeWithText("Goes in the game history.").assertExists()
         compose.onNodeWithText("Save and reset").assertIsNotEnabled()
+        press("Cy")
+        press("Save and reset")
+        assertEquals(listOf<Int?>(1), saved)
+        // A playgroup needs to know who's who.
+        compose.runOnIdle { groups = listOf(Playgroup("g", "Friday", "a", listOf("a"), "", "")) }
         press("Friday")
+        compose.onNodeWithText("Save and reset").assertIsNotEnabled()
         press("I didn't play")
         compose.waitUntilAtLeastOneExists(hasText("Save and reset") and isEnabled())
     }

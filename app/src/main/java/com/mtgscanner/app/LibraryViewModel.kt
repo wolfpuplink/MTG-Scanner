@@ -348,6 +348,8 @@ class LibraryViewModel internal constructor(app: Application, private val repo: 
     // Players
     val players: StateFlow<List<PlayerSummary>?> =
         repo.players.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    val gameHistory = repo.gameHistory
+    fun deleteGame(at: Long) = launch { repo.deleteGame(at) }
     fun playerGames(id: Long) = repo.observePlayerGames(id)
     suspend fun createPlayer(name: String, colour: Int): Long = repo.createPlayer(name, colour)
     fun addPlayer(name: String, colour: Int) = launch { repo.createPlayer(name, colour) }

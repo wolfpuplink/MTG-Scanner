@@ -158,7 +158,7 @@ class LayoutTest {
     @Test fun `the menu has what belongs to no tab`() {
         tap("Decks")
         compose.onNodeWithContentDescription("Menu").performClick()
-        listOf("Account", "Scan history", "Players", "Rules", "Settings", "Check for updates").forEach { compose.onNodeWithText(it).assertExists() }
+        listOf("Account", "Scan history", "Game history", "Players", "Rules", "Settings", "Check for updates").forEach { compose.onNodeWithText(it).assertExists() }
         shot("menu")
     }
 
