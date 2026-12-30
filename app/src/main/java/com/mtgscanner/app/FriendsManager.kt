@@ -465,11 +465,20 @@ class FriendsManager(
 
     // ---------- Results ----------
 
+    /** Puts a friend's game that's over in this phone's history too. Only once, so that it stays away when it's removed there. */
+    suspend fun keepGame(shared: Shared) {
+        val uid = login()?.uid ?: return
+        val last = shared.game?.last?.takeIf { !shared.mine } ?: return
+        val me = last.game.seats.indexOfFirst { it.friendId == uid }
+        if (me < 0 || prefs.getLong("kept $uid", 0) == last.ended) return
+        repo.keepGame(last, me)
+        prefs.edit { putLong("kept $uid", last.ended) }
+    }
+
     /** Puts results in the friends' inboxes, or keeps them until there's a connection. */
-    fun sendResults(outcomes: List<FriendOutcome>) {
+    fun sendResults(outcomes: List<FriendOutcome>, now: Long = System.currentTimeMillis()) {
         val uid = login()?.uid
         if (outcomes.isEmpty() || uid == null) return
-        val now = System.currentTimeMillis()
         changeOutbox(uid) { waiting ->
             waiting + outcomes.map {
                 JSONObject().put("to", it.friendId).put("id", newId()).put("deck", it.deckId.orEmpty())

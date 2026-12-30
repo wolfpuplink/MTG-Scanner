@@ -64,7 +64,8 @@ enum class Kind(
         parents = mapOf("deckId" to "deck"), needs = setOf("deckId"), order = "at",
     ),
     COPY_DETAIL("copy", "copy_details", listOf("cardId", "foil", "condition", "language", "quantity"), keyColumns = 4, counts = listOf("quantity")),
-    LABEL("label", "card_labels", listOf("cardId", "label", "addedAt"), keyColumns = 2);
+    LABEL("label", "card_labels", listOf("cardId", "label", "addedAt"), keyColumns = 2),
+    PAST_GAME("past", "past_games", listOf("endedAt", "me", "game"), keyColumns = 1);
 
     val numbered get() = keyColumns == 0
 
@@ -84,8 +85,8 @@ enum class Kind(
     }
 
     companion object {
-        /** What the app understands. Data saved by a newer version is left alone. 2 added what's from [SIDE_CARD] on. */
-        const val FORMAT = 2
+        /** What the app understands. Data saved by a newer version is left alone. 2 added what's from [SIDE_CARD] on, 3 [PAST_GAME]. */
+        const val FORMAT = 3
         private val byPrefix = entries.associateBy { it.prefix }
         fun of(key: String) = byPrefix.getValue(key.substringBefore('|'))
     }

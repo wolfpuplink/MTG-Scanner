@@ -70,9 +70,11 @@ internal fun GameOver(
     )
 }
 
+internal fun duration(minutes: Int) = if (minutes < 60) "${minutes.coerceAtLeast(1)} min" else "${minutes / 60} h ${minutes % 60} min"
+
 private fun names(all: List<String>) = if (all.size < 2) all.joinToString() else all.dropLast(1).joinToString() + " and " + all.last()
 
-private fun FinishedGame.title(mine: Int?) = when {
+internal fun FinishedGame.title(mine: Int?) = when {
     winner == null -> "It's a draw"
     winner == mine -> "You won!"
     mine != null -> "You lost"
@@ -111,7 +113,7 @@ internal fun GameOverContent(last: FinishedGame, mine: Int?) = Column(
         }
     }
     HorizontalDivider()
-    Stat("Game length", if (last.minutes < 60) "${last.minutes.coerceAtLeast(1)} min" else "${last.minutes / 60} h ${last.minutes % 60} min")
+    Stat("Game length", duration(last.minutes))
     fun name(seat: Int) = if (seat == mine) "You" else game.seats[seat].name
     game.seats.indices.maxBy(last::damageBy).let { top -> last.damageBy(top).takeIf { it > 0 }?.let { Stat("Most commander damage", "${name(top)}, $it") } }
     game.players.indices.maxBy { game.players[it].casts.sum() }.let { top ->

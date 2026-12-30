@@ -5,6 +5,10 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.mtgscanner.app.data.GameOutcome
+import com.mtgscanner.app.data.GameResult
+import com.mtgscanner.app.data.LifeGame
+import com.mtgscanner.app.data.Seat
 import com.mtgscanner.app.data.BoxProduct
 import com.mtgscanner.app.data.Card
 import com.mtgscanner.app.data.Repository
@@ -206,8 +210,9 @@ class DataTest {
         db.execSQL("CREATE INDEX index_cards_setCode ON cards (setCode)")
     }
 
-    /** Takes out what version 13 added. */
+    /** Takes out what versions 13 and 14 added. */
     private fun removeExtras(db: SQLiteDatabase) {
+        db.execSQL("DROP TABLE past_games")
         dropCardColumn(db, "tokens")
         listOf("side_cards", "deck_notes", "deck_changes", "copy_details", "card_labels").forEach { db.execSQL("DROP TABLE $it") }
     }
@@ -240,6 +245,30 @@ class DataTest {
         "CREATE INDEX index_session_cards_sessionId ON session_cards (sessionId)",
         "CREATE INDEX index_session_cards_cardId ON session_cards (cardId)",
     ).forEach(db::execSQL) }
+
+    @Test fun `version 13 results are in the game history`() = runBlocking {
+        val now = MtgDatabase.create(context)
+        val old = Repository(now, ScryfallClient())
+        old.addResults(listOf(GameOutcome(GameResult.WIN, old.createDeck("Elves"), opponents = "Bo")), 5)
+        now.close()
+        SQLiteDatabase.openDatabase(context.getDatabasePath(MtgDatabase.NAME).path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            listOf("DROP TABLE past_games", "PRAGMA user_version = 13").forEach(db::execSQL)
+        }
+        val upgraded = MtgDatabase.create(context)
+        val repo = Repository(upgraded, ScryfallClient())
+        val over = LifeGame.newGame(listOf(Seat("Ann", 1, "Elves", playerId = 7), Seat("Bo")), 40, 1).changeLife(1, -40).finish(0, 60_000L * 10 + 1).last!!
+        repeat(2) { repo.keepGame(over, 0) }
+        // Its result, which came from a phone with another clock, isn't another game.
+        repo.addResults(listOf(GameOutcome(GameResult.WIN, repo.decks.first().single().id, opponents = "Bo")), over.ended - 30_000)
+        val (new, first) = repo.gameHistory.first()
+        assertEquals(listOf(over.ended, GameResult.WIN, 10, listOf(40, 0)), listOf(new.at, new.result, new.over!!.minutes, new.over!!.game.players.map { it.life }))
+        assertEquals("other phones have other numbers", listOf(null to null, null to null), new.over!!.game.seats.map { it.deckId to it.playerId })
+        assertEquals(listOf(5L, GameResult.WIN, "Elves", "Bo"), listOf(first.at, first.result, first.results.single().deckName, first.results.single().opponents))
+        repo.deleteGame(new.at)
+        assertEquals(listOf(first), repo.gameHistory.first())
+        assertEquals(1, repo.decks.first().single().record.games)
+        upgraded.close()
+    }
 
     @Test fun `version 12 decks survive gaining sideboards, notes and history`() = runBlocking {
         val now = MtgDatabase.create(context)

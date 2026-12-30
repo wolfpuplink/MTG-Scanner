@@ -21,6 +21,7 @@ import androidx.room.TypeConverters
 import androidx.room.Update
 import androidx.room.Upsert
 import androidx.room.migration.Migration
+import com.mtgscanner.app.data.PastGame
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.mtgscanner.app.data.Card
 import com.mtgscanner.app.data.CardmarketPrice
@@ -775,6 +776,10 @@ interface MtgDao {
     @Query("SELECT * FROM played_games WHERE deckId = :deckId ORDER BY playedAt DESC, id DESC")
     fun observeResults(deckId: Long): Flow<List<PlayedGame>>
     @Query("SELECT * FROM played_games WHERE opponents != ''") fun observeGamesWithOthers(): Flow<List<PlayedGame>>
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertPastGame(game: PastGame)
+    @Query("SELECT * FROM past_games") fun observePastGames(): Flow<List<PastGame>>
+    @Query("DELETE FROM past_games WHERE endedAt = :at") suspend fun deletePastGame(at: Long)
+    @Query("DELETE FROM played_games WHERE playedAt BETWEEN :from AND :to AND opponents != ''") suspend fun deleteResultsBetween(from: Long, to: Long)
     @Query("DELETE FROM played_games WHERE id = :id") suspend fun deleteResult(id: Long)
     // A game goes once neither its deck nor its player is left.
     @Query("DELETE FROM played_games WHERE deckId = :deckId AND playerId IS NULL") suspend fun deleteDeckGames(deckId: Long)
@@ -888,9 +893,9 @@ class Converters {
         Folder::class, FolderCard::class, CardSet::class, ScanSession::class, SessionCard::class, PlayedGame::class,
         PlayerProfile::class,
         CardTags::class, SyncRecord::class, SyncAccount::class,
-        SideCard::class, DeckNote::class, DeckChange::class, CopyDetail::class, CardLabel::class,
+        SideCard::class, DeckNote::class, DeckChange::class, CopyDetail::class, CardLabel::class, PastGame::class,
     ],
-    version = 13,
+    version = 14,
     exportSchema = false,
 )
 @TypeConverters(Converters::class)
@@ -902,7 +907,7 @@ abstract class MtgDatabase : RoomDatabase() {
             Room.databaseBuilder(context, MtgDatabase::class.java, NAME)
                 .addMigrations(
                     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
-                    MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13,
+                    MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14,
                 )
                 // Room shares four threads for everything. With one of its own, saving never waits for lists being read.
                 .setTransactionExecutor(Executors.newSingleThreadExecutor())
@@ -910,6 +915,12 @@ abstract class MtgDatabase : RoomDatabase() {
                 .build()
 
         const val NAME = "mtg.db"
+
+        /** Version 14 keeps whole games. */
+        val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) =
+                db.execSQL("CREATE TABLE past_games (endedAt INTEGER NOT NULL PRIMARY KEY, me INTEGER, game TEXT NOT NULL)")
+        }
 
         /** Version 13 adds what's beside a deck, its notes and history, what copies are like, labels, and the tokens cards make. */
         val MIGRATION_12_13 = object : Migration(12, 13) {

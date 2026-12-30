@@ -543,6 +543,17 @@ class FriendsTest {
             assertEquals(bo.life(), ann.life())
         }
 
+        // It ends, and is in Bo's history as well, until it's taken out.
+        ann.friends.game.change { finish(0, 60_000L * 21) }
+        until("the end") { bo.agree(); bo.shared()?.game?.last != null }
+        bo.friends.keepGame(bo.shared()!!)
+        val kept = bo.repo.gameHistory.first().single()
+        assertEquals(listOf(GameResult.LOSS, 1, 60_000L * 21, bo.shared()!!.game!!.last!!.game.players), listOf(kept.result, kept.me, kept.at, kept.over!!.game.players))
+        bo.repo.deleteGame(kept.at)
+        bo.friends.keepGame(bo.shared()!!)
+        ann.friends.keepGame(ann.shared()!!)
+        assertEquals(0 to 0, bo.repo.gameHistory.first().size to ann.repo.gameHistory.first().size)
+
         ann.friends.game.change { reset(2) }
         until("a new game") { bo.agree(); bo.life() == listOf(40, 40) }
         // Not on this phone's own terms: the host starts one without friends.

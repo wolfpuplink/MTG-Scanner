@@ -150,6 +150,12 @@ class MenuTest {
         compose.waitUntilAtLeastOneExists(hasText("Start game"), 10_000)
         compose.onNodeWithText("Player 3").assertExists()
         compose.onNodeWithText("Player 2").assertDoesNotExist()
+        // Both are in the history.
+        compose.onNodeWithContentDescription("Game history").performClick()
+        compose.waitUntilAtLeastOneExists(hasText("Ann won"), 10_000)
+        compose.onNodeWithText("Draw").assertExists()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitUntilAtLeastOneExists(hasText("Start game"), 10_000)
         compose.waitUntil(10_000) { runBlocking { app.repository.observePlayerGames(ann).first().size == 2 } }
         compose.onNodeWithText("Collection").performClick()
         compose.onNodeWithContentDescription("Menu").performClick()

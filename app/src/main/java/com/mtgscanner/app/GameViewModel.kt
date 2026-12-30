@@ -50,10 +50,13 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     init {
         // What friends count on their phones.
         viewModelScope.launch {
-            friends.game.state.collect { s -> if (s?.mine == true && s.game != null && s.game != _game.value) {
-                set(s.game)
-                if (!s.game.started && s.game.stayed.size < s.game.players.size) next(again = true, s.game.stayed) { withoutGone(System.currentTimeMillis()) }
-            } }
+            friends.game.state.collect { s ->
+                if (s != null) friends.keepGame(s)
+                if (s?.mine == true && s.game != null && s.game != _game.value) {
+                    set(s.game)
+                    if (!s.game.started && s.game.stayed.size < s.game.players.size) next(again = true, s.game.stayed) { withoutGone(System.currentTimeMillis()) }
+                }
+            }
         }
     }
 
@@ -117,11 +120,21 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     fun finish(winner: Int?, countFor: CountFor? = null, again: Boolean = true, staying: List<Int>? = null) {
         val game = _game.value ?: return
         if (countFor != null) friends.groups.count(countFor, game, winner)
+        val now = System.currentTimeMillis()
         val outcomes = game.outcomes(winner)
-        friends.sendResults(game.friendOutcomes(winner))
+        friends.sendResults(game.friendOutcomes(winner), now)
+        val me = if (countFor?.group != null) countFor.mySeat else friends.groups.mySeat(game)
+            ?: game.seats.indices.filter { game.seats[it].friendId == null }.let { here -> here.find { game.seats[it].name == "Me" } ?: here.singleOrNull() }
+        // The app may have been left open long before the first turn.
+        val first = _log.value.entries.minOfOrNull { it.at }?.takeIf { it - game.startedAt > LATE_MS }
+        val over = game.finish(winner, now).last!!.let { if (first == null) it else it.copy(began = maxOf(it.began, first)) }
         // Everyone who plays from their own phone gets to see how it ended.
         val left = staying ?: game.stayed
-        if (withFriends(game)) next(again, left) { finish(winner, System.currentTimeMillis(), left, stop = !again || left.size < MIN_PLAYERS) } else reset(again, left)
-        viewModelScope.launch { repo.addResults(outcomes) }
+        if (withFriends(game)) next(again, left) { finish(winner, now, left, stop = !again || left.size < MIN_PLAYERS) } else reset(again, left)
+        viewModelScope.launch { repo.keepGame(over, me); repo.addResults(outcomes, now) }
+    }
+
+    private companion object {
+        const val LATE_MS = 30 * 60_000L
     }
 }

@@ -18,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.AllInbox
+import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Menu
@@ -61,7 +62,7 @@ internal fun MenuButton(tint: Color = LocalContentColor.current) {
 
 @Composable
 internal fun SideMenu(
-    account: AccountManager, onAccount: () -> Unit, onHistory: () -> Unit, onPlayers: () -> Unit, onRules: () -> Unit, onSettings: () -> Unit, onUpdates: () -> Unit,
+    account: AccountManager, onAccount: () -> Unit, onHistory: () -> Unit, onGames: () -> Unit, onPlayers: () -> Unit, onRules: () -> Unit, onSettings: () -> Unit, onUpdates: () -> Unit,
 ) {
     val login by account.state.collectAsStateWithLifecycle()
     ModalDrawerSheet(Modifier.width(300.dp)) {
@@ -82,6 +83,7 @@ internal fun SideMenu(
                 detail = if (login.choosing || login.error != null) "Needs a look" else login.email ?: "Log in to save online",
             )
             Item(Icons.Filled.History, "Scan history", onHistory)
+            Item(Icons.Filled.EmojiEvents, "Game history", onGames)
             Item(Icons.Filled.Group, "Players", onPlayers)
             Item(Icons.AutoMirrored.Filled.MenuBook, "Rules", onRules)
             HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
