@@ -47,7 +47,6 @@ import java.util.Locale
 fun GameHistoryScreen(library: LibraryViewModel, onBack: () -> Unit) {
     val games by library.gameHistory.collectAsStateWithLifecycle(null)
     var opened by rememberSaveable { mutableStateOf<Long?>(null) }
-    var removing by remember { mutableStateOf<Long?>(null) }
     Scaffold(
         contentWindowInsets = WindowInsets(0),
         topBar = { TopAppBar(title = { Text("Game history") }, navigationIcon = { BackButton(onBack) }) },
@@ -64,13 +63,21 @@ fun GameHistoryScreen(library: LibraryViewModel, onBack: () -> Unit) {
             }
         }
     }
-    games?.find { it.at == opened }?.let { game ->
-        ModalBottomSheet(onDismissRequest = { opened = null }) { PastGameContent(game, onRemove = { removing = game.at }) }
+    PastGameSheet(games?.find { it.at == opened }, library) { opened = null }
+}
+
+/** A game from the history, if one is opened. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun PastGameSheet(game: HistoryGame?, library: LibraryViewModel, onClose: () -> Unit) {
+    var removing by remember { mutableStateOf<Long?>(null) }
+    if (game != null) {
+        ModalBottomSheet(onDismissRequest = onClose) { PastGameContent(game, onRemove = { removing = game.at }) }
     }
     removing?.let { at ->
         ConfirmDialog(
             title = "Remove this game?", body = "It also comes off the records of its players and decks.",
-            confirmLabel = "Remove", onConfirm = { library.deleteGame(at); removing = null; opened = null }, onDismiss = { removing = null },
+            confirmLabel = "Remove", onConfirm = { library.deleteGame(at); removing = null; onClose() }, onDismiss = { removing = null },
         )
     }
 }
@@ -108,7 +115,7 @@ private fun HistoryGame.who(): String =
     }
 
 @Composable
-private fun GameLine(game: HistoryGame, onOpen: () -> Unit) = Row(
+internal fun GameLine(game: HistoryGame, onOpen: () -> Unit) = Row(
     Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onOpen).padding(horizontal = 16.dp, vertical = 10.dp),
     horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
 ) {

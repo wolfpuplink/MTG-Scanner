@@ -200,6 +200,14 @@ class FriendsScreenTest {
         compose.onNodeWithText("Trades").assertDoesNotExist()
         compose.onNodeWithText("Decks").performClick()
         wait("hasn't made any decks")
+        compose.onNodeWithText("Rivalry").performClick()
+        wait("Games you play with Ann")
+        runBlocking { boRepo.keepGame(LifeGame.newGame(listOf(Seat("Ann"), Seat("Bo", friendId = bo.uid)), 40, 1).finish(1, 60_000).last!!, 1) }
+        wait("You're 1 ahead")
+        shot("friend-rivalry")
+        // For the rest of this, they haven't played.
+        runBlocking { boRepo.deleteGame(60_000) }
+        wait("Games you play with Ann")
 
         shown = "ann"
         wait("You share your collection and decks")

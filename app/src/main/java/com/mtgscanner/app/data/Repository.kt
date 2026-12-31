@@ -993,7 +993,6 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
         }
 
     // Results
-    val gamesWithOthers get() = dao.observeGamesWithOthers()
     fun observeResults(deckId: Long) = dao.observeResults(deckId)
     val gameHistory: Flow<List<HistoryGame>> = combine(dao.observePastGames(), dao.observeGamesWithOthers(), ::gameHistory).flowOn(Dispatchers.Default)
     suspend fun keepGame(over: FinishedGame, me: Int?) = dao.insertPastGame(PastGame.of(over, me))

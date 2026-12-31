@@ -268,7 +268,7 @@ class FriendsTest {
         assertEquals(FriendTotals(2, 4, GameRecord(2, 1, 0)), ann.friends.totalsOf(bos))
         assertEquals(listOf(GameRecord(2, 1, 0), null), ann.friends.decksOf(bos)!!.sortedBy { it.name }.map { it.record })
         // The three results may carry the same time, when they'd be one game.
-        val games = bo.friends.together.first { anns in it }.getValue(anns)
+        val games = bo.friends.rivalries.first { anns in it }.getValue(anns)
         assertTrue("$games", games.games in 1..3)
     }
 
