@@ -1,13 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Used by Android's themed icons, which only look at the shape: the front card with the wolf cut out of it. -->
+<!-- Used by Android's themed icons, which only look at the shape: the wolf of stars in its ring. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <group android:pivotX="54" android:pivotY="54" android:scaleX="0.92" android:scaleY="0.92">
-        <group android:pivotX="54" android:pivotY="54" android:rotation="-11">
-            <path android:fillColor="#00000000" android:strokeColor="#FFFFFF" android:strokeWidth="1.6" android:pathData="M37,24 H71 A4,4 0 0 1 75,28 V79 A4,4 0 0 1 71,83 H37 A4,4 0 0 1 33,79 V28 A4,4 0 0 1 37,24 Z" />
-        </group>
-        <group android:pivotX="54" android:pivotY="54" android:rotation="7">
-            <path android:fillColor="#FFFFFF" android:fillType="evenOdd" android:pathData="M37,24.5 H71 A4,4 0 0 1 75,28.5 V79.5 A4,4 0 0 1 71,83.5 H37 A4,4 0 0 1 33,79.5 V28.5 A4,4 0 0 1 37,24.5 Z M54.00,47.40 L49.80,45.30 L42.60,36.30 L40.50,48.60 L37.50,57.90 L41.70,57.90 L40.80,62.40 L45.60,62.70 L48.60,67.80 L54.00,71.40 L59.40,67.80 L62.40,62.70 L67.20,62.40 L66.30,57.90 L70.50,57.90 L67.50,48.60 L65.40,36.30 L58.20,45.30 Z M44.76,52.92 L49.56,55.56 L48.84,57.36 L46.20,56.28 Z M63.24,52.92 L58.44,55.56 L59.16,57.36 L61.80,56.28 Z M43.68,39.90 L46.98,45.00 L42.60,46.92 Z M64.32,39.90 L61.02,45.00 L65.40,46.92 Z M54.00,63.60 L51.36,63.60 L52.32,66.00 L54.00,67.44 L55.68,66.00 L56.64,63.60 Z" />
-        </group>
-    </group>
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="1.7" android:strokeLineJoin="round" android:strokeLineCap="round" android:pathData="M23.80,54.00a30.2,30.2 0 1 0 60.4,0a30.2,30.2 0 1 0 -60.4,0z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M51.10,23.80a2.9,2.9 0 1 0 5.8,0a2.9,2.9 0 1 0 -5.8,0zM79.82,44.67a2.9,2.9 0 1 0 5.8,0a2.9,2.9 0 1 0 -5.8,0zM68.85,78.43a2.9,2.9 0 1 0 5.8,0a2.9,2.9 0 1 0 -5.8,0zM33.35,78.43a2.9,2.9 0 1 0 5.8,0a2.9,2.9 0 1 0 -5.8,0zM22.38,44.67a2.9,2.9 0 1 0 5.8,0a2.9,2.9 0 1 0 -5.8,0z" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="1.6" android:strokeLineJoin="round" android:strokeLineCap="round" android:pathData="M54.00,45.81 L59.67,43.29 L68.49,32.58 L71.64,48.96 L74.79,59.04 L66.60,65.97 L54.00,73.53M54.00,45.81 L48.33,43.29 L39.51,32.58 L36.36,48.96 L33.21,59.04 L41.40,65.97 L54.00,73.53M59.67,43.29 L61.56,54.63 L57.78,63.45 L54.00,73.53M48.33,43.29 L46.44,54.63 L50.22,63.45 L54.00,73.53M57.78,63.45 L50.22,63.45M71.64,48.96 L61.56,54.63M36.36,48.96 L46.44,54.63" />
+    <path android:fillColor="#FFFFFF" android:pathData="M66.79,32.58a1.7,1.7 0 1 0 3.4,0a1.7,1.7 0 1 0 -3.4,0zM37.81,32.58a1.7,1.7 0 1 0 3.4,0a1.7,1.7 0 1 0 -3.4,0zM57.97,43.29a1.7,1.7 0 1 0 3.4,0a1.7,1.7 0 1 0 -3.4,0zM46.63,43.29a1.7,1.7 0 1 0 3.4,0a1.7,1.7 0 1 0 -3.4,0zM69.94,48.96a1.7,1.7 0 1 0 3.4,0a1.7,1.7 0 1 0 -3.4,0zM34.66,48.96a1.7,1.7 0 1 0 3.4,0a1.7,1.7 0 1 0 -3.4,0zM73.09,59.04a1.7,1.7 0 1 0 3.4,0a1.7,1.7 0 1 0 -3.4,0zM31.51,59.04a1.7,1.7 0 1 0 3.4,0a1.7,1.7 0 1 0 -3.4,0zM64.90,65.97a1.7,1.7 0 1 0 3.4,0a1.7,1.7 0 1 0 -3.4,0zM39.70,65.97a1.7,1.7 0 1 0 3.4,0a1.7,1.7 0 1 0 -3.4,0zM52.30,73.53a1.7,1.7 0 1 0 3.4,0a1.7,1.7 0 1 0 -3.4,0zM52.30,45.81a1.7,1.7 0 1 0 3.4,0a1.7,1.7 0 1 0 -3.4,0zM59.06,54.63a2.5,2.5 0 1 0 5.0,0a2.5,2.5 0 1 0 -5.0,0zM43.94,54.63a2.5,2.5 0 1 0 5.0,0a2.5,2.5 0 1 0 -5.0,0zM56.08,63.45a1.7,1.7 0 1 0 3.4,0a1.7,1.7 0 1 0 -3.4,0zM48.52,63.45a1.7,1.7 0 1 0 3.4,0a1.7,1.7 0 1 0 -3.4,0z" />
 </vector>
