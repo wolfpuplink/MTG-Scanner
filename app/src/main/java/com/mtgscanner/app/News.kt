@@ -146,7 +146,7 @@ class News(
         val intent = Intent(context, MainActivity::class.java).putExtra(EXTRA_OPEN, item.open)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val notification: Notification = NotificationCompat.Builder(context, kind.id)
-            .setSmallIcon(R.drawable.ic_notification).setColor(0xFF0B6E5F.toInt())
+            .setSmallIcon(R.drawable.ic_notification).setColor(0xFF1F3E80.toInt())
             .setContentTitle(item.title).setContentText(item.text).setStyle(NotificationCompat.BigTextStyle().bigText(item.text))
             .setContentIntent(PendingIntent.getActivity(context, item.key.hashCode(), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             .setAutoCancel(true).build()
