@@ -2,9 +2,12 @@ package com.mtgscanner.app
 
 import java.util.concurrent.ConcurrentHashMap
 import com.mtgscanner.app.data.GameRecord
-import com.mtgscanner.app.data.Together
-import com.mtgscanner.app.data.together
+import com.mtgscanner.app.data.Rivalry
+import com.mtgscanner.app.data.rivalry
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import android.content.SharedPreferences
 import androidx.core.content.edit
@@ -336,10 +339,11 @@ class FriendsManager(
     }
 
     /** The games played with each friend, by their id. */
-    val together: Flow<Map<String, Together>> = combine(_state, repo.gamesWithOthers, repo.players) { state, games, players ->
-        val names = players.associate { it.id to it.name }
-        state.friends.filter { it.accepted }.associate { it.uid to together(it.name, state.profile?.name.orEmpty(), games, names) }
-    }.distinctUntilChanged()
+    val rivalries: Flow<Map<String, Rivalry>> = combine(
+        _state.map { s -> s.friends.filter { it.accepted }.map { it.uid to it.name } to s.profile?.name.orEmpty() }.distinctUntilChanged(),
+        repo.gameHistory, repo.players.map { all -> all.associate { it.id to it.name } }.distinctUntilChanged(),
+    ) { (friends, myName), games, players -> friends.associate { (uid, name) -> uid to rivalry(uid, name, myName, games, players) } }
+        .distinctUntilChanged().flowOn(Dispatchers.Default)
 
     fun cardDetails(ids: Collection<String>): Flow<Map<String, Card>> = repo.cardDetails(ids)
     suspend fun tagsOf(cards: Collection<Card>) = repo.tagsOf(cards)

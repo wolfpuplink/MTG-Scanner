@@ -8,6 +8,7 @@ import com.mtgscanner.app.LibraryViewModel
 import com.mtgscanner.app.Reviews
 import com.mtgscanner.app.data.CardFilter
 import com.mtgscanner.app.data.CardTag
+import com.mtgscanner.app.data.Rivalry
 import com.mtgscanner.app.sync.SharedCollection
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
@@ -87,6 +88,8 @@ fun FriendScreen(
     var place by rememberSaveable { mutableStateOf<String?>(null) }
     val opened = (collection as? Fetched.Here)?.value?.places()?.find { it.first == place }
     BackHandler(opened != null) { place = null }
+    val rivalries by remember(friends) { friends.rivalries }.collectAsStateWithLifecycle(null)
+    val rivalry = rivalries?.let { it[uid] ?: Rivalry(name, emptyList()) }
     val tools = rememberListTools()
     // How many filters are on, once there's something to filter.
     var filters by remember { mutableStateOf<Int?>(null) }
@@ -106,13 +109,14 @@ fun FriendScreen(
                 FriendDeck(deck, friends, onOpenCard)
                 return@Column
             }
-            if (opened == null) Tabs(listOf("Collection", "Decks", "Sharing"), tab, onPick = { tab = it })
+            if (opened == null) Tabs(listOf("Collection", "Decks", "Rivalry", "Sharing"), tab, onPick = { tab = it })
             // Swiping from a box would lose it.
-            SwipePages(tab, 3, onPick = { tab = it }, enabled = opened == null) { page ->
+            SwipePages(tab, 4, onPick = { tab = it }, enabled = opened == null) { page ->
             if (page == 0) Shown(collection, "collection", name) { shared ->
                 if (shared.cards.isEmpty()) EmptyState("No cards yet", "$name's collection is empty.")
                 else FriendCollection(shared, opened?.first, friends, library, tools, { filters = it }, onOpenPlace = { place = it }, onOpenCard)
-            } else if (page == 2) state.friends.find { it.uid == uid && it.accepted }?.let { friend ->
+            } else if (page == 2) RivalryContent(name, rivalry, library)
+            else if (page == 3) state.friends.find { it.uid == uid && it.accepted }?.let { friend ->
                 Column(Modifier.padding(16.dp)) {
                     Text("What $name can see of yours", style = MaterialTheme.typography.titleMedium)
                     SharingSwitch("My collection", Share.COLLECTION in friend.shares) { if (!state.working) friends.setSharing(uid, Share.COLLECTION, it) }

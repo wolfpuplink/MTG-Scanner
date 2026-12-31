@@ -12,7 +12,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import com.mtgscanner.app.FriendTotals
-import com.mtgscanner.app.data.Together
+import com.mtgscanner.app.data.Rivalry
 import com.mtgscanner.app.data.FIRST_COLOURS
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -154,7 +154,7 @@ private fun FriendsContent(
         return@SwipePages
     }
     val (accepted, waiting) = state.friends.partition { it.accepted }
-    val together by remember(friends) { friends.together }.collectAsStateWithLifecycle(emptyMap())
+    val rivalries by remember(friends) { friends.rivalries }.collectAsStateWithLifecycle(emptyMap())
     val playing by friends.game.state.collectAsStateWithLifecycle()
     var search by rememberSaveable { mutableStateOf("") }
     val found = accepted.filter { it.name.contains(search.trim(), ignoreCase = true) }
@@ -234,7 +234,7 @@ private fun FriendsContent(
         items(found, key = { it.uid }) { friend ->
             val totals by produceState<FriendTotals?>(null, friend.uid) { value = friends.totalsOf(friend.uid) }
             FriendCard(
-                friend, together[friend.uid], totals, onOpen = { onOpenFriend(friend.uid) },
+                friend, rivalries[friend.uid], totals, onOpen = { onOpenFriend(friend.uid) },
                 // Someone in a friend's game has none of their own to ask others to.
                 onInvite = if (playing?.mine == false) null else ({ friends.invite(friend.uid); onGame() }), onRemove = { removing = friend },
             )
@@ -262,7 +262,7 @@ private fun FriendsContent(
 
 @Composable
 private fun FriendCard(
-    friend: Friend, together: Together?, totals: FriendTotals?, onOpen: () -> Unit, onInvite: (() -> Unit)?, onRemove: () -> Unit,
+    friend: Friend, together: Rivalry?, totals: FriendTotals?, onOpen: () -> Unit, onInvite: (() -> Unit)?, onRemove: () -> Unit,
 ) = Card(onClick = onOpen, modifier = Modifier.fillMaxWidth()) {
     Column(Modifier.padding(start = 16.dp, top = 12.dp, end = 4.dp, bottom = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {

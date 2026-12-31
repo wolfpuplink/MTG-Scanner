@@ -337,7 +337,7 @@ internal fun GroupStatsContent(content: GroupContent, me: String) {
 
 /** How much of the time either of two won. The gap between is everyone else's. */
 @Composable
-private fun Versus(won: Int, lost: Int, games: Int) {
+internal fun Versus(won: Int, lost: Int, games: Int) {
     val ours = MaterialTheme.colorScheme.primary
     val theirs = MaterialTheme.colorScheme.tertiary
     val rest = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
@@ -352,7 +352,7 @@ private fun Versus(won: Int, lost: Int, games: Int) {
 }
 
 @Composable
-private fun WinRing(record: GameRecord, size: Int) = Ring(record.winRate / 100f, MaterialTheme.colorScheme.primary, 4.dp, Modifier.size(size.dp)) {
+internal fun WinRing(record: GameRecord, size: Int) = Ring(record.winRate / 100f, MaterialTheme.colorScheme.primary, 4.dp, Modifier.size(size.dp)) {
     Text("${record.winRate}%", style = MaterialTheme.typography.labelSmall)
 }
 
