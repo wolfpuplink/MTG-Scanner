@@ -1,11 +1,9 @@
 package com.mtgscanner.app
 
-import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -29,7 +27,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34], qualifiers = "w411dp-h891dp-xhdpi")
 @OptIn(ExperimentalTestApi::class)
 class CommanderPickTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    @get:Rule val compose = screenRule()
 
     private fun card(name: String, text: String) = parseCard(
         JSONObject().put("id", name).put("name", name).put("type_line", "Legendary Creature — Human").put("oracle_text", text)

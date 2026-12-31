@@ -5,7 +5,6 @@ import androidx.compose.runtime.setValue
 import com.mtgscanner.app.ui.FriendsInSetup
 import com.mtgscanner.app.data.db.PlayerSummary
 import com.mtgscanner.app.data.GameRecord
-import androidx.activity.ComponentActivity
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -16,7 +15,6 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -46,7 +44,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [34], qualifiers = "w411dp-h1400dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class LookTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    @get:Rule val compose = screenRule()
     private val app get() = compose.activity.application as MtgApp
 
     private fun contrast(a: Color, b: Color): Float {

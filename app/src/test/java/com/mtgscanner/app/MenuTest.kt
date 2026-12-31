@@ -1,6 +1,5 @@
 package com.mtgscanner.app
 
-import androidx.activity.ComponentActivity
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.ui.semantics.SemanticsActions
@@ -10,7 +9,6 @@ import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -43,7 +41,7 @@ import org.robolectric.annotation.GraphicsMode
 @OptIn(ExperimentalTestApi::class)
 class MenuTest {
 
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    @get:Rule val compose = screenRule()
     private val app get() = compose.activity.application as MtgApp
     private var updateChecks = 0
 

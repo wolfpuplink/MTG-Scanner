@@ -2,13 +2,11 @@ package com.mtgscanner.app
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import androidx.activity.ComponentActivity
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -40,7 +38,7 @@ import java.io.File
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @OptIn(ExperimentalTestApi::class)
 class LayoutTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    @get:Rule val compose = screenRule()
     private val app get() = compose.activity.application as MtgApp
 
     @Before fun open() {
@@ -138,6 +136,7 @@ class LayoutTest {
             wait("Format")
         }
         compose.onNodeWithContentDescription("Change notes").performScrollTo().performClick()
+        compose.waitUntilAtLeastOneExists(hasSetTextAction(), 10_000)
         compose.onNode(hasSetTextAction()).performTextInput("Go wide, then Marwyn")
         back()
         wait("Go wide, then Marwyn")

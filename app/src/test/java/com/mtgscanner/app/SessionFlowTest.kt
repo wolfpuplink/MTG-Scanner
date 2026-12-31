@@ -6,7 +6,6 @@ import com.mtgscanner.app.ui.Pile
 import com.mtgscanner.app.ui.PileScreen
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import androidx.activity.ComponentActivity
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -14,7 +13,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -47,7 +45,7 @@ import java.io.File
 @OptIn(ExperimentalTestApi::class)
 class SessionFlowTest {
 
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    @get:Rule val compose = screenRule()
 
     private val repo get() = (compose.activity.application as MtgApp).repository
     private val library by lazy { viewModels(compose.activity)[LibraryViewModel::class.java] }

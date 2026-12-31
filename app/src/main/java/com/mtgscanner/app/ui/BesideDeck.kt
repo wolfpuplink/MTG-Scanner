@@ -87,12 +87,12 @@ internal fun BesideDeck(
                     Amount(item.quantity, editing = false) {}
                     val other = if (board == Board.SIDE) Board.MAYBE else Board.SIDE
                     MoreMenu(
-                        *listOfNotNull(
+                        listOf(
                             "Put in the deck" to { onBringIn(item) },
                             if (other == Board.SIDE && !hasSide) null else "Move to ${other.label.lowercase()}" to { onMove(item, other) },
                             "Add one" to { onChange(item, 1) },
                             (if (item.quantity > 1) "Take one away" else "Remove") to { onChange(item, -1) },
-                        ).toTypedArray(),
+                        ),
                         label = "Options for ${item.card.name}",
                     )
                 }

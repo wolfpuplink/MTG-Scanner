@@ -161,7 +161,7 @@ fun PileScreen(pile: Pile, library: LibraryViewModel, onBack: () -> Unit, onOpen
                     else if (!all.isNullOrEmpty()) {
                         ListActions(tools, filter.count)
                         // Taking one out of a deck here would leave the deck with a card that isn't owned.
-                        if (pile != Pile.DECKS) MoreMenu("Select cards" to { picking.start() }, "Change amounts" to { editing = true })
+                        if (pile != Pile.DECKS) MoreMenu(listOf("Select cards" to { picking.start() }, "Change amounts" to { editing = true }))
                     }
                 },
             )
@@ -263,8 +263,11 @@ fun FolderScreen(
                     else if (editing) TextButton(onClick = { editing = false }) { Text("Done") }
                     else if (!cards.isNullOrEmpty()) ListActions(tools, filter.count)
                     if (!picking.on) MoreMenu(
-                        *(if (cards.isNullOrEmpty() || editing) emptyArray() else arrayOf<Pair<String, () -> Unit>>("Select cards" to { picking.start() }, "Change amounts" to { editing = true })),
-                        "Rename box" to { renaming = true }, "Delete box" to { confirmDelete = true },
+                        listOf(
+                            if (cards.isNullOrEmpty() || editing) null else "Select cards" to { picking.start() },
+                            if (cards.isNullOrEmpty() || editing) null else "Change amounts" to { editing = true },
+                            "Rename box" to { renaming = true }, "Delete box" to { confirmDelete = true },
+                        ),
                     )
                 },
             )

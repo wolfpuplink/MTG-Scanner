@@ -120,7 +120,7 @@ fun HistoryScreen(library: LibraryViewModel, onBack: () -> Unit, onOpenCard: (St
             TopAppBar(
                 title = { Text("Scan history") },
                 navigationIcon = { BackButton(onBack) },
-                actions = { if (tab == 1 && !history.isNullOrEmpty()) MoreMenu("Clear history" to { confirmClear = true }) },
+                actions = { if (tab == 1 && !history.isNullOrEmpty()) MoreMenu(listOf("Clear history" to { confirmClear = true })) },
             )
         },
     ) { padding ->
@@ -228,11 +228,11 @@ fun CollectionScreen(
                     else if (editing && narrowed && tab == 0) TextButton(onClick = { editing = false }) { Text("Done") }
                     else if (tab == 0 && !cards.isNullOrEmpty()) ListActions(tools, chosen.count)
                     if (tab == 0 && !picking.on) MoreMenu(
-                        *listOfNotNull(
+                        listOf(
                             if (narrowed && !editing) "Select cards" to { picking.start() } else null,
                             if (narrowed && !editing) "Change amounts" to { editing = true } else null,
                             if (cards.isNullOrEmpty()) null else "Export as CSV" to { shareText(context, "MTG collection", collectionCsv(cards, extras)) },
-                        ).toTypedArray(),
+                        ),
                     )
                 },
             )
@@ -466,7 +466,7 @@ fun DeckDetailScreen(
                         else IconButton(onClick = { editing = true }) { Icon(Icons.Filled.Edit, contentDescription = "Edit cards") }
                     }
                     MoreMenu(
-                        *listOfNotNull(
+                        listOf(
                             if (list.isNullOrEmpty()) null else "Copy to a test deck" to { library.copyToTestDeck(deckId, onCopied) },
                             if (list.isNullOrEmpty()) null else "Export decklist" to { shareText(context, deck?.name ?: "Decklist", deckListText(list, beside.filter { it.board == Board.SIDE })) },
                             // Not every site knows what to do with a maybe pile.
@@ -475,7 +475,7 @@ fun DeckDetailScreen(
                             if (deck == null || test) null else "Turn into a test deck" to { switching = true },
                             "Rename deck" to { renaming = true },
                             "Delete deck" to { confirmDelete = true },
-                        ).toTypedArray(),
+                        ),
                     )
                 },
             )
