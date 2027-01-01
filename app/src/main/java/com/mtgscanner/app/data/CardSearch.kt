@@ -49,6 +49,12 @@ fun List<Card>.nearestFirst(text: String): List<Card> {
  */
 const val TEST_DECK = "Test deck"
 
+/** Marks a deck that friends don't see, even those its owner shares decks with. Kept among the tags like [TEST_DECK]. */
+const val HIDDEN_DECK = "Hidden from friends"
+
+/** Marks that are set elsewhere, so they aren't offered as tags to choose. */
+val DECK_MARKS = setOf(TEST_DECK, HIDDEN_DECK)
+
 /** What's still to be got of [cards], going by the names in [spare] and how many of each there are. */
 fun stillToGet(cards: List<DeckCardItem>, spare: Map<String, Int>): List<DeckCardItem> {
     val left = spare.toMutableMap()

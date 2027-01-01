@@ -127,7 +127,7 @@ fun SessionScreen(sessionId: Long, library: LibraryViewModel, onBack: () -> Unit
                         Text(if (picked == ids) "Select none" else "Select all")
                     } else {
                         if (session?.isOpen() == true) TextButton(onClick = { library.finishSession(sessionId) }) { Text("End session") }
-                        if (session != null) MoreMenu("Select cards" to { selection = emptySet() }, "Delete session" to { confirmDelete = true })
+                        if (session != null) MoreMenu(listOf("Select cards" to { selection = emptySet() }, "Delete session" to { confirmDelete = true }))
                     }
                 },
             )

@@ -4,11 +4,9 @@ import android.app.Application
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import androidx.activity.ComponentActivity
 import com.mtgscanner.app.ui.AppTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -60,7 +58,7 @@ private fun item(card: Card, quantity: Int = 1, commander: Boolean = false) = De
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class DeckTest {
 
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    @get:Rule val compose = screenRule()
 
     private val legend = card("Boss", "Legendary Creature — Human", identity = "WU")
     private val none = SpellbookReport(emptyList(), emptyList(), emptyList())

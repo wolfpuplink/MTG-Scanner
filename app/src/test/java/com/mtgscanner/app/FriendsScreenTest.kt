@@ -12,7 +12,6 @@ import androidx.compose.material3.Text
 import com.mtgscanner.app.ui.ReviewsScreen
 import androidx.compose.ui.test.hasContentDescription
 import com.mtgscanner.app.ui.GameScreen
-import androidx.activity.ComponentActivity
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -23,10 +22,10 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -65,7 +64,7 @@ import java.io.File
 @OptIn(ExperimentalTestApi::class)
 class FriendsScreenTest {
 
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    @get:Rule val compose = screenRule()
     private val firebase = FakeFirebase()
     private val databases = ArrayList<MtgDatabase>()
     private val accounts = ArrayList<AccountManager>()
@@ -330,6 +329,43 @@ class FriendsScreenTest {
         wait("Starting life")
         // The host's phone hears of it.
         compose.waitUntil(10_000) { ann.friends.game.refresh(); ann.friends.game.state.value!!.game!!.stayed == listOf(0) }
+    }
+
+    @Test fun `a deck is hidden from friends on its page`() {
+        val (_, ann) = phone("Ann")
+        val app = compose.activity.application as MtgApp
+        startMlKit(app)
+        val deck = runBlocking { app.repository.createDeck("Draft").also { app.repository.setDeckTags(it, listOf("Mill")) } }
+        fun tags() = runBlocking { app.repository.decks.first().single().tags }
+        val models = viewModels(compose.activity)
+        compose.setContent {
+            AppTheme {
+                Surface {
+                    AppNav(
+                        models[ScannerViewModel::class.java], models[LibraryViewModel::class.java], models[BoxesViewModel::class.java],
+                        models[GameViewModel::class.java], ann, app.valueAlert, app.look, {}, false, null, {}, { Text("Camera needed") },
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("Decks").performClick()
+        press("Draft")
+        press("Overview")
+        wait("Friends you share your decks with can see this one.")
+        compose.onNodeWithText("Show to friends").performScrollTo().performClick()
+        wait("No friend sees this deck.")
+        assertEquals(listOf("Hidden from friends", "Mill"), tags())
+        compose.onNodeWithText("Hidden from friends").assertDoesNotExist()
+        shot("deck-hidden")
+        compose.onNodeWithContentDescription("Back").performClick()
+        wait("Hidden from friends · Mill")
+        shot("decks-hidden")
+        press("Draft")
+        press("Overview")
+        wait("No friend sees this deck.")
+        compose.onNodeWithText("Show to friends").performScrollTo().performClick()
+        wait("Friends you share your decks with can see this one.")
+        assertEquals(listOf("Mill"), tags())
     }
 
     @Test fun `friends are at the bottom, with a search once there are many`() {

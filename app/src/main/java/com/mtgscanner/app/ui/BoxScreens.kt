@@ -306,7 +306,7 @@ fun BoxDetailScreen(boxId: Long, vm: BoxesViewModel, onBack: () -> Unit, onOpenP
                     IconButton(onClick = { vm.addPack(boxId) }) {
                         Icon(Icons.Filled.Add, contentDescription = "Add a pack")
                     }
-                    MoreMenu("Rename box" to { renaming = true }, "Delete box" to { confirmDelete = true })
+                    MoreMenu(listOf("Rename box" to { renaming = true }, "Delete box" to { confirmDelete = true }))
                 },
             )
         },

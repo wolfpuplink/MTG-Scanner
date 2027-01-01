@@ -1,11 +1,9 @@
 package com.mtgscanner.app
 
-import androidx.activity.ComponentActivity
 import androidx.compose.material3.Surface
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -40,7 +38,7 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @OptIn(ExperimentalTestApi::class)
 class SortTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    @get:Rule val compose = screenRule()
 
     private fun card(name: String, price: String?, mana: Double, colours: String, rarity: String, set: String, number: String, type: String = "Creature") = parseCard(
         JSONObject().put("id", name).put("name", name).put("type_line", type).put("cmc", mana).put("set", set.lowercase().take(3)).put("set_name", set)

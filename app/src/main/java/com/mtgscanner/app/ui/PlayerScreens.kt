@@ -130,7 +130,7 @@ fun PlayerScreen(playerId: Long, library: LibraryViewModel, onBack: () -> Unit) 
                 },
                 navigationIcon = { BackButton(onBack) },
                 actions = {
-                    MoreMenu("Edit player" to { editing = true }, "Delete player" to { deleting = true })
+                    MoreMenu(listOf("Edit player" to { editing = true }, "Delete player" to { deleting = true }))
                 },
             )
         },

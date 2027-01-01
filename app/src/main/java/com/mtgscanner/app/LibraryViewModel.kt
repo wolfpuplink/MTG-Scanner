@@ -81,6 +81,7 @@ class LibraryViewModel internal constructor(app: Application, private val repo: 
         }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
     fun tagsFor(cardId: String) = repo.observeTags(cardId)
     fun setDeckTags(id: Long, tags: List<String>) = launch { repo.setDeckTags(id, tags) }
+    fun setDeckHidden(id: Long, hidden: Boolean) = launch { repo.setDeckHidden(id, hidden) }
 
     // Condition, language and labels
     val extras: StateFlow<Map<String, CardExtras>> = repo.extras.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())

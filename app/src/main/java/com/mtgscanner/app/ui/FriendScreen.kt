@@ -121,6 +121,10 @@ fun FriendScreen(
                     Text("What $name can see of yours", style = MaterialTheme.typography.titleMedium)
                     SharingSwitch("My collection", Share.COLLECTION in friend.shares) { if (!state.working) friends.setSharing(uid, Share.COLLECTION, it) }
                     SharingSwitch("My decks and their record", Share.DECKS in friend.shares) { if (!state.working) friends.setSharing(uid, Share.DECKS, it) }
+                    if (Share.DECKS in friend.shares) Text(
+                        "To keep a deck to yourself, turn off “Show to friends” on its Overview.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }
             } else Shown(decks, "decks", name) { list ->
@@ -133,7 +137,7 @@ fun FriendScreen(
 }
 
 @Composable
-private fun SharingSwitch(label: String, on: Boolean, onChange: (Boolean) -> Unit) = Row(
+internal fun SharingSwitch(label: String, on: Boolean, onChange: (Boolean) -> Unit) = Row(
     Modifier.fillMaxWidth().heightIn(min = 44.dp).toggleable(on, role = Role.Switch, onValueChange = onChange), verticalAlignment = Alignment.CenterVertically,
 ) {
     Text(label, Modifier.weight(1f))

@@ -626,6 +626,13 @@ class Repository(private val db: MtgDatabase, val scryfall: ScryfallClient) {
         dao.setDeckTags(id, tags.map { it.replace('\n', ' ').trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() })
     suspend fun deleteDeck(id: Long) = dao.deleteDeck(id)
 
+    /** Whether friends the user shares decks with see this one. */
+    suspend fun setDeckHidden(id: Long, hidden: Boolean) = db.withTransaction {
+        val tags = dao.observeDeck(id).first()?.tags?.minus(HIDDEN_DECK) ?: return@withTransaction
+        // After the other mark, which comes first.
+        setDeckTags(id, if (hidden) (tags.filter { it == TEST_DECK } + HIDDEN_DECK + tags) else tags)
+    }
+
     /**
      * Uses copies that aren't in a deck yet, then adds new ones to the collection. Removed copies stay in it.
      * Returns how many are in the deck now, foil and normal together.

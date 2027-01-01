@@ -209,11 +209,11 @@ fun GroupScreen(id: String, account: AccountManager, onBack: () -> Unit) {
             title = { Text(group?.name ?: "Playgroup", maxLines = 1, overflow = TextOverflow.Ellipsis) }, navigationIcon = { BackButton(onBack) },
             actions = {
                 if (group != null) MoreMenu(
-                    *listOfNotNull(
+                    listOf(
                         ("Rename group" to { renaming = true }).takeIf { group.owner == me },
                         ("Leave group" to { leaving = true }).takeIf { group.users.size > 1 },
                         ("Delete group" to { deleting = true }).takeIf { group.owner == me },
-                    ).toTypedArray(),
+                    ),
                 )
             },
         )

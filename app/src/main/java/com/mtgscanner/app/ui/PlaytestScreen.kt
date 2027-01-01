@@ -126,12 +126,12 @@ fun PlaytestScreen(deckId: Long, library: LibraryViewModel, onBack: () -> Unit, 
                     if (game != null) {
                         IconButton(onClick = vm::undo, enabled = vm.canUndo) { Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo") }
                         MoreMenu(
-                            *listOfNotNull(
+                            listOf(
                                 if (game.turn == 0 || tokens.isEmpty()) null else "Make a token" to { making = true },
                                 "Start again" to { vm.start(list.orEmpty(), multiplayer) },
                                 if (game.turn == 0) null else "Shuffle library" to { vm.change { shuffled(vm.random) } },
                                 if (game.turn == 0) null else "Opening hand odds" to { showOdds = true },
-                            ).toTypedArray(),
+                            ),
                         )
                     }
                 },
