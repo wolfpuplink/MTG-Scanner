@@ -545,7 +545,7 @@ fun AppNav(
                             onNotes = { nav.navigate("deck/$deckId/notes") },
                             onAddBeside = { nav.navigate(Routes.addBeside(deckId, it)) },
                             onCopied = openDeck,
-                            reviews = { OwnDeckReviews(deckId, library, account, openReviews) },
+                            reviews = { DeckSharing(deckId, library, account); OwnDeckReviews(deckId, library, account, openReviews) },
                         )
                     }
                     val deckPage = listOf(navArgument("id") { type = NavType.LongType })

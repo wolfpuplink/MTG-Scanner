@@ -194,6 +194,36 @@ class FriendsTest {
         assertEquals(emptySet<Share>(), ann.state.friends.first { it.name == "Bo" }.shares)
     }
 
+    @Test fun `a hidden deck isn't sent to friends`() = runBlocking {
+        val ann = Person("Ann").apply { profile() }
+        val bo = Person("Bo").apply { profile() }
+        befriend(ann, bo)
+        ann.refresh("friends") { ann.state.friends.single().accepted }
+        val uid = bo.uidOf(ann)
+        val (elves, draft) = ann.repo.createDeck("Elves") to ann.repo.createTestDeck("Draft")
+        ann.repo.setDeckTags(elves, listOf("Typal"))
+        ann.repo.setDeckHidden(draft, true)
+        ann.sync()
+        ann.share(bo, Share.DECKS)
+        fun seen() = runBlocking { bo.friends.decksOf(uid)!!.map { it.name }.toSet() }
+        suspend fun tags(id: Long) = ann.repo.decks.first().first { it.id == id }.tags
+        assertEquals(setOf("Elves"), seen())
+
+        ann.repo.setDeckHidden(draft, false)
+        ann.repo.setDeckHidden(elves, true)
+        ann.sync()
+        assertEquals(setOf("Draft"), seen())
+        assertEquals(listOf("Hidden from friends", "Typal") to listOf("Test deck"), tags(elves) to tags(draft))
+        ann.repo.setDeckHidden(draft, true)
+        ann.repo.setTestDeck(draft, false)
+        assertEquals("building it doesn't show it", listOf("Hidden from friends"), tags(draft))
+        // The choice comes along to another phone.
+        ann.sync()
+        assertEquals(emptySet<String>(), seen())
+        val other = Person("Ann", ann.email, new = false)
+        assertEquals(2, other.repo.decks.first().count { "Hidden from friends" in it.tags })
+    }
+
     @Test fun `friends see the boxes too`() = runBlocking {
         val ann = Person("Ann").apply { profile() }
         val bo = Person("Bo").apply { profile() }

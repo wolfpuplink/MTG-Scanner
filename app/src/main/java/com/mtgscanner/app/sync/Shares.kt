@@ -2,6 +2,7 @@ package com.mtgscanner.app.sync
 
 import com.mtgscanner.app.data.GameRecord
 import com.mtgscanner.app.data.GameResult
+import com.mtgscanner.app.data.HIDDEN_DECK
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -35,7 +36,8 @@ enum class Share(val path: String) {
         override fun content(records: Records): String {
             val cards = records.of(Kind.DECK_CARD).groupBy { it[0] }
             val results = records.of(Kind.GAME).groupBy({ it[0] }, { it[4] })
-            val decks = records.filterKeys { Kind.of(it) == Kind.DECK }.toSortedMap()
+            val decks = records.filterKeys { Kind.of(it) == Kind.DECK }
+                .filter { (key, record) -> HIDDEN_DECK !in Kind.DECK.row(key, record.value)[3]?.toString().orEmpty().split("\n") }.toSortedMap()
             return JSONArray(decks.map { (key, record) ->
                 val row = Kind.DECK.row(key, record.value)
                 val id = key.substringAfter('|')

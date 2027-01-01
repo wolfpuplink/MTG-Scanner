@@ -10,6 +10,7 @@ import androidx.compose.material.icons.filled.FileOpen
 import com.mtgscanner.app.data.shoppingList
 import androidx.compose.material3.rememberModalBottomSheetState
 import com.mtgscanner.app.data.stillToGet
+import com.mtgscanner.app.data.DECK_MARKS
 import com.mtgscanner.app.data.TEST_DECK
 import com.mtgscanner.app.LookStyle
 import com.mtgscanner.app.data.db.DeckCardItem
@@ -363,7 +364,7 @@ fun DecksScreen(library: LibraryViewModel, onOpenDeck: (Long) -> Unit, onImport:
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
                     gap = 12.dp,
                 ) {
-                    val used = list.flatMap { it.tags }.distinct().sortedBy { if (it == TEST_DECK) "" else it }
+                    val used = list.flatMap { it.tags }.distinct().sortedBy { if (it in DECK_MARKS) "" else it }
                     val picked = tag?.takeIf { it in used }
                     if (used.isNotEmpty()) line("tags") {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -523,7 +524,7 @@ fun DeckDetailScreen(
                     onOpenCard = onOpenCard,
                 )
                 page == 2 -> DeckOverview(
-                    list, format, deck?.bracket, deck?.tags.orEmpty() - TEST_DECK, results.record(),
+                    list, format, deck?.bracket, deck?.tags.orEmpty() - DECK_MARKS, results.record(),
                     onFormat = { library.setDeckFormat(deckId, it) },
                     onCheck = onCheck,
                     onIdeas = onIdeas,
@@ -623,11 +624,11 @@ fun DeckDetailScreen(
     }
     if (tagging) ModalBottomSheet(onDismissRequest = { tagging = false }) {
         DeckTagsContent(
-            deck?.tags.orEmpty() - TEST_DECK,
+            deck?.tags.orEmpty() - DECK_MARKS,
             suggested = remember(cards, cardTags) {
                 suggestedDeckTags(cards.orEmpty().flatMap { item -> List(item.quantity) { cardTags[item.card.id].orEmpty() } })
             },
-            onChange = { library.setDeckTags(deckId, if (test) listOf(TEST_DECK) + (it - TEST_DECK) else it - TEST_DECK) },
+            onChange = { library.setDeckTags(deckId, deck?.tags.orEmpty().filter { t -> t in DECK_MARKS } + (it - DECK_MARKS)) },
         )
     }
     replacing?.let { item ->

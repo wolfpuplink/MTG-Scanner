@@ -77,6 +77,7 @@ import com.mtgscanner.app.data.db.Board
 import com.mtgscanner.app.data.Card
 import com.mtgscanner.app.data.CardFilter
 import com.mtgscanner.app.data.FoundCards
+import com.mtgscanner.app.data.HIDDEN_DECK
 import com.mtgscanner.app.data.cardQuery
 import com.mtgscanner.app.data.eurValue
 import kotlinx.coroutines.delay
@@ -357,6 +358,22 @@ internal fun ReviewsLine(summary: String, moods: String? = null, onClick: () -> 
 ) {
     Text(summary, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
     moods?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+}
+
+/** Whether friends see a deck. It's there for anyone with an account, so a deck can be hidden before the first friend is made. */
+@Composable
+internal fun DeckSharing(deckId: Long, library: LibraryViewModel, account: AccountManager) {
+    if (account.uid == null) return
+    val deck by remember(deckId) { library.deck(deckId) }.collectAsStateWithLifecycle(null)
+    val hidden = HIDDEN_DECK in (deck ?: return).tags
+    Section {
+        SharingSwitch("Show to friends", !hidden) { library.setDeckHidden(deckId, !it) }
+        Text(
+            if (hidden) "No friend sees this deck. Its cards still show in your collection, for friends you share that with."
+            else "Friends you share your decks with can see this one.",
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }
 
 /** What friends said about one of the user's own decks, once anyone has. */
