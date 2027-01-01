@@ -210,7 +210,7 @@ fun ValuePanel(value: Double, caption: String, note: String? = null, progress: F
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 6.dp)
             .clip(MaterialTheme.shapes.medium)
             .background(InkBrush)
             .panelFrame()
@@ -324,7 +324,7 @@ internal fun MoreMenu(options: List<Pair<String, () -> Unit>?>, label: String = 
     if (shown.isEmpty()) return
     var open by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { open = true }) { Icon(Icons.Filled.MoreVert, contentDescription = label) }
+        IconButton(onClick = { open = true }) { Icon(Icons.Filled.MoreVert, contentDescription = label, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
         DropdownMenu(open, onDismissRequest = { open = false }) {
             shown.forEach { (name, act) -> DropdownMenuItem(text = { Text(name) }, onClick = { open = false; act() }) }
         }

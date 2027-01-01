@@ -47,6 +47,7 @@ import com.mtgscanner.app.data.db.CardWithQuantity
 import com.mtgscanner.app.data.db.DeckCardItem
 import com.mtgscanner.app.data.deckColours
 import com.mtgscanner.app.data.deckGroups
+import com.mtgscanner.app.data.db.artUrl
 import com.mtgscanner.app.data.eurValue
 import com.mtgscanner.app.data.matchesText
 import com.mtgscanner.app.data.totalCount
@@ -129,7 +130,7 @@ fun FriendScreen(
                 }
             } else Shown(decks, "decks", name) { list ->
                 if (list.isEmpty()) EmptyState("No decks yet", "$name hasn't made any decks.")
-                else WideList { items(list, key = { it.id }) { DeckLine(it, reviews?.of(it.id)?.summary) { deckId = it.id } } }
+                else FriendDecks(list, reviews, friends) { deckId = it }
             }
             }
         }
@@ -152,17 +153,27 @@ private fun <T> Shown(fetched: Fetched<T>, what: String, name: String, content: 
     is Fetched.Here -> content(fetched.value)
 }
 
+/** The same as the user's own decks, with the commander's artwork once it's known. */
 @Composable
-private fun DeckLine(deck: SharedDeck, reviews: String?, onClick: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp)) {
-        Text(deck.name, style = MaterialTheme.typography.titleMedium)
-        Text(
-            listOfNotNull(DeckFormat.of(deck.format)?.label, cardCount(deck.cards.sumOf { it.quantity }), deck.record?.let { "${it.short} (${it.winRate}% won)" }).joinToString(" · "),
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        reviews?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary) }
+private fun FriendDecks(decks: List<SharedDeck>, reviews: Reviews?, friends: FriendsManager, onOpen: (String) -> Unit) {
+    val (known, _) = details(remember(decks) { decks.flatMap(SharedDeck::faces) }, friends)
+    WideList(contentPadding = PaddingValues(16.dp), gap = 12.dp) {
+        items(decks, key = { it.id }) { deck ->
+            val faces = deck.faces().mapNotNull { known[it.id] }
+            val cover = faces.firstOrNull { it.imageUrls.isNotEmpty() }
+            ArtTile(
+                deck.name,
+                listOfNotNull(DeckFormat.of(deck.format)?.label, cardCount(deck.cards.sumOf { it.quantity }), deck.record?.let { "${it.short} record" }).joinToString(" · "),
+                artUrl(cover?.imageUrls?.firstOrNull()), cover?.artist, { onOpen(deck.id) },
+                note = reviews?.of(deck.id)?.summary, tall = true,
+                colours = faces.flatMap { it.colorIdentity.orEmpty().toList() }.toSet().let { c -> "WUBRG".filter { it in c } }.takeIf { faces.isNotEmpty() },
+            )
+        }
     }
 }
+
+/** Only commanders say what a deck looks like. The others would take downloading every card of it. */
+private fun SharedDeck.faces() = cards.filter { it.commander }
 
 /** Card details as they come in from Scryfall. They're kept on the phone, so it's quick the next time. */
 @Composable

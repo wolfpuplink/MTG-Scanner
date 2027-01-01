@@ -161,6 +161,60 @@ class LayoutTest {
         shot("menu")
     }
 
+    /** As quick as a finger can tap, before the page has gone. */
+    private fun twice(node: androidx.compose.ui.test.SemanticsNodeInteraction) {
+        val click = node.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.OnClick].action!!
+        compose.runOnUiThread { click(); click() }
+        compose.waitForIdle()
+    }
+
+    @Test fun `every page in the menu opens and goes back to where it was opened`() {
+        tap("Decks")
+        listOf("Account", "Scan history", "Game history", "Players", "Rules", "Settings").forEach { page ->
+            compose.onNodeWithContentDescription("Menu").performClick()
+            tap(page)
+            compose.onNodeWithContentDescription("Back").assertExists("$page has no way back")
+            back()
+            wait("Elf Ball")
+        }
+        tap("Game")
+        shot("game")
+        listOf("Saved players" to "Players", "Game history" to "Game history").forEach { (button, page) ->
+            compose.onNodeWithContentDescription(button).performClick()
+            wait(page)
+            back()
+            wait("Start game")
+        }
+        listOf("Collection" to "Binder", "Game" to "Game settings", "Decks" to "Elf Ball", "Scan" to "Camera needed").forEach { (tab, shows) -> tap(tab); wait(shows) }
+    }
+
+    @Test fun `tapping twice goes no further than tapping once`() {
+        tap("Decks")
+        wait("Elf Ball")
+        twice(compose.onNodeWithText("Compare"))
+        wait("Compare decks")
+        back()
+        wait("Elf Ball")
+        tap("Elf Ball")
+        tap("Sol Ring")
+        wait("Your copies")
+        compose.onNodeWithText("Open on Scryfall").performScrollTo()
+        shot("card")
+        twice(compose.onNodeWithContentDescription("Back"))
+        // Still in the deck, as only the card was left.
+        wait("Overview")
+        twice(compose.onNodeWithContentDescription("Back"))
+        wait("My decks")
+        // From the first page there's nowhere to go back to.
+        tap("Scan")
+        compose.onNodeWithContentDescription("Menu").assertDoesNotExist()
+        tap("Decks")
+        compose.onNodeWithContentDescription("Menu").performClick()
+        tap("Rules")
+        twice(compose.onNodeWithContentDescription("Back"))
+        wait("My decks")
+    }
+
     @Test fun `another version chosen from a session is kept`() {
         val repo = app.repository
         fun ring(set: String, number: String, eur: String) =

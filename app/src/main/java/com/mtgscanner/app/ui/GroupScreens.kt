@@ -453,7 +453,7 @@ private fun GroupMembers(
                 }
                 IconButton(onClick = {
                     shareText(context, "ScryWolf playgroup", "Join my playgroup “${group.name}” on ScryWolf: open Friends, tap Join a group and enter ${shown(group.code)}")
-                }) { Icon(Icons.Filled.Share, contentDescription = "Share the group's code") }
+                }) { Icon(Icons.Filled.Share, contentDescription = "Share the group's code", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             if (qr) Box(Modifier.fillMaxWidth(), Alignment.Center) { QrCode(QR_PREFIX + group.code, "QR code to join ${group.name}", Modifier.widthIn(max = 260.dp)) }
             TextButton(onClick = { qr = !qr }) { Text(if (qr) "Hide QR code" else "Show QR code") }

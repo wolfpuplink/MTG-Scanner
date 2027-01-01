@@ -302,16 +302,6 @@ private fun ManaCurve(stats: DeckStats) {
 }
 
 @Composable
-private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, style = MaterialTheme.typography.titleLarge)
-            content()
-        }
-    }
-}
-
-@Composable
 private fun Muted(text: String) = Text(
     text,
     style = MaterialTheme.typography.bodySmall,

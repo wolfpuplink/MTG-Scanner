@@ -199,12 +199,12 @@ private fun FriendsContent(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         SelectionContainer(Modifier.weight(1f)) { Text(shownCode, style = MaterialTheme.typography.headlineMedium) }
                         IconButton(onClick = { shareText(context, "ScryWolf friend code", "Add me on ScryWolf. My friend code is $shownCode") }) {
-                            Icon(Icons.Filled.Share, contentDescription = "Share your code")
+                            Icon(Icons.Filled.Share, contentDescription = "Share your code", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Friends see you as ${profile.name}", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        IconButton(onClick = { renaming = true }) { Icon(Icons.Filled.Edit, contentDescription = "Change your name") }
+                        IconButton(onClick = { renaming = true }) { Icon(Icons.Filled.Edit, contentDescription = "Change your name", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
                 }
             }
@@ -300,7 +300,7 @@ internal fun friendColour(uid: String) = Math.floorMod(uid.hashCode(), FIRST_COL
 private fun FriendMenu(name: String, onInvite: (() -> Unit)?, onRemove: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     IconButton(onClick = { open = true }) {
-        Icon(Icons.Filled.MoreVert, contentDescription = "Options for $name")
+        Icon(Icons.Filled.MoreVert, contentDescription = "Options for $name", tint = MaterialTheme.colorScheme.onSurfaceVariant)
         DropdownMenu(open, onDismissRequest = { open = false }) {
             if (onInvite != null) DropdownMenuItem(text = { Text("Invite to a game") }, onClick = { open = false; onInvite() })
             DropdownMenuItem(text = { Text("Remove friend") }, onClick = { open = false; onRemove() })

@@ -90,7 +90,7 @@ internal fun ShoppingContent(library: LibraryViewModel, onOpenCard: (String) -> 
                             FilterChip(byName, onClick = { byName = true }, label = { Text("By name") })
                             Spacer(Modifier.weight(1f))
                             IconButton(onClick = { shareText(context, "Shopping list", wantedText(list.buy.sorted(byName).map { it.card.name to it.count })) }) {
-                                Icon(Icons.Filled.Share, contentDescription = "Share list")
+                                Icon(Icons.Filled.Share, contentDescription = "Share list", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }

@@ -241,15 +241,15 @@ fun CardDetailScreen(
                 onDetail = library::setDetail, onLabel = { label, on -> library.setLabel(cardId, label, on) },
             )
 
-            Text("Details", style = MaterialTheme.typography.titleMedium)
-            InfoRow("Set", "${c.setName} (${c.setCode}) #${c.collectorNumber}")
-            InfoRow("Rarity", c.rarity)
-            c.artist?.let { InfoRow("Artist", it) }
-
-            OutlinedButton(
-                onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(c.scryfallUrl))) },
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("Open on Scryfall") }
+            Section("Details") {
+                InfoRow("Set", "${c.setName} (${c.setCode}) #${c.collectorNumber}")
+                InfoRow("Rarity", c.rarity)
+                c.artist?.let { InfoRow("Artist", it) }
+                OutlinedButton(
+                    onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(c.scryfallUrl))) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Open on Scryfall") }
+            }
         }
         // Sideways, the card stays in view beside what there is to say about it.
         if (isSideways()) Row(Modifier.fillMaxSize().padding(padding), horizontalArrangement = Arrangement.Center) {

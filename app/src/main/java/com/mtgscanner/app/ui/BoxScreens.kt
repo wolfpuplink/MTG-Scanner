@@ -154,7 +154,7 @@ private fun PriceStatusRow(status: PriceStatus, onUpdate: () -> Unit) {
         Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
             if (status.updating) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
             else IconButton(onClick = onUpdate) {
-                Icon(Icons.Filled.Refresh, contentDescription = "Update Cardmarket prices")
+                Icon(Icons.Filled.Refresh, contentDescription = "Update Cardmarket prices", tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -484,7 +484,7 @@ fun PackDetailScreen(
                                     label = { Text("Foil") },
                                 )
                                 IconButton(onClick = { vm.removeFromPack(item.packCardId) }) {
-                                    Icon(Icons.Filled.Delete, contentDescription = "Remove ${c.name}")
+                                    Icon(Icons.Filled.Delete, contentDescription = "Remove ${c.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         }
