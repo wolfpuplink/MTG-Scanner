@@ -3,11 +3,15 @@ package com.mtgscanner.app.data
 import com.mtgscanner.app.data.db.DeckCardItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
 import java.text.Normalizer
@@ -99,60 +103,87 @@ fun estimateBracket(cards: List<DeckCardItem>, spellbook: SpellbookReport?): Bra
 private fun some(count: Int, what: String) = if (count == 0) null else "$count $what${if (count == 1) "" else "s"}"
 
 /** Commander Spellbook's public API: https://backend.commanderspellbook.com/schema/ */
-class SpellbookClient {
+class SpellbookClient(private val base: HttpUrl = "https://backend.commanderspellbook.com".toHttpUrl()) {
     private val http = OkHttpClient.Builder().readTimeout(40, TimeUnit.SECONDS).build()
 
     /** Sends the card names and quantities, and nothing else. */
     suspend fun check(cards: List<DeckCardItem>): SpellbookReport = withContext(Dispatchers.IO) {
+        // Versions of a card count as the same card.
+        fun copies(of: List<DeckCardItem>) = of.groupBy { it.card.name }.mapValues { (_, all) -> all.sumOf { it.quantity } }
         fun list(commander: Boolean) = JSONArray(
-            // Versions of a card count as the same card.
-            cards.filter { it.commander == commander }.groupBy { it.card.name }
-                .map { (name, copies) -> JSONObject().put("card", name).put("quantity", copies.sumOf { it.quantity }) }
+            copies(cards.filter { it.commander == commander }).map { (name, n) -> JSONObject().put("card", name).put("quantity", n) }
         )
-        val body = JSONObject().put("main", list(false)).put("commanders", list(true)).toString()
-        val request = Request.Builder()
-            .url("https://backend.commanderspellbook.com/estimate-bracket")
+        val deck = JSONObject().put("main", list(false)).put("commanders", list(true)).toString()
+        try {
+            val reasons = JSONObject(post(base.newBuilder().addPathSegment("estimate-bracket").build(), deck))
+            val counted = reasons.getJSONArray("reasons").objects().flatMap { it.getJSONArray("variants").strings() }.toSet()
+            // The list also has combos that are a card short, the best known first. One page is plenty for nearly any deck.
+            val combos = mutableListOf<JSONObject>()
+            var next: HttpUrl? = base.newBuilder().addPathSegment("find-my-combos").build()
+            var pages = 0
+            while (next != null && pages++ < MAX_PAGES) {
+                val page = JSONObject(post(next, deck))
+                combos += page.getJSONObject("results").getJSONArray("included").objects()
+                if (combos.map { it.getString("id") }.containsAll(counted)) break
+                // Only ever asks the same place again.
+                next = page.optString("next").toHttpUrlOrNull()?.takeIf { it.host == base.host }
+            }
+            spellbookReport(reasons, combos, copies(cards))
+        } catch (e: JSONException) {
+            // As when it can't be reached: the rest of the deck check goes on without it.
+            throw IOException("Commander Spellbook's answer can't be read", e)
+        }
+    }
+
+    private fun post(url: HttpUrl, body: String): String {
+        val request = Request.Builder().url(url)
             .header("User-Agent", ScryfallClient.USER_AGENT)
             .header("Accept", "application/json")
             .post(body.toRequestBody("application/json".toMediaType()))
             .build()
-        http.newCall(request).execute().use { response ->
+        return http.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw IOException("Commander Spellbook returned HTTP ${response.code}")
-            parseSpellbook(response.body!!.string())
+            response.body!!.string()
         }
     }
+
+    private companion object { const val MAX_PAGES = 3 }
 }
 
 private fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
+private fun JSONArray.strings() = (0 until length()).map { getString(it) }
 
-fun parseSpellbook(json: String): SpellbookReport {
-    val root = JSONObject(json)
-    val cards = root.getJSONArray("cards").objects()
-    fun flagged(flag: String) = cards.filter { it.getBoolean(flag) }
-        .flatMap { c -> List(c.getInt("quantity")) { c.getJSONObject("card").getString("name") } }
+/** [reasons] says which cards and combos matter for the bracket, [combos] what the deck's combos are, and [copies] how many of each card there are. */
+fun spellbookReport(reasons: JSONObject, combos: List<JSONObject>, copies: Map<String, Int>): SpellbookReport {
+    val rules = reasons.getJSONArray("reasons").objects().associateBy { it.getString("rule") }
+    fun cards(rule: String) = rules[rule]?.getJSONArray("cards")?.strings().orEmpty()
+    fun variants(rule: String) = rules[rule]?.getJSONArray("variants")?.strings().orEmpty().toSet()
+    val twoCard = variants("two_card_combo")
+    val maybeTwoCard = variants("contextual_two_card_combo")
+    val landDenial = variants("mass_land_denial")
+    val extraTurns = variants("infinite_extra_turns")
 
-    val combos = root.getJSONArray("combos").objects().map { c ->
-        val combo = c.getJSONObject("combo")
-        val uses = combo.getJSONArray("uses").objects()
-        val requires = combo.getJSONArray("requires").objects()
-        val pieces = (uses + requires).sumOf { it.optInt("quantity", 1) }
-        // Spellbook doesn't count your commander as a piece. The official rule makes no such exception.
-        val twoCard = pieces <= 2 && c.getBoolean("relevant") && c.getBoolean("definitelyTwoCard")
-        Combo(
-            id = combo.getString("id"),
-            cards = uses.map { it.getJSONObject("card").getString("name") } +
-                requires.map { it.getJSONObject("template").getString("name") },
-            results = combo.getJSONArray("produces").objects().map { it.getJSONObject("feature").getString("name") },
-            twoCard = twoCard,
-            maybeTwoCard = !twoCard && c.getBoolean("borderlineRelevant") && c.getBoolean("arguablyTwoCard"),
-            massLandDenial = c.getBoolean("massLandDenial"),
-            extraTurns = c.getBoolean("extraTurn"),
-        )
-    }
     return SpellbookReport(
-        combos = combos.sortedByDescending { (if (it.twoCard) 2 else 0) + (if (it.maybeTwoCard) 1 else 0) },
-        massLandDenial = flagged("massLandDenial").distinct(),
-        extraTurns = flagged("extraTurn"),
+        combos = combos.map { combo ->
+            val id = combo.getString("id")
+            val uses = combo.getJSONArray("uses").objects()
+            val requires = combo.getJSONArray("requires").objects()
+            val pieces = (uses + requires).sumOf { it.optInt("quantity", 1) }
+            // The official rule counts a commander as a piece like any other.
+            val two = id in twoCard && pieces <= 2
+            Combo(
+                id = id,
+                cards = uses.map { it.getJSONObject("card").getString("name") } +
+                    requires.map { it.getJSONObject("template").getString("name") },
+                results = combo.getJSONArray("produces").objects().map { it.getJSONObject("feature").getString("name") },
+                twoCard = two,
+                maybeTwoCard = !two && id in maybeTwoCard,
+                massLandDenial = id in landDenial,
+                extraTurns = id in extraTurns,
+            )
+        }.distinctBy { it.id }.sortedByDescending { (if (it.twoCard) 2 else 0) + (if (it.maybeTwoCard) 1 else 0) },
+        massLandDenial = cards("mass_land_denial").distinct(),
+        extraTurns = cards("extra_turn_cards").flatMap { name -> List(copies[name] ?: 1) { name } },
     )
 }
 
