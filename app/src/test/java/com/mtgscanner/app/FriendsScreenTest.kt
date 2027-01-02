@@ -117,6 +117,10 @@ class FriendsScreenTest {
             annRepo.changeFolder(annRepo.createFolder("Trades"), "c0", false, 2)
             val deck = boRepo.createDeck("Burn")
             boRepo.changeDeck(deck, "c1", false, 4)
+            val elves = boRepo.createDeck("Elf Ball")
+            boRepo.setDeckFormat(elves, com.mtgscanner.app.data.DeckFormat.COMMANDER)
+            boRepo.changeDeck(elves, "c0", false, 1)
+            boRepo.toggleCommander(elves, "c0", false)
         }
         // As when the app is left.
         ann.syncNow()
@@ -213,6 +217,8 @@ class FriendsScreenTest {
         compose.onNodeWithText("Bo").performClick()
         wait("doesn't share their collection")
         compose.onNodeWithText("Decks").performClick()
+        compose.mainClock.advanceTimeBy(1_000)
+        shot("friend-decks")
         wait("Burn")
         compose.onNodeWithText("Burn").performClick()
         wait("Lightning Bolt")
@@ -248,7 +254,7 @@ class FriendsScreenTest {
         wait("How about Sol Ring?")
         press("Add to maybe pile")
         wait("In your maybe pile")
-        assertEquals(listOf("Sol Ring"), runBlocking { boRepo.observeSideCards(boRepo.decks.first().single().id).first().map { it.card.name } })
+        assertEquals(listOf("Sol Ring"), runBlocking { boRepo.observeSideCards(boRepo.decks.first().first { it.name == "Burn" }.id).first().map { it.card.name } })
         tap("Like")
         compose.waitUntilAtLeastOneExists(hasContentDescription("Take back your like"), 10_000)
         compose.waitUntilAtLeastOneExists(hasText("Reply") and isEnabled(), 10_000)

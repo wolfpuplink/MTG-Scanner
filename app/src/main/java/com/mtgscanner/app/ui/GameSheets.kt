@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Person
 import com.mtgscanner.app.Friend
 import com.mtgscanner.app.Hosting
@@ -236,8 +236,8 @@ internal fun GameSetup(
 
     Scaffold(
         topBar = { TopAppBar(title = { Text("Game settings") }, navigationIcon = { if (onBack != null) BackButton(onBack) else MenuButton() }, actions = {
-            if (onHistory != null) IconButton(onClick = onHistory) { Icon(Icons.Filled.History, contentDescription = "Game history") }
-            if (onPlayers != null) TextButton(onClick = onPlayers) { Text("Saved players") }
+            if (onHistory != null) IconButton(onClick = onHistory) { Icon(Icons.Filled.EmojiEvents, contentDescription = "Game history") }
+            if (onPlayers != null) IconButton(onClick = onPlayers) { Icon(Icons.Filled.Group, contentDescription = "Saved players") }
         }) },
         bottomBar = {
             val restarts = !inProgress || count != game!!.players.size || life != game.startingLife
@@ -672,7 +672,7 @@ internal fun LazyListScope.gameRows(results: List<PlayedGame>, showDeck: Boolean
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            IconButton(onClick = { onDelete(it.id) }) { Icon(Icons.Filled.Delete, contentDescription = "Remove this game") }
+            IconButton(onClick = { onDelete(it.id) }) { Icon(Icons.Filled.Delete, contentDescription = "Remove this game", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
 

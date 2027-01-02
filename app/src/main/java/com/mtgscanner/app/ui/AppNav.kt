@@ -55,6 +55,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mtgscanner.app.AccountManager
 import com.mtgscanner.app.GameViewModel
@@ -153,8 +154,7 @@ private object Routes {
 }
 
 private const val SLIDE_MS = 300
-/** What it is when nothing's chosen. */
-private const val FADE_MS = 700
+private const val FADE_MS = 200
 
 private data class Tab(val route: String, val label: String, val icon: ImageVector)
 
@@ -213,13 +213,17 @@ fun AppNav(
     val nav = rememberNavController()
     val backStack by nav.currentBackStackEntryAsState()
     val route = backStack?.destination?.route
-    val openCard: (String) -> Unit = { nav.navigate(Routes.card(it)) }
-    val openSettings: () -> Unit = { nav.navigate(Routes.SETTINGS) }
-    val openDeck: (Long) -> Unit = { nav.navigate(Routes.deck(it)) }
+    // A page that's still on its way in or out takes no taps, or tapping twice would open two pages, or go back two.
+    fun settled() = nav.currentBackStackEntry?.lifecycle?.currentState == Lifecycle.State.RESUMED
+    val go: (String) -> Unit = { if (settled()) nav.navigate(it) }
+    val back: () -> Unit = { if (settled() && nav.previousBackStackEntry != null) nav.popBackStack() }
+    val openCard: (String) -> Unit = { go(Routes.card(it)) }
+    val openSettings: () -> Unit = { go(Routes.SETTINGS) }
+    val openDeck: (Long) -> Unit = { go(Routes.deck(it)) }
 
-    val openFolder: (Long) -> Unit = { nav.navigate(Routes.folder(it)) }
-    val openReviews: (String, String) -> Unit = { uid, deck -> nav.navigate(Routes.reviews(uid, deck)) }
-    val openSession: (Long) -> Unit = { nav.navigate(Routes.session(it)) }
+    val openFolder: (Long) -> Unit = { go(Routes.folder(it)) }
+    val openReviews: (String, String) -> Unit = { uid, deck -> go(Routes.reviews(uid, deck)) }
+    val openSession: (Long) -> Unit = { go(Routes.session(it)) }
 
     // Without a database there are no friends to be had.
     val tabs = remember { if (account.available) tabs else tabs.filter { it.route != Routes.FRIENDS } }
@@ -287,11 +291,11 @@ fun AppNav(
         drawerContent = {
             SideMenu(
                 account = account,
-                onAccount = fromMenu { nav.navigate(Routes.ACCOUNT) },
-                onHistory = fromMenu { nav.navigate(Routes.HISTORY) },
-                onGames = fromMenu { nav.navigate(Routes.GAMES) },
-                onPlayers = fromMenu { nav.navigate(Routes.PLAYERS) },
-                onRules = fromMenu { nav.navigate(Routes.RULES) },
+                onAccount = fromMenu { go(Routes.ACCOUNT) },
+                onHistory = fromMenu { go(Routes.HISTORY) },
+                onGames = fromMenu { go(Routes.GAMES) },
+                onPlayers = fromMenu { go(Routes.PLAYERS) },
+                onRules = fromMenu { go(Routes.RULES) },
                 onSettings = fromMenu(openSettings),
                 onUpdates = fromMenu(onCheckUpdates),
             )
@@ -383,7 +387,7 @@ fun AppNav(
                     composable(Routes.NEW_BOX) {
                         NewBoxScreen(
                             boxes,
-                            onBack = { nav.popBackStack() },
+                            onBack = back,
                             onCreated = { nav.navigate(Routes.box(it)) { popUpTo(Routes.COLLECTION) } },
                         )
                     }
@@ -391,8 +395,8 @@ fun AppNav(
                         BoxDetailScreen(
                             boxId = entry.arguments?.getLong("id") ?: 0L,
                             vm = boxes,
-                            onBack = { nav.popBackStack() },
-                            onOpenPack = { nav.navigate(Routes.pack(it)) },
+                            onBack = back,
+                            onOpenPack = { go(Routes.pack(it)) },
                         )
                     }
                     composable(Routes.PACK, arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
@@ -400,8 +404,8 @@ fun AppNav(
                         PackDetailScreen(
                             packId = packId,
                             vm = boxes,
-                            onBack = { nav.popBackStack() },
-                            onScan = { nav.navigate(Routes.scanPack(packId)) },
+                            onBack = back,
+                            onScan = { go(Routes.scanPack(packId)) },
                             onOpenCard = openCard,
                         )
                     }
@@ -417,98 +421,98 @@ fun AppNav(
                             )
                         } else cameraPermissionScreen()
                     }
-                    composable(Routes.SETTINGS) { SettingsScreen(valueAlert, look, account.takeIf { it.available }, onBack = { nav.popBackStack() }, onAbout = { nav.navigate(Routes.ABOUT) }) }
-                    composable(Routes.ABOUT) { AboutScreen(onBack = { nav.popBackStack() }) }
-                    composable(Routes.HISTORY) { HistoryScreen(library, onBack = { nav.popBackStack() }, openCard, openSession) }
+                    composable(Routes.SETTINGS) { SettingsScreen(valueAlert, look, account.takeIf { it.available }, onBack = back, onAbout = { go(Routes.ABOUT) }) }
+                    composable(Routes.ABOUT) { AboutScreen(onBack = back) }
+                    composable(Routes.HISTORY) { HistoryScreen(library, onBack = back, openCard, openSession) }
                     composable(Routes.COLLECTION) {
-                        CollectionScreen(library, openCard, onOpenSet = { nav.navigate(Routes.set(it)) }, onOpenFolder = openFolder, onOpenPile = { nav.navigate("pile/${it.name}") }, onImport = { nav.navigate("import") }, onAddCards = { nav.navigate("add") }) {
-                            BoostersContent(boxes, onNewBox = { nav.navigate(Routes.NEW_BOX) }, onOpenBox = { nav.navigate(Routes.box(it)) })
+                        CollectionScreen(library, openCard, onOpenSet = { go(Routes.set(it)) }, onOpenFolder = openFolder, onOpenPile = { go("pile/${it.name}") }, onImport = { go("import") }, onAddCards = { go("add") }) {
+                            BoostersContent(boxes, onNewBox = { go(Routes.NEW_BOX) }, onOpenBox = { go(Routes.box(it)) })
                         }
                     }
                     composable(
                         Routes.ADD, arguments = listOf("deck", "box").map { navArgument(it) { type = NavType.LongType; defaultValue = 0L } } + navArgument("board") { nullable = true },
                     ) { entry ->
                         fun id(name: String) = entry.arguments?.getLong(name)?.takeIf { it > 0 }
-                        AddCardsScreen(id("deck"), id("box"), library, onBack = { nav.popBackStack() }, beside = entry.arguments?.getString("board")?.let(Board::valueOf))
+                        AddCardsScreen(id("deck"), id("box"), library, onBack = back, beside = entry.arguments?.getString("board")?.let(Board::valueOf))
                     }
                     composable(Routes.IMPORT, arguments = listOf(navArgument("box") { type = NavType.LongType; defaultValue = 0L })) { entry ->
                         val box = entry.arguments?.getLong("box")?.takeIf { it > 0 }
-                        CollectionImportScreen(box, library, onBack = { nav.popBackStack() }, onImported = { nav.popBackStack() })
+                        CollectionImportScreen(box, library, onBack = back, onImported = { nav.popBackStack() })
                     }
                     composable(Routes.REVIEWS) { entry ->
                         LaunchedEffect(Unit) { if (entry.arguments?.getString("uid") == account.uid) account.news.deckOpened(entry.arguments?.getString("deck").orEmpty()) }
                         ReviewsScreen(
                             entry.arguments?.getString("uid").orEmpty(), entry.arguments?.getString("deck").orEmpty(), account.uid,
-                            account.friends.reviews, library, openCard, onBack = { nav.popBackStack() },
+                            account.friends.reviews, library, openCard, onBack = back,
                         )
                     }
                     composable(Routes.PILE) { entry ->
-                        PileScreen(Pile.valueOf(entry.arguments?.getString("pile") ?: Pile.ALL.name), library, onBack = { nav.popBackStack() }, openCard, onAddCards = { nav.navigate("add") })
+                        PileScreen(Pile.valueOf(entry.arguments?.getString("pile") ?: Pile.ALL.name), library, onBack = back, openCard, onAddCards = { go("add") })
                     }
                     composable(Routes.SET, arguments = listOf(navArgument("id") { type = NavType.StringType })) { entry ->
-                        SetScreen(entry.arguments?.getString("id").orEmpty(), library, onBack = { nav.popBackStack() }, openCard)
+                        SetScreen(entry.arguments?.getString("id").orEmpty(), library, onBack = back, openCard)
                     }
                     composable(Routes.FOLDER, arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
                         val folderId = entry.arguments?.getLong("id") ?: 0L
                         FolderScreen(
                             folderId, library,
-                            onBack = { nav.popBackStack() },
+                            onBack = back,
                             onOpenCard = openCard,
-                            onAddCards = { nav.navigate(Routes.folderAdd(folderId)) },
-                            onAddNew = { nav.navigate(Routes.addToBox(folderId)) },
-                            onImport = { nav.navigate("import?box=$folderId") },
+                            onAddCards = { go(Routes.folderAdd(folderId)) },
+                            onAddNew = { go(Routes.addToBox(folderId)) },
+                            onImport = { go("import?box=$folderId") },
                         )
                     }
                     composable(Routes.FOLDER_ADD, arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
                         val folderId = entry.arguments?.getLong("id") ?: 0L
-                        AddToFolderScreen(folderId, library, onDone = { nav.popBackStack() }, onAddNew = { nav.navigate(Routes.addToBox(folderId)) })
+                        AddToFolderScreen(folderId, library, onDone = { nav.popBackStack() }, onAddNew = { go(Routes.addToBox(folderId)) })
                     }
                     composable(Routes.SESSION, arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
-                        SessionScreen(entry.arguments?.getLong("id") ?: 0L, library, onBack = { nav.popBackStack() }, onOpenCard = { nav.navigate(Routes.card(it.card.id, it.sessionCardId)) })
+                        SessionScreen(entry.arguments?.getLong("id") ?: 0L, library, onBack = back, onOpenCard = { go(Routes.card(it.card.id, it.sessionCardId)) })
                     }
                     composable(Routes.DECKS) { 
                         DecksScreen(
-                            library, onOpenDeck = openDeck, onImport = { nav.navigate(Routes.DECK_IMPORT) },
+                            library, onOpenDeck = openDeck, onImport = { go(Routes.DECK_IMPORT) },
                             onOpenCard = openCard,
-                            onCompare = { nav.navigate("compare") },
+                            onCompare = { go("compare") },
                         )
                     }
                     composable(Routes.LIFE) {
-                        GameScreen(game, library, account, deckId = null, onFriends = { openTab(Routes.FRIENDS) }, onBack = { openTab(lastTab) }, onPlaying = { playing = it }, onPlayers = { nav.navigate(Routes.PLAYERS) }, onHistory = { nav.navigate(Routes.GAMES) })
+                        GameScreen(game, library, account, deckId = null, onFriends = { openTab(Routes.FRIENDS) }, onBack = { openTab(lastTab) }, onPlaying = { playing = it }, onPlayers = { go(Routes.PLAYERS) }, onHistory = { go(Routes.GAMES) })
                     }
                     composable(Routes.GAME, arguments = listOf(navArgument("deck") { type = NavType.LongType })) { entry ->
-                        GameScreen(game, library, account, entry.arguments?.getLong("deck"), onFriends = { openTab(Routes.FRIENDS) }, onBack = { nav.popBackStack() })
+                        GameScreen(game, library, account, entry.arguments?.getLong("deck"), onFriends = { openTab(Routes.FRIENDS) }, onBack = back)
                     }
-                    composable(Routes.ACCOUNT) { AccountScreen(account, onBack = { nav.popBackStack() }) }
+                    composable(Routes.ACCOUNT) { AccountScreen(account, onBack = back) }
                     composable(Routes.FRIENDS) {
                         val decks by library.decks.collectAsStateWithLifecycle()
                         FriendsScreen(
-                            account, decks.orEmpty(), onAccount = { nav.navigate(Routes.ACCOUNT) },
-                            onOpenFriend = { nav.navigate(Routes.friend(it)) }, onGame = { openTab(Routes.LIFE) },
-                            onOpenGroup = { nav.navigate(Routes.group(it)) }, onJoinGroup = { nav.navigate(Routes.JOIN_GROUP) },
+                            account, decks.orEmpty(), onAccount = { go(Routes.ACCOUNT) },
+                            onOpenFriend = { go(Routes.friend(it)) }, onGame = { openTab(Routes.LIFE) },
+                            onOpenGroup = { go(Routes.group(it)) }, onJoinGroup = { go(Routes.JOIN_GROUP) },
                         )
                     }
                     composable(Routes.GROUP) { entry -> GroupScreen(entry.arguments?.getString("id").orEmpty(), account, onBack = { nav.popBackStack(Routes.GROUP, inclusive = true) }) }
                     composable(Routes.JOIN_GROUP) {
                         JoinGroupScreen(
-                            account.friends.groups, hasCamera, onBack = { nav.popBackStack() },
+                            account.friends.groups, hasCamera, onBack = back,
                             onJoined = { nav.navigate(Routes.group(it)) { popUpTo(Routes.JOIN_GROUP) { inclusive = true } } },
                         )
                     }
                     composable(Routes.FRIEND) { entry ->
-                        FriendScreen(entry.arguments?.getString("uid").orEmpty(), account.friends, library, onBack = { nav.popBackStack() }, openCard, onReviews = openReviews)
+                        FriendScreen(entry.arguments?.getString("uid").orEmpty(), account.friends, library, onBack = back, openCard, onReviews = openReviews)
                     }
-                    composable(Routes.GAMES) { GameHistoryScreen(library, onBack = { nav.popBackStack() }) }
+                    composable(Routes.GAMES) { GameHistoryScreen(library, onBack = back) }
                     composable(Routes.PLAYERS) {
-                        PlayersScreen(library, onBack = { nav.popBackStack() }, onOpenPlayer = { nav.navigate(Routes.player(it)) })
+                        PlayersScreen(library, onBack = back, onOpenPlayer = { go(Routes.player(it)) })
                     }
                     composable(Routes.PLAYER, arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
-                        PlayerScreen(entry.arguments?.getLong("id") ?: 0L, library, onBack = { nav.popBackStack() })
+                        PlayerScreen(entry.arguments?.getLong("id") ?: 0L, library, onBack = back)
                     }
                     composable(Routes.DECK_IMPORT) {
                         DeckImportScreen(
                             library,
-                            onBack = { nav.popBackStack() },
+                            onBack = back,
                             onImported = { nav.navigate(Routes.deck(it)) { popUpTo(Routes.DECKS) } },
                         )
                     }
@@ -520,7 +524,7 @@ fun AppNav(
                         CardDetailScreen(
                             cardId = entry.arguments?.getString("id").orEmpty(),
                             library = library,
-                            onBack = { nav.popBackStack() },
+                            onBack = back,
                             onOpenDeck = openDeck,
                             onOpenFolder = openFolder,
                             onShowVersion = { nav.navigate(Routes.card(it, scan)) { popUpTo(Routes.CARD) { inclusive = true } } },
@@ -532,41 +536,41 @@ fun AppNav(
                         DeckDetailScreen(
                             deckId = deckId,
                             library = library,
-                            onBack = { nav.popBackStack() },
+                            onBack = back,
                             onOpenCard = openCard,
-                            onCheck = { nav.navigate(Routes.deckCheck(deckId)) },
-                            onIdeas = { nav.navigate(Routes.deckIdeas(deckId)) },
-                            onAddCards = { nav.navigate(Routes.addToDeck(deckId)) },
-                            onPlay = { nav.navigate(Routes.game(deckId)) },
-                            onPlaytest = { nav.navigate(Routes.playtest(deckId)) },
-                            onCompare = { nav.navigate(Routes.compare(deckId)) },
-                            onTokens = { nav.navigate("deck/$deckId/tokens") },
-                            onHistory = { nav.navigate("deck/$deckId/history") },
-                            onNotes = { nav.navigate("deck/$deckId/notes") },
-                            onAddBeside = { nav.navigate(Routes.addBeside(deckId, it)) },
+                            onCheck = { go(Routes.deckCheck(deckId)) },
+                            onIdeas = { go(Routes.deckIdeas(deckId)) },
+                            onAddCards = { go(Routes.addToDeck(deckId)) },
+                            onPlay = { go(Routes.game(deckId)) },
+                            onPlaytest = { go(Routes.playtest(deckId)) },
+                            onCompare = { go(Routes.compare(deckId)) },
+                            onTokens = { go("deck/$deckId/tokens") },
+                            onHistory = { go("deck/$deckId/history") },
+                            onNotes = { go("deck/$deckId/notes") },
+                            onAddBeside = { go(Routes.addBeside(deckId, it)) },
                             onCopied = openDeck,
                             reviews = { DeckSharing(deckId, library, account); OwnDeckReviews(deckId, library, account, openReviews) },
                         )
                     }
                     val deckPage = listOf(navArgument("id") { type = NavType.LongType })
-                    composable(Routes.DECK_TOKENS, arguments = deckPage) { DeckTokensScreen(it.arguments?.getLong("id") ?: 0L, library, onBack = { nav.popBackStack() }, openCard) }
-                    composable(Routes.DECK_HISTORY, arguments = deckPage) { DeckHistoryScreen(it.arguments?.getLong("id") ?: 0L, library, onBack = { nav.popBackStack() }, openCard) }
-                    composable(Routes.DECK_NOTES, arguments = deckPage) { DeckNotesScreen(it.arguments?.getLong("id") ?: 0L, library, onBack = { nav.popBackStack() }) }
-                    composable(Routes.RULES) { RulesScreen((LocalContext.current.applicationContext as MtgApp).rules, onBack = { nav.popBackStack() }) }
+                    composable(Routes.DECK_TOKENS, arguments = deckPage) { DeckTokensScreen(it.arguments?.getLong("id") ?: 0L, library, onBack = back, openCard) }
+                    composable(Routes.DECK_HISTORY, arguments = deckPage) { DeckHistoryScreen(it.arguments?.getLong("id") ?: 0L, library, onBack = back, openCard) }
+                    composable(Routes.DECK_NOTES, arguments = deckPage) { DeckNotesScreen(it.arguments?.getLong("id") ?: 0L, library, onBack = back) }
+                    composable(Routes.RULES) { RulesScreen((LocalContext.current.applicationContext as MtgApp).rules, onBack = back) }
                     composable(Routes.COMPARE, arguments = listOf(navArgument("deck") { type = NavType.LongType; defaultValue = 0L })) { entry ->
-                        CompareScreen(entry.arguments?.getLong("deck")?.takeIf { it > 0 }, library, onBack = { nav.popBackStack() }, openCard)
+                        CompareScreen(entry.arguments?.getLong("deck")?.takeIf { it > 0 }, library, onBack = back, openCard)
                     }
                     composable(Routes.PLAYTEST, arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
-                        PlaytestScreen(entry.arguments?.getLong("id") ?: 0L, library, onBack = { nav.popBackStack() })
+                        PlaytestScreen(entry.arguments?.getLong("id") ?: 0L, library, onBack = back)
                     }
                     composable(Routes.DECK_IDEAS, arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
-                        DeckIdeasScreen(entry.arguments?.getLong("id") ?: 0L, library, onBack = { nav.popBackStack() }, openCard)
+                        DeckIdeasScreen(entry.arguments?.getLong("id") ?: 0L, library, onBack = back, openCard)
                     }
                     composable(Routes.DECK_CHECK, arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
                         DeckCheckScreen(
                             deckId = entry.arguments?.getLong("id") ?: 0L,
                             library = library,
-                            onBack = { nav.popBackStack() },
+                            onBack = back,
                         )
                     }
                 }

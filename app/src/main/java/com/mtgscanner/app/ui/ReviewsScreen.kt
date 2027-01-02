@@ -311,7 +311,7 @@ private fun CommentRow(
             }
             TextButton(onClick = onAnswer) { Text("Reply") }
             Spacer(Modifier.weight(1f))
-            if (mayDelete) IconButton(onClick = onDelete, enabled = !busy) { Icon(Icons.Filled.Delete, contentDescription = "Delete this comment", Modifier.size(20.dp)) }
+            if (mayDelete) IconButton(onClick = onDelete, enabled = !busy) { Icon(Icons.Filled.Delete, contentDescription = "Delete this comment", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
 }
